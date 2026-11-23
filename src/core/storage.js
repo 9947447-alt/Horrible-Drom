@@ -2,6 +2,17 @@
 
 const KEY = 'horrible-dorm-reaction-v1';
 
+const GRADE_RANK = { S: 5, A: 4, B: 3, C: 2, D: 1 };
+
+export function pickBetterGrade(current, candidate) {
+  const cur = typeof current === 'string' ? current.trim().toUpperCase() : '';
+  const next = typeof candidate === 'string' ? candidate.trim().toUpperCase() : '';
+  const nextRank = GRADE_RANK[next] || 0;
+  if (!nextRank) return cur;
+  const curRank = GRADE_RANK[cur] || 0;
+  return nextRank > curRank ? next : cur;
+}
+
 export const DEFAULT_SETTINGS = {
   volume: 0.55,
   muted: false,
@@ -81,7 +92,7 @@ export function recordRun(records, { difficulty, result, nightElapsed, grade }) 
     const night = Math.round(nightElapsed || 0);
     if (night > bucket.bestNight) bucket.bestNight = night;
     if (night > next.bestNight) next.bestNight = night;
-    if (result.grade && (!next.bestGrade || result.grade < next.bestGrade)) next.bestGrade = result.grade;
+    next.bestGrade = pickBetterGrade(next.bestGrade, grade || result.grade);
   }
   return next;
 }
@@ -119,7 +130,7 @@ export function recordDaily(records, key, { result, nightElapsed, grade }) {
     bucket.wins += 1;
     const night = Math.round(nightElapsed || 0);
     if (night > bucket.bestNight) bucket.bestNight = night;
-    if (grade && (!bucket.bestGrade || grade < bucket.bestGrade)) bucket.bestGrade = grade;
+    bucket.bestGrade = pickBetterGrade(bucket.bestGrade, grade || result?.grade);
   }
   next.daily[key] = bucket;
   return next;

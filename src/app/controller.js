@@ -13,11 +13,11 @@ function nowMs() {
   return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 }
 
-function pickNightmarePreview(difficulty) {
+export function pickNightmarePreview(difficulty) {
   const pool = NIGHTMARES.slice();
   const main = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
   let secondary = null;
-  if (difficulty === 'nightmare' && pool.length) {
+  if (DIFFICULTIES[difficulty]?.secondary && pool.length) {
     secondary = pool[Math.floor(Math.random() * pool.length)];
   }
   return { mainId: main.id, secondaryId: secondary?.id || null };

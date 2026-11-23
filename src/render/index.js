@@ -28,7 +28,7 @@ export function createRenderer(canvas, options = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') {
     throw new Error('createRenderer(canvas): 需要有效的 <canvas> 元素');
   }
-  const ctx = canvas.getContext('2d', { alpha: true });
+  const ctx = canvas.getContext('2d', { alpha: true, willReadFrequently: true });
   if (!ctx) throw new Error('createRenderer: 无法获取 2D 上下文');
 
   const fx = createFxSystem();
