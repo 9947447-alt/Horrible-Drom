@@ -13,12 +13,34 @@ import { buildingById, checkTile } from './geometry.js';
 import {
   addInvested,
   canPayCost,
+  ensureInBed,
   ensurePlayable,
   investedRefund,
   payCost,
   refundCost,
 } from './economy.js';
 import { recomputeReactions } from './reactions.js';
+
+export function buildStarterBuilding(room) {
+  const starter = room.starter;
+  const cost = getBuildCost(starter.type, { stage: starter.stage || 1 }) || {
+    dream: 0,
+    reagent: 0,
+  };
+  const building = {
+    id: 'b-1',
+    type: starter.type,
+    level: starter.level || 1,
+    tile: { x: starter.tile.x, y: starter.tile.y },
+    disabledUntil: 0,
+    overheat: 0,
+    isStarter: true,
+    starter: true, // 旧字段兼容别名
+    invested: { dream: cost.dream || 0, reagent: cost.reagent || 0 },
+  };
+  if (starter.type === 'acid') building.stage = starter.stage || 1;
+  return building;
+}
 
 export function getBuildLimit(state, type) {
   const def = getBuildDef(type);
@@ -38,6 +60,8 @@ export function getAvailableAcidStages(state) {
 export function checkBuild(state, type, options = {}, tile) {
   const playable = ensurePlayable(state);
   if (!playable.ok) return playable;
+  const inBed = ensureInBed(state);
+  if (!inBed.ok) return inBed;
   const def = getBuildDef(type);
   if (!def) return { ok: false, error: '未知的建筑类型' };
   const opts = options || {};
@@ -99,6 +123,8 @@ export function build(state, type, options = {}, tile) {
 export function upgradeBuilding(state, id) {
   const playable = ensurePlayable(state);
   if (!playable.ok) return playable;
+  const inBed = ensureInBed(state);
+  if (!inBed.ok) return inBed;
   const building = buildingById(state, id);
   if (!building) return { ok: false, error: '找不到该装置' };
   const cost = getUpgradeCost(building);
@@ -128,6 +154,8 @@ export function upgradeBuilding(state, id) {
 export function sellBuilding(state, id) {
   const playable = ensurePlayable(state);
   if (!playable.ok) return playable;
+  const inBed = ensureInBed(state);
+  if (!inBed.ok) return inBed;
   const index = state.buildings.findIndex((building) => building.id === id);
   if (index < 0) return { ok: false, error: '找不到该装置' };
   const building = state.buildings[index];
@@ -159,6 +187,8 @@ export function sellBuilding(state, id) {
 export function evolveAcid(state, id) {
   const playable = ensurePlayable(state);
   if (!playable.ok) return playable;
+  const inBed = ensureInBed(state);
+  if (!inBed.ok) return inBed;
   const building = buildingById(state, id);
   if (!building) return { ok: false, error: '找不到该装置' };
   if (building.type !== 'acid') return { ok: false, error: '只有酸系炮台可以进阶' };

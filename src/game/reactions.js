@@ -33,6 +33,12 @@ function makePair(reactionId, aId, bId) {
 export function recomputeReactions(state) {
   const internals = getInternals(state);
   const point = doorPoint(state);
+  if (!point) {
+    internals.activePairs = new Set();
+    internals.reactionIds = new Set();
+    state.reactions = [];
+    return [];
+  }
   const allPairs = [];
 
   for (const rule of PAIR_RULES) {

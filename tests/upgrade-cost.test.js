@@ -6,7 +6,7 @@ import {
 import { getBedUpgradeCost, getDoorUpgradeCost } from '../src/content/index.js';
 
 test('冷凝床升级显示/扣费同源：下一等级成本与实际扣费一致', () => {
-  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 41 });
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 41, autoBed: true });
   state.player.dream = 5000;
   const cost = getBedUpgradeCost(state.player.bedLevel);
   assert.ok(cost);
@@ -19,7 +19,7 @@ test('冷凝床升级显示/扣费同源：下一等级成本与实际扣费一�
 });
 
 test('气密门升级显示/扣费同源：梦能与试剂都和下一等级成本一致', () => {
-  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 42 });
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 42, autoBed: true });
   state.player.dream = 5000;
   state.player.reagent = 500;
   const cost = getDoorUpgradeCost(state.player.doorLevel);
@@ -35,7 +35,7 @@ test('气密门升级显示/扣费同源：梦能与试剂都和下一等级成�
 });
 
 test('高阶门升级也一致：Lv4→Lv5 带试剂成本', () => {
-  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 43 });
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 43, autoBed: true });
   state.player.dream = 10000;
   state.player.reagent = 500;
   state.player.doorLevel = 4;

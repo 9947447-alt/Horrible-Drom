@@ -64,7 +64,7 @@ const REQUIRED_STATE_KEYS = [
 ];
 
 function makeRun(overrides = {}) {
-  return createRun({ roomId: 'room-301', difficulty: 'normal', seed: 7, ...overrides });
+  return createRun({ roomId: 'room-301', difficulty: 'normal', seed: 7, autoBed: true, ...overrides });
 }
 
 function fund(state, dream = 1e6, reagent = 1e6) {
@@ -200,8 +200,8 @@ test('准备阶段倒计时结束后进入夜晚；冷凝床产梦能、层析�
   assert.equal(normal.phase, 'prep');
   assert.ok(normal.stats.dreamEarned > 0);
 
-  // 25 秒准备结束 → 夜晚
-  advance(normal, 16);
+  // 准备时间结束 → 夜晚
+  advance(normal, CONFIG.prepDuration - 9);
   assert.equal(normal.phase, 'night');
   assert.equal(normal.prepRemaining, 0);
   assert.ok(normal.nightElapsed > 0);
@@ -260,7 +260,7 @@ test('建造扣费、占格校验、非法格子拒绝、失败返回中文原�
   assert.match(build(state, 'acid', { stage: 2 }, freeTiles(state)[0]).error, /解锁/);
 
   // 夜晚也可以继续建造（发育守门）
-  advance(state, 26);
+  advance(state, CONFIG.prepDuration + 1);
   assert.equal(state.phase, 'night');
   const nightResult = build(state, 'chlorate', {}, freeTiles(state)[0]);
   assert.equal(nightResult.ok, true);
@@ -301,7 +301,7 @@ test('只有 accelerator/atm 各限 2 座，其余建筑不设数量上限', () 
   assert.equal(getBuildLimit(state, 'acid').max, null);
 
   // room-306 的起始取款机占用 1 个名额
-  const atmRoom = createRun({ roomId: 'room-306', seed: 3 });
+  const atmRoom = createRun({ roomId: 'room-306', seed: 3, autoBed: true });
   fund(atmRoom);
   assert.deepEqual(getBuildLimit(atmRoom, 'atm'), { current: 1, max: 2 });
   assert.equal(build(atmRoom, 'atm', {}, freeTiles(atmRoom)[0]).ok, true);
@@ -479,7 +479,7 @@ test('伤害类型弱点 1.5×、抗性 0.5×，实际梦魇沿用同一判定',
 // ------------------------------ 9. 压力升级 / 技能 / 小怪 ------------------------------
 
 test('压力等级驱动梦魇升级，3 级技能触发并召唤小怪', () => {
-  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 3, nightmareId: 'formaldehyde' });
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 3, nightmareId: 'formaldehyde', autoBed: true });
   fund(state);
   state.player.doorMaxHp = 1e9;
   state.player.doorHp = 1e9;
@@ -508,7 +508,7 @@ test('压力等级驱动梦魇升级，3 级技能触发并召唤小怪', () => 
 
 test('到达 dawnAt 判定胜利，result 含评级与统计，结算后 step 不再推进', () => {
   const state = makeRun();
-  advance(state, 26);
+  advance(state, CONFIG.prepDuration + 1);
   assert.equal(state.phase, 'night');
   fund(state);
   state.player.doorHp = state.player.doorMaxHp;
@@ -578,7 +578,7 @@ test('击杀全部活跃梦魇判定胜利', () => {
 // ------------------------------ 13. 噩梦难度副魇 ------------------------------
 
 test('噩梦难度在 secondaryAt 追加第二只不同类型的梦魇', () => {
-  const state = createRun({ roomId: 'room-301', difficulty: 'nightmare', seed: 9 });
+  const state = createRun({ roomId: 'room-301', difficulty: 'nightmare', seed: 9, autoBed: true });
   fund(state);
   state.player.doorMaxHp = 1e9;
   state.player.doorHp = 1e9;
@@ -601,7 +601,7 @@ test('噩梦难度在 secondaryAt 追加第二只不同类型的梦魇', () => {
 
 test('同一 seed + 同一操作序列完全可复现', () => {
   function play(seed) {
-    const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed });
+    const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed, autoBed: true });
     fund(state);
     build(state, 'catalyst', {}, { x: 4, y: 3 });
     build(state, 'acid', { stage: 1 }, { x: 3, y: 3 });
@@ -647,7 +647,7 @@ test('氯酸钾 I–X、设备 I–III 的升级上限', () => {
 // ------------------------------ 16. 取款机 ------------------------------
 
 test('梦能取款机把相邻炮台伤害转化为梦能，并有每秒上限', () => {
-  const state = createRun({ roomId: 'room-306', difficulty: 'normal', seed: 5 });
+  const state = createRun({ roomId: 'room-306', difficulty: 'normal', seed: 5, autoBed: true });
   fund(state, 1e7, 1e7);
   state.acidUnlocked = 6;
 
@@ -735,7 +735,7 @@ test('酸塔未到 III 级不能进阶，III 级才能进阶', () => {
 
 test('催化氧化反应实际提高相邻酸塔伤害', () => {
   function damageOverFiveSeconds(withCatalyst) {
-    const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 4, nightmareId: 'mercury' });
+    const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 4, nightmareId: 'mercury', autoBed: true });
     fund(state);
     if (withCatalyst) {
       assert.equal(build(state, 'catalyst', {}, { x: 4, y: 3 }).ok, true);
@@ -774,6 +774,7 @@ test('六种梦魇在 Lv14 与全部技能触发场景下不崩溃', () => {
         difficulty: 'nightmare',
         seed: 2,
         nightmareId: def.id,
+        autoBed: true,
       });
       fund(state);
       state.player.doorMaxHp = 1e9;

@@ -129,7 +129,7 @@ function generateRequest(state) {
  * 返回当前活跃求援（或 null）。
  */
 export function tickSocial(state, dt) {
-  if (!state || state.phase !== 'night') return getActiveRoommateRequest(state);
+  if (!state || state.phase !== 'night' || !state.player?.inBed) return getActiveRoommateRequest(state);
   const internals = getInternals(state);
   if (typeof internals.nextRequestAt !== 'number') {
     internals.nextRequestAt =

@@ -146,6 +146,8 @@ export function monsterState(state, nightmareId) {
       splitCount: 0,
       dots: [],
       pendingExplosion: null,
+      lastState: 'roam',
+      repathAt: 0,
     };
     internals.monsters.set(nightmareId, entry);
   }

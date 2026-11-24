@@ -28,4 +28,23 @@ export {
   getActiveRoommateRequest,
   SOCIAL,
 } from './social.js';
+export {
+  setPlayerMoveInput,
+  setPlayerMoveTarget,
+  boardBed,
+  canBoardBed,
+} from './movement.js';
+export {
+  findPath,
+  hasPath,
+  isTileWalkable,
+} from './pathfinding.js';
+export {
+  FLOORPLAN,
+  TILE_TYPES,
+  localToWorld,
+  worldToLocal,
+  getRoomFloorMeta,
+  getRoomAtWorld,
+} from './geometry.js';
 export { formatClock } from './result.js';

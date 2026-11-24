@@ -13,11 +13,12 @@ export function isTowerType(type) {
   return TOWER_TYPES.has(type);
 }
 
-// 玩家门口正在进攻的目标（梦魇 / 小怪）
+// 玩家门口及已破门闯入玩家房间内的进攻目标（梦魇 / 小怪）
 export function collectDoorTargets(state) {
+  if (!state || !state.player || !state.player.inBed || !state.player.roomId) return [];
   const targets = [];
   for (const nightmare of state.activeNightmares) {
-    if (!nightmare || nightmare.state !== 'attack') continue;
+    if (!nightmare || (nightmare.state !== 'attack' && nightmare.state !== 'chase')) continue;
     if (nightmare.targetRoomId !== state.player.roomId) continue;
     const stealthed =
       nightmare.statuses && nightmare.statuses.stealthUntil > state.now;
@@ -300,7 +301,7 @@ function fireTower(state, building, context, tower, targets) {
 }
 
 export function tickTowers(state, dt) {
-  if (!state.buildings.length) return;
+  if (!state || !state.player || !state.player.inBed || !state.buildings.length) return;
   const internals = getInternals(state);
   const contexts = getTowerContexts(state);
   const targets = collectDoorTargets(state);

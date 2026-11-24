@@ -11,6 +11,7 @@ import {
 import { getInternals, monsterState } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
 import { doorPoint, tileDistance } from './geometry.js';
+import { syncRoomDoor } from './economy.js';
 import { addPressureXp } from './pressure.js';
 import { hasReaction } from './reactions.js';
 
@@ -99,7 +100,9 @@ export function applyDamageToMinion(state, minion, amount, opts = {}) {
 
 // 靠近门的中和池 + “中和屏障”反应链提供的总减伤（上限 50%）。
 export function getDoorDamageReduction(state) {
+  if (!state || !state.player || !state.player.inBed || !state.roomId) return 0;
   const point = doorPoint(state);
+  if (!point) return 0;
   let reduction = 0;
   for (const building of state.buildings) {
     if (building.type !== 'neutralizer' || building.disabledUntil > state.now) continue;
@@ -134,6 +137,7 @@ export function damageDoor(state, amount, opts = {}) {
     }
     damage = Math.max(0, damage * (1 - getDoorDamageReduction(state)));
     state.player.doorHp = Math.max(0, state.player.doorHp - damage);
+    syncRoomDoor(state, roomId, state.player.doorHp, state.player.doorMaxHp);
     if (damage >= 1) {
       pushEvent(state, `气密门受到 ${Math.round(damage)} 点伤害。`, 'door_hit');
       pushFx(state, {
@@ -151,6 +155,7 @@ export function damageDoor(state, amount, opts = {}) {
     if (!roommate) return 0;
     damage = Math.max(0, damage);
     roommate.doorHp = Math.max(0, roommate.doorHp - damage);
+    syncRoomDoor(state, roomId, roommate.doorHp, roommate.maxDoorHp);
   }
 
   addPressureXp(

@@ -1,5 +1,5 @@
-// 六个宿舍：尺寸、起始道具、装饰与房间气质均不同。
-// 坐标原点为房间左上角；床占左侧 2x2；门位于南墙中央。
+// 六个宿舍：尺寸、楼层大地图位置、门朝向、隔断/缺角/杂物、起始道具与房间气质。
+// 房间局部坐标原点为矩形包围盒左上角；v3.0 起映射到 36×24 连通楼层大地图。
 
 export const ROOMS = [
   {
@@ -9,8 +9,13 @@ export const ROOMS = [
     subtitle: '模板开局，四平八稳',
     w: 6,
     h: 5,
+    origin: { x: 2, y: 2 },
+    doorSide: 'south',
+    doorLocal: { x: 3, y: 4 },
     bed: { x: 0, y: 0, w: 2, h: 2 },
-    blocked: [{ x: 5, y: 0 }, { x: 0, y: 4 }],
+    cutouts: [{ x: 5, y: 0 }],
+    partitions: [{ x: 2, y: 1 }],
+    blocked: [{ x: 0, y: 4 }],
     starter: { type: 'acid', stage: 1, level: 1, tile: { x: 4, y: 2 } },
     theme: 'wood',
     accent: '#ffc75a',
@@ -24,8 +29,13 @@ export const ROOMS = [
     subtitle: '窄，但离走廊最近',
     w: 5,
     h: 5,
+    origin: { x: 14, y: 2 },
+    doorSide: 'south',
+    doorLocal: { x: 2, y: 4 },
     bed: { x: 0, y: 0, w: 2, h: 2 },
-    blocked: [{ x: 4, y: 0 }, { x: 4, y: 4 }],
+    cutouts: [{ x: 4, y: 0 }],
+    partitions: [{ x: 2, y: 2 }],
+    blocked: [{ x: 4, y: 4 }],
     starter: { type: 'analyzer', level: 1, tile: { x: 3, y: 1 } },
     theme: 'teal',
     accent: '#63e0c2',
@@ -39,8 +49,13 @@ export const ROOMS = [
     subtitle: '地方大，摆得开',
     w: 7,
     h: 5,
+    origin: { x: 25, y: 2 },
+    doorSide: 'south',
+    doorLocal: { x: 3, y: 4 },
     bed: { x: 0, y: 0, w: 2, h: 2 },
-    blocked: [{ x: 6, y: 0 }, { x: 6, y: 1 }],
+    cutouts: [{ x: 6, y: 0 }, { x: 6, y: 1 }],
+    partitions: [{ x: 3, y: 1 }, { x: 3, y: 2 }],
+    blocked: [{ x: 0, y: 4 }],
     starter: { type: 'condenser', level: 1, tile: { x: 5, y: 3 } },
     theme: 'amber',
     accent: '#ffb45e',
@@ -54,8 +69,13 @@ export const ROOMS = [
     subtitle: '通风好，毒气散得快',
     w: 6,
     h: 4,
-    bed: { x: 0, y: 0, w: 2, h: 2 },
-    blocked: [{ x: 5, y: 3 }],
+    origin: { x: 2, y: 16 },
+    doorSide: 'north',
+    doorLocal: { x: 3, y: 0 },
+    bed: { x: 0, y: 2, w: 2, h: 2 },
+    cutouts: [{ x: 5, y: 3 }],
+    partitions: [{ x: 2, y: 1 }],
+    blocked: [{ x: 0, y: 0 }],
     starter: { type: 'catalyst', level: 1, tile: { x: 4, y: 1 } },
     theme: 'moon',
     accent: '#9ecbff',
@@ -69,7 +89,12 @@ export const ROOMS = [
     subtitle: '又小又斜，但够暖',
     w: 5,
     h: 4,
-    bed: { x: 0, y: 0, w: 2, h: 2 },
+    origin: { x: 14, y: 16 },
+    doorSide: 'north',
+    doorLocal: { x: 2, y: 0 },
+    bed: { x: 0, y: 2, w: 2, h: 2 },
+    cutouts: [{ x: 4, y: 3 }],
+    partitions: [{ x: 2, y: 2 }],
     blocked: [{ x: 4, y: 0 }],
     starter: { type: 'chlorate', level: 1, tile: { x: 3, y: 2 } },
     theme: 'attic',
@@ -84,8 +109,13 @@ export const ROOMS = [
     subtitle: '最安静，也最容易被堵死',
     w: 6,
     h: 6,
-    bed: { x: 0, y: 0, w: 2, h: 2 },
-    blocked: [{ x: 5, y: 4 }, { x: 5, y: 5 }],
+    origin: { x: 25, y: 16 },
+    doorSide: 'north',
+    doorLocal: { x: 3, y: 0 },
+    bed: { x: 0, y: 4, w: 2, h: 2 },
+    cutouts: [{ x: 5, y: 4 }, { x: 5, y: 5 }],
+    partitions: [{ x: 2, y: 2 }, { x: 2, y: 3 }],
+    blocked: [{ x: 0, y: 0 }],
     starter: { type: 'atm', level: 1, tile: { x: 4, y: 2 } },
     theme: 'deep',
     accent: '#c7a8ff',
@@ -108,12 +138,28 @@ export function getRoom(roomId) {
   return ROOM_LOOKUP[roomId] || ROOMS[0];
 }
 
-export function isBuildableTile(room, tile) {
+function hasTileInList(list, x, y) {
+  return Array.isArray(list) && list.some((p) => p.x === x && p.y === y);
+}
+
+/**
+ * 房间局部格子是否可通行（包含普通地板与床格，排除缺角、隔断与杂物）。
+ */
+export function isRoomPassableLocal(room, tile) {
   if (!room || !tile) return false;
   const { x, y } = tile;
   if (!Number.isInteger(x) || !Number.isInteger(y)) return false;
   if (x < 0 || y < 0 || x >= room.w || y >= room.h) return false;
+  if (hasTileInList(room.cutouts, x, y)) return false;
+  if (hasTileInList(room.partitions, x, y)) return false;
+  if (hasTileInList(room.blocked, x, y)) return false;
+  return true;
+}
+
+export function isBuildableTile(room, tile) {
+  if (!isRoomPassableLocal(room, tile)) return false;
+  const { x, y } = tile;
   const b = room.bed;
   if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) return false;
-  return !room.blocked.some((p) => p.x === x && p.y === y);
+  return true;
 }

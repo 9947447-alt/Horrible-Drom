@@ -13,6 +13,10 @@ function nowMs() {
   return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 }
 
+function isEndedPhase(phase) {
+  return phase === 'victory' || phase === 'defeat' || phase === 'result';
+}
+
 export function pickNightmarePreview(difficulty) {
   const pool = NIGHTMARES.slice();
   const main = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
@@ -181,7 +185,7 @@ export function createController(canvas, uiRoot) {
       else actions.pause();
     },
     restart() {
-      if (!state.roomId) {
+      if (!state.roomId && state.autoBed) {
         actions.goRoomSelect();
         return;
       }
@@ -189,10 +193,33 @@ export function createController(canvas, uiRoot) {
         keepPreview: true,
         mode: state.mode,
         daily: state.daily,
+        autoBed: Boolean(state.autoBed),
       });
     },
+    setMoveInput(dx, dy) {
+      return engine.setPlayerMoveInput?.(state, dx, dy);
+    },
+    moveToWorld(worldPos) {
+      const result = engine.setPlayerMoveTarget?.(state, worldPos);
+      if (result && result.ok === false) {
+        audio.play('error');
+        ui?.notify(result.error || '无法前往该位置。', 'error');
+      }
+      return result;
+    },
+    boardBed(roomId) {
+      const result = engine.boardBed?.(state, roomId);
+      if (!result || result.ok === false) {
+        audio.play('error');
+        ui?.notify(result?.error || '暂时无法上床。', 'error');
+        return result;
+      }
+      audio.play('build');
+      ui?.update(state, 0);
+      return result;
+    },
     startBuild(type, options = {}) {
-      if (state.screen !== 'game' || state.phase === 'victory' || state.phase === 'defeat') return;
+      if (state.screen !== 'game' || isEndedPhase(state.phase)) return;
       if (!type) return;
       state.ui.buildMode = { type, ...options };
       state.ui.selectedBuildingId = null;
@@ -371,6 +398,7 @@ export function createController(canvas, uiRoot) {
     const daily = options.daily || (mode === 'daily' ? state.daily || dailyPlan : null);
     if (mode !== 'daily' && !options.keepPreview) preview = pickNightmarePreview(runDifficulty);
     const seed = daily?.seed || options.seed || makeSeed();
+    const autoBed = options.autoBed !== undefined ? Boolean(options.autoBed) : Boolean(roomId);
     let run;
     try {
       run = engine.createRun({
@@ -382,6 +410,7 @@ export function createController(canvas, uiRoot) {
         secondaryNightmareId: preview?.secondaryId,
         mode,
         daily,
+        autoBed,
       });
     } catch (error) {
       console.error('创建对局失败', error);
@@ -431,8 +460,9 @@ export function createController(canvas, uiRoot) {
 
   function detectPhaseEnd() {
     if (state.screen !== 'game' || resultHandled) return;
-    if (state.phase !== 'victory' && state.phase !== 'defeat') return;
+    if (!isEndedPhase(state.phase)) return;
     resultHandled = true;
+    const outcome = state.result?.outcome || (state.phase === 'victory' ? 'victory' : 'defeat');
     const grade = state.result?.grade || '';
     records = recordRun(records, {
       difficulty: state.difficulty,
@@ -452,7 +482,7 @@ export function createController(canvas, uiRoot) {
     state.records = records;
     saveSave({ settings, records });
     audio.setPaused(false);
-    audio.play(state.phase === 'victory' ? 'victory' : 'defeat');
+    audio.play(outcome === 'victory' ? 'victory' : 'defeat');
   }
 
   function updateDanger() {
@@ -474,7 +504,7 @@ export function createController(canvas, uiRoot) {
     const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
     lastFrame = now;
 
-    if (state.screen === 'game' && !state.paused && state.phase !== 'victory' && state.phase !== 'defeat') {
+    if (state.screen === 'game' && !state.paused && !isEndedPhase(state.phase)) {
       try {
         engine.step(state, dt);
       } catch (error) {
@@ -605,6 +635,9 @@ export function createController(canvas, uiRoot) {
     startDaily: actions.startDaily,
     answerRoommateRequest: actions.answerRoommateRequest,
     collectRoommateRelic: actions.collectRoommateRelic,
+    setMoveInput: actions.setMoveInput,
+    moveToWorld: actions.moveToWorld,
+    boardBed: actions.boardBed,
     startRunWith(roomId, diff, mainId, secondaryId) {
       preview = {
         mainId: mainId || preview?.mainId || NIGHTMARES[0].id,
