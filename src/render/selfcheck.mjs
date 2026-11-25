@@ -1,154 +1,224 @@
-// 渲染层坐标数学自测（无需 DOM）：
+// 2D 俯视渲染坐标与双向投影自检（无需 DOM）：
 //   node src/render/selfcheck.mjs
-// 覆盖：投影/逆投影往返、pickTile 命中与越界、窗口尺寸/DPR/letterbox 偏移、
-// 屏幕->画布 CSS 坐标换算（含 CSS transform 缩放）、格子多边形包含关系。
+// 覆盖：worldToScreen/screenToWorld 往返、36×24 全格与 6 间房 pickTile 双向反算、
+//       越界判空、DPR 无关性、锚点缩放不变性、平移动作、小地图安全区与坐标映射。
 
 import assert from 'node:assert/strict';
+import { FLOORPLAN, ROOMS, localToWorld } from '../content/index.js';
 import {
-  createLayout, project, unproject, screenToTile, tileCenter, tilePolygon, rangeEllipse,
+  TILE,
+  FLOOR_BOUNDS,
+  createCameraState,
+  createView,
+  createLayout,
+  computeRoomFitCamera,
+  computeOverviewCamera,
+  panCamera,
+  zoomCameraAt,
+  worldToScreen,
+  screenToWorld,
+  screenToWorldTile,
+  screenToRoomTile,
+  screenToTile,
+  project,
+  unproject,
+  worldTileToScreenRect,
+  localTileToScreenRect,
+  worldTileCenter,
+  tileCenter,
+  tilePolygon,
+  rangeCircle,
+  computeMinimapRect,
+  isPointInMinimap,
+  worldToMinimapPoint,
+  minimapPointToWorld,
+  layoutSummary,
 } from './layout.js';
 
-const ROOM = { id: 'room-301', w: 6, h: 5, theme: 'wood' };
 const VIEWPORTS = [
+  { cssW: 320, cssH: 568 },
+  { cssW: 844, cssH: 390 },
   { cssW: 1280, cssH: 720 },
   { cssW: 1920, cssH: 1080 },
-  { cssW: 844, cssH: 390 },
   { cssW: 2560, cssH: 1440 },
 ];
 
 let checks = 0;
 function ok(cond, msg) {
   assert.ok(cond, msg);
-  checks++;
+  checks += 1;
 }
 
 function close(a, b, eps, msg) {
   assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} vs ${b}`);
-  checks++;
+  checks += 1;
 }
 
-// 1) 投影/逆投影往返：任意格中心必须精确还原
+// 1) 36×24 全楼层格：worldToScreen <-> screenToWorld 与 screenToWorldTile 双向精确反算
 for (const vp of VIEWPORTS) {
-  const layout = createLayout({ cssW: vp.cssW, cssH: vp.cssH, room: ROOM, dpr: 2 });
-  for (let y = 0; y < ROOM.h; y++) {
-    for (let x = 0; x < ROOM.w; x++) {
-      const c = tileCenter(layout, x, y);
-      const back = unproject(layout, c.x, c.y);
-      close(back.x, x + 0.5, 1e-9, `unproject x ${vp.cssW}x${vp.cssH}`);
-      close(back.y, y + 0.5, 1e-9, `unproject y ${vp.cssW}x${vp.cssH}`);
-      const hit = screenToTile(layout, c.x, c.y);
-      ok(hit && hit.tile.x === x && hit.tile.y === y, `pickTile ${x},${y} @${vp.cssW}`);
+  const ov = computeOverviewCamera(vp.cssW, vp.cssH);
+  const cam = createCameraState(ov);
+  const view = createView({ cssW: vp.cssW, cssH: vp.cssH, dpr: 2, camera: cam });
+  ok(view.version === 2 && view.mode === '2d-topdown', '视图版本与模式');
+  ok(Object.isFrozen(view), '视图快照应不可变');
+
+  for (let gy = 0; gy < FLOORPLAN.height; gy += 1) {
+    for (let gx = 0; gx < FLOORPLAN.width; gx += 1) {
+      const sc = worldTileCenter(view, gx, gy);
+      const backWorld = screenToWorld(view, sc.x, sc.y);
+      close(backWorld.x, gx, 1e-9, `screenToWorld x @${vp.cssW}`);
+      close(backWorld.y, gy, 1e-9, `screenToWorld y @${vp.cssW}`);
+
+      const hit = screenToWorldTile(view, sc.x, sc.y);
+      ok(hit && hit.worldTile.x === gx && hit.worldTile.y === gy, `pick worldTile ${gx},${gy}`);
+      ok(hit.tileType === FLOORPLAN.grid[gy][gx].type, `tileType 对齐 ${gx},${gy}`);
+
+      const rect = worldTileToScreenRect(view, gx, gy);
+      close(rect.cx, sc.x, 1e-9, 'worldTileToScreenRect cx');
+      close(rect.cy, sc.y, 1e-9, 'worldTileToScreenRect cy');
+      close(rect.w, view.tilePx, 1e-9, 'worldTileToScreenRect w');
     }
   }
 }
 
-// 2) 越界返回 null；边界内侧仍能命中
+// 2) 6 间宿舍：createLayout / screenToRoomTile / project / unproject / localTileToScreenRect
+for (const room of ROOMS) {
+  const view = createLayout({ cssW: 1280, cssH: 720, room, dpr: 2 });
+  for (let ly = 0; ly < room.h; ly += 1) {
+    for (let lx = 0; lx < room.w; lx += 1) {
+      const c = tileCenter(view, lx, ly);
+      const localBack = unproject(view, c.x, c.y);
+      close(localBack.x, lx, 1e-9, `${room.id} unproject x`);
+      close(localBack.y, ly, 1e-9, `${room.id} unproject y`);
+
+      const hit = screenToRoomTile(view, c.x, c.y, room);
+      ok(hit && hit.tile.x === lx && hit.tile.y === ly, `${room.id} screenToRoomTile ${lx},${ly}`);
+
+      const hitAlias = screenToTile(view, c.x, c.y);
+      ok(hitAlias && hitAlias.tile.x === lx && hitAlias.tile.y === ly, `${room.id} screenToTile`);
+
+      const worldExpected = localToWorld(room, { x: lx, y: ly });
+      const worldHit = screenToWorldTile(view, c.x, c.y);
+      ok(
+        worldHit &&
+          worldHit.worldTile.x === worldExpected.x &&
+          worldHit.worldTile.y === worldExpected.y,
+        `${room.id} 局部与世界格一致`,
+      );
+
+      const lRect = localTileToScreenRect(view, room, lx, ly);
+      close(lRect.cx, c.x, 1e-9, 'localTileToScreenRect cx');
+      close(lRect.cy, c.y, 1e-9, 'localTileToScreenRect cy');
+    }
+  }
+}
+
+// 3) 越界返回 null；边界内侧贴边点命中
 {
-  const layout = createLayout({ cssW: 1280, cssH: 720, room: ROOM, dpr: 1 });
-  const outsideCases = [
-    project(layout, -0.2, 2.5),
-    project(layout, 6.2, 2.5),
-    project(layout, 2.5, -0.2),
-    project(layout, 2.5, 5.2),
-    { x: 10, y: 10 },
-    { x: 1270, y: 710 },
+  const view = createView({ cssW: 1280, cssH: 720, room: ROOMS[0], dpr: 1 });
+  const outsideWorld = [
+    worldToScreen(view, -0.51, 5),
+    worldToScreen(view, 35.5, 5),
+    worldToScreen(view, 5, -0.51),
+    worldToScreen(view, 5, 23.5),
   ];
-  for (const p of outsideCases) {
-    ok(screenToTile(layout, p.x, p.y) === null, `越界应为 null: ${p.x},${p.y}`);
+  for (const p of outsideWorld) {
+    ok(screenToWorldTile(view, p.x, p.y) === null, `世界越界应返回 null: ${p.x},${p.y}`);
   }
-  // 四角格内的贴边点
-  for (const [x, y] of [[0, 0], [ROOM.w - 1, 0], [0, ROOM.h - 1], [ROOM.w - 1, ROOM.h - 1]]) {
-    const c = tileCenter(layout, x, y);
-    const hit = screenToTile(layout, c.x, c.y);
-    ok(hit.tile.x === x && hit.tile.y === y, `角格命中 ${x},${y}`);
+
+  for (const [gx, gy] of [[0, 0], [35, 0], [0, 23], [35, 23]]) {
+    const insideCorner = worldToScreen(view, gx + (gx === 0 ? -0.49 : 0.49), gy + (gy === 0 ? -0.49 : 0.49));
+    const hit = screenToWorldTile(view, insideCorner.x, insideCorner.y);
+    ok(hit && hit.worldTile.x === gx && hit.worldTile.y === gy, `角格边界命中 ${gx},${gy}`);
   }
-}
 
-// 3) 同一 CSS 尺寸下，DPR 不应影响投影（pickTile 与 DPR 无关）
-{
-  const a = createLayout({ cssW: 1280, cssH: 720, room: ROOM, dpr: 1 });
-  const b = createLayout({ cssW: 1280, cssH: 720, room: ROOM, dpr: 2 });
-  close(a.scale, b.scale, 1e-12, 'DPR 不应改变缩放');
-  const pa = tileCenter(a, 3, 2);
-  const pb = tileCenter(b, 3, 2);
-  close(pa.x, pb.x, 1e-12, 'DPR 不应改变屏幕点 x');
-  close(pa.y, pb.y, 1e-12, 'DPR 不应改变屏幕点 y');
-}
-
-// 4) 窗口 resize：同一格在两次尺寸下都可被 pickTile 命中
-{
-  const small = createLayout({ cssW: 844, cssH: 390, room: ROOM, dpr: 2 });
-  const big = createLayout({ cssW: 1920, cssH: 1080, room: ROOM, dpr: 2 });
-  for (const layout of [small, big]) {
-    const c = tileCenter(layout, 4, 3);
-    const hit = screenToTile(layout, c.x, c.y);
-    ok(hit && hit.tile.x === 4 && hit.tile.y === 3, 'resize 后 pickTile 仍准确');
+  const outsideRoom = [
+    project(view, -0.51, 2),
+    project(view, ROOMS[0].w - 0.5, 2),
+    project(view, 2, -0.51),
+    project(view, 2, ROOMS[0].h - 0.5),
+  ];
+  for (const p of outsideRoom) {
+    ok(screenToRoomTile(view, p.x, p.y, ROOMS[0]) === null, '房间越界应返回 null');
   }
 }
 
-// 5) 模拟 renderer.pickTile 的 client -> canvas CSS 坐标换算：
-//    - rect 偏移（画布不在窗口左上角）
-//    - CSS transform 缩放（rect 与布局尺寸不一致）
-//    - letterbox 由 layout 的相机偏移承担
+// 4) DPR 无关性与 clientToCss 坐标转换验证
 {
-  const cssW = 1280;
-  const cssH = 720;
-  const layout = createLayout({ cssW, cssH, room: ROOM, dpr: 1 });
-  const targetTile = { x: 2, y: 3 };
-  const targetScreen = tileCenter(layout, targetTile.x, targetTile.y);
+  const v1 = createView({ cssW: 1280, cssH: 720, room: ROOMS[0], dpr: 1 });
+  const v2 = createView({ cssW: 1280, cssH: 720, room: ROOMS[0], dpr: 2 });
+  close(v1.tilePx, v2.tilePx, 1e-12, 'DPR 不影响 tilePx');
+  const p1 = worldTileCenter(v1, 17, 11);
+  const p2 = worldTileCenter(v2, 17, 11);
+  close(p1.x, p2.x, 1e-12, 'DPR 不影响屏幕 x');
+  close(p1.y, p2.y, 1e-12, 'DPR 不影响屏幕 y');
 
-  // 画布在页面中的位置 + 外框缩放 1.25
-  const rect = {
-    left: 34,
-    top: 18,
-    width: cssW * 1.25,
-    height: cssH * 1.25,
-  };
-  const clientX = rect.left + targetScreen.x * 1.25;
-  const clientY = rect.top + targetScreen.y * 1.25;
-  // 与 index.js 中 clientToCss 完全相同的纯数学
-  const layoutW = rect.width / 1.25;
-  const layoutH = rect.height / 1.25;
-  const scaleX = layoutW / rect.width;
-  const scaleY = layoutH / rect.height;
-  const cssX = (clientX - rect.left) * scaleX;
-  const cssY = (clientY - rect.top) * scaleY;
-  close(cssX, targetScreen.x, 1e-9, 'clientToCss x');
-  close(cssY, targetScreen.y, 1e-9, 'clientToCss y');
-  const hit = screenToTile(layout, cssX, cssY);
-  ok(hit && hit.tile.x === targetTile.x && hit.tile.y === targetTile.y, '带偏移/缩放的 pickTile');
+  const rect = { left: 34, top: 18, width: 1280 * 1.25, height: 720 * 1.25 };
+  const target = worldTileCenter(v1, 17, 9);
+  const clientX = rect.left + target.x * 1.25;
+  const clientY = rect.top + target.y * 1.25;
+  const cssX = (clientX - rect.left) * (1280 / rect.width);
+  const cssY = (clientY - rect.top) * (720 / rect.height);
+  const hit = screenToWorldTile(v1, cssX, cssY);
+  ok(hit && hit.worldTile.x === 17 && hit.worldTile.y === 9, 'CSS transform 缩放后 pickTile 命中');
 }
 
-// 6) 格子多边形包含中心；射程椭圆与格子比例一致
+// 5) 缩放锚点不变性与平移动作
 {
-  const layout = createLayout({ cssW: 1280, cssH: 720, room: ROOM, dpr: 1 });
-  const poly = tilePolygon(layout, 3, 2, 0.05);
-  const center = tileCenter(layout, 3, 2);
-  const pointInPoly = (pt, points) => {
-    let inside = false;
-    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-      const a = points[i];
-      const b = points[j];
-      const intersect = (a.y > pt.y) !== (b.y > pt.y)
-        && pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x;
-      if (intersect) inside = !inside;
-    }
-    return inside;
-  };
-  ok(pointInPoly(center, poly), '格中心应在格子多边形内');
-  const e = rangeEllipse(layout, 2, 2, 3);
-  close(e.rx, 3 * layout.hw * layout.scale, 1e-9, '射程椭圆 rx');
-  close(e.ry, 3 * layout.hh * layout.scale, 1e-9, '射程椭圆 ry');
+  const cam = createCameraState({ x: 17, y: 11, zoom: 1 });
+  const anchorSx = 420;
+  const anchorSy = 290;
+  const vBefore = createView({ cssW: 1280, cssH: 720, camera: cam });
+  const wBefore = screenToWorld(vBefore, anchorSx, anchorSy);
+
+  zoomCameraAt(cam, anchorSx, anchorSy, 1.5, 1280, 720);
+  const vAfter = createView({ cssW: 1280, cssH: 720, camera: cam });
+  const wAfter = screenToWorld(vAfter, anchorSx, anchorSy);
+  close(wAfter.x, wBefore.x, 1e-9, 'zoomCameraAt 保持光标世界 x 不变');
+  close(wAfter.y, wBefore.y, 1e-9, 'zoomCameraAt 保持光标世界 y 不变');
+
+  const ptBefore = worldToScreen(vAfter, 17, 11);
+  panCamera(cam, 80, -45, 1280, 720);
+  const vPanned = createView({ cssW: 1280, cssH: 720, camera: cam });
+  const ptAfter = worldToScreen(vPanned, 17, 11);
+  close(ptAfter.x - ptBefore.x, 80, 1e-9, 'panCamera dx 精确匹配');
+  close(ptAfter.y - ptBefore.y, -45, 1e-9, 'panCamera dy 精确匹配');
 }
 
-// 7) 布局摘要稳定且包含联调需要的字段
-{
-  const layout = createLayout({ cssW: 1280, cssH: 720, room: ROOM, dpr: 1 });
-  ok(layout.door && typeof layout.door.height === 'number' && layout.door.height > 0, 'door 几何');
-  ok(layout.corridorGeometry && layout.corridorGeometry.corners.length === 4, '走廊几何');
-  ok(layout.bounds && layout.bounds.top < layout.bounds.bottom, '场景包围盒');
-  const a = createLayout({ cssW: 1280, cssH: 720, room: ROOM, dpr: 1 });
-  close(a.offsetX, layout.offsetX, 1e-12, '确定性 offsetX');
+// 6) 小地图安全区与坐标双向映射
+for (const vp of VIEWPORTS) {
+  const mm = computeMinimapRect(vp.cssW, vp.cssH);
+  ok(mm.x + mm.w <= vp.cssW * 0.245 + 1e-9, `小地图右边界避开中央区 @${vp.cssW}x${vp.cssH}`);
+  ok(mm.w > 0 && mm.h > 0, '小地图尺寸有效');
+  ok(isPointInMinimap(mm, mm.x + mm.w * 0.5, mm.y + mm.h * 0.5), '小地图中心命中');
+  ok(!isPointInMinimap(mm, vp.cssW * 0.5, vp.cssH * 0.5), '屏幕中央不命中 minimap');
+
+  for (const [wx, wy] of [
+    [FLOOR_BOUNDS.minX, FLOOR_BOUNDS.minY],
+    [17, 11],
+    [FLOOR_BOUNDS.maxX, FLOOR_BOUNDS.maxY],
+  ]) {
+    const mp = worldToMinimapPoint(mm, wx, wy);
+    const back = minimapPointToWorld(mm, mp.x, mp.y);
+    close(back.x, wx, 1e-9, `minimap roundtrip x @${vp.cssW}`);
+    close(back.y, wy, 1e-9, `minimap roundtrip y @${vp.cssW}`);
+  }
 }
 
-console.log(`render selfcheck: ${checks} 项坐标/投影断言全部通过`);
+// 7) 射程圆、多边形与布局摘要
+{
+  const fit = computeRoomFitCamera(ROOMS[2], 1280, 720);
+  const view = createView({ cssW: 1280, cssH: 720, camera: createCameraState(fit), room: ROOMS[2] });
+  const poly = tilePolygon(view, 2, 2, 0.05);
+  const center = tileCenter(view, 2, 2);
+  ok(
+    center.x > poly[0].x && center.x < poly[1].x && center.y > poly[0].y && center.y < poly[2].y,
+    '格中心位于格子多边形内部',
+  );
+  const rc = rangeCircle(view, 17, 11, 3);
+  close(rc.r, 3 * TILE.PX * view.zoom, 1e-9, 'rangeCircle 半径');
+  const sum = layoutSummary(view);
+  ok(sum && sum.version === 2 && sum.minimapRect && sum.viewportWorld, 'layoutSummary 字段完整');
+}
+
+console.log(`render selfcheck: ${checks} 项 2D 投影与坐标反算断言全部通过`);

@@ -1,28 +1,48 @@
-// Canvas 渲染器门面：DPR/缩放、静态层缓存、绘制编排、pickTile 坐标换算。
+// Canvas 渲染器门面：v3.0 2D 俯视相机、楼层离屏缓存、分层绘制与拾取换算。
 //
 //   const renderer = createRenderer(canvas);
 //   renderer.resize();
 //   renderer.render(state, nowSeconds, deltaSeconds);
-//   renderer.pickTile(clientX, clientY, state); // {tile:{x,y}, buildingId?}|null
-//   renderer.getLayout(state);                 // 调试
+//   renderer.pickTile(clientX, clientY, state);
+//   renderer.pickMinimap(clientX, clientY);
 //   renderer.destroy();
 
-import { clamp, rgba, hash01 } from './util.js';
+import { clamp } from './util.js';
 import {
-  createLayout, screenToTile, project, unproject, layoutSummary, TILE,
+  TILE,
+  FLOOR_BOUNDS,
+  createCameraState,
+  stepCamera,
+  panCamera,
+  zoomCameraAt,
+  focusWorldCamera,
+  focusHomeCamera,
+  createView,
+  worldToScreen,
+  screenToWorld,
+  screenToWorldTile,
+  project,
+  unproject,
+  layoutSummary,
+  isPointInMinimap,
+  minimapPointToWorld,
 } from './layout.js';
-import { getRoom } from '../content/index.js';
-import { getRoomTheme } from './themes.js';
+import { FLOORPLAN, getRoom } from '../content/index.js';
+import { buildStaticFloorplanCanvas, drawRoomsDynamic } from './room.js';
 import {
-  buildStaticRoomCanvas, getRoomSpec, drawRoomAmbient, drawBed, drawDoor,
-  drawCorridorDynamic, doorHpRatio,
-} from './room.js';
-import { drawBuildings, drawReactionLinks, drawReactionEmblems, drawPlacementHints } from './buildings.js';
-import { computeNightmareVisuals, drawNightmares, nightmareBodyCenter } from './nightmares.js';
+  drawPlacementHints,
+  drawReactionLinks,
+  drawBuildings,
+  drawReactionEmblems,
+} from './buildings.js';
+import { drawCharacters } from './characters.js';
+import { computeNightmareVisuals, nightmareBodyCenter, drawNightmares } from './nightmares.js';
 import { createFxSystem } from './fx.js';
 import { buildOverlayCanvas } from './overlay.js';
+import { drawMinimap } from './minimap.js';
 
 const QUALITY_DPR = [2, 1.5, 1.25, 1];
+const BG_PAPER_DARK = '#0b0c10';
 
 export function createRenderer(canvas, options = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') {
@@ -32,18 +52,20 @@ export function createRenderer(canvas, options = {}) {
   if (!ctx) throw new Error('createRenderer: 无法获取 2D 上下文');
 
   const fx = createFxSystem();
-  let layout = null;
-  let layoutKey = '';
-  let room = null;
-  let theme = null;
-  let spec = null;
-  let staticCanvas = null;
+  let camera = createCameraState(options.camera);
+  let view = null;
+  let staticFloorplan = null;
+  let staticDpr = 0;
   let overlayCanvas = null;
+  let overlayKey = '';
+
   let lastState = null;
   let lastScreen = null;
+  let lastSeed = null;
+  let lastSimNow = 0;
+  let lastWasInBed = false;
   let destroyed = false;
   let errorCount = 0;
-  let shake = { x: 0, y: 0, amp: 0 };
   let lastFrameTime = 0;
   let resizeObserver = null;
   let needsResize = true;
@@ -60,7 +82,7 @@ export function createRenderer(canvas, options = {}) {
   }
 
   function measureCanvas() {
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { width: 0, height: 0 };
     let cssW = canvas.clientWidth || rect.width;
     let cssH = canvas.clientHeight || rect.height;
     if (!cssW || !cssH) {
@@ -78,52 +100,68 @@ export function createRenderer(canvas, options = {}) {
   }
 
   function resolveRoom(state) {
-    const id = state?.roomId || state?.player?.roomId || room?.id || 'room-301';
+    const id = state?.player?.roomId || state?.roomId || 'room-301';
     return getRoom(id);
   }
 
-  function ensureLayout(state, force = false) {
-    const roomDef = resolveRoom(state);
+  function ensureResources(state, force = false) {
     const { cssW, cssH } = measureCanvas();
     const dpr = effectiveDpr();
-    const key = `${roomDef.id}|${cssW.toFixed(1)}x${cssH.toFixed(1)}|${dpr}`;
-    if (!force && layout && layoutKey === key) return layout;
-    layout = createLayout({ cssW, cssH, room: roomDef, dpr });
-    room = roomDef;
-    theme = getRoomTheme(roomDef);
-    spec = getRoomSpec(roomDef, theme);
     resizeBackingStore(cssW, cssH, dpr);
-    staticCanvas = buildStaticRoomCanvas(layout, room, theme, dpr);
-    overlayCanvas = buildOverlayCanvas(cssW, cssH, dpr);
-    layoutKey = key;
+
+    if (force || !staticFloorplan || staticDpr !== dpr) {
+      staticFloorplan = buildStaticFloorplanCanvas(FLOORPLAN, { tilePx: TILE.PX, dpr });
+      staticDpr = dpr;
+    }
+
+    const nextOverlayKey = `${cssW.toFixed(1)}x${cssH.toFixed(1)}|${dpr}`;
+    if (force || !overlayCanvas || overlayKey !== nextOverlayKey) {
+      overlayCanvas = buildOverlayCanvas(cssW, cssH, dpr);
+      overlayKey = nextOverlayKey;
+    }
+
+    const roomDef = resolveRoom(state);
+    view = createView({ cssW, cssH, dpr, camera, room: roomDef });
     lastDeviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     needsResize = false;
-    return layout;
+    return { cssW, cssH, dpr, roomDef };
   }
 
-  function invalidate() {
-    layout = null;
-    layoutKey = '';
-    staticCanvas = null;
+  function refreshView(state) {
+    const { cssW, cssH } = measureCanvas();
+    const dpr = view?.dpr || effectiveDpr();
+    const roomDef = resolveRoom(state || lastState);
+    view = createView({ cssW, cssH, dpr, camera, room: roomDef });
+    return view;
+  }
+
+  function invalidate(rebuildStatic = false) {
+    if (rebuildStatic) {
+      staticFloorplan = null;
+      staticDpr = 0;
+    }
     overlayCanvas = null;
+    overlayKey = '';
+    view = null;
     needsResize = true;
   }
 
   function handleResize() {
     needsResize = true;
     if (lastState && lastState.screen === 'game') {
-      ensureLayout(lastState, true);
+      ensureResources(lastState, false);
     }
   }
 
-  // 监听容器尺寸变化（控制器即使忘记调 resize 也能自愈）
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', handleResize);
     if (typeof ResizeObserver !== 'undefined') {
       try {
-        resizeObserver = new ResizeObserver(() => { needsResize = true; });
+        resizeObserver = new ResizeObserver(() => {
+          needsResize = true;
+        });
         resizeObserver.observe(canvas);
-      } catch (e) {
+      } catch {
         resizeObserver = null;
       }
     }
@@ -139,41 +177,55 @@ export function createRenderer(canvas, options = {}) {
       qualityLevel++;
       frameSamples = 0;
       frameAvg = 1 / 60;
-      invalidate();
+      invalidate(true);
     }
   }
 
-  // ---------------- 环境对象 ----------------
+  // ---------------- 安全绘制辅助 ----------------
+
+  function safeCall(fn, fallback = null) {
+    try {
+      return fn();
+    } catch (err) {
+      errorCount++;
+      if (errorCount <= 5 && typeof console !== 'undefined') {
+        console.error('[render] 图层绘制异常：', err);
+      }
+      return fallback;
+    }
+  }
 
   function buildEnv(state, nowSeconds, dt) {
-    const simNow = Number.isFinite(state.now) ? state.now : nowSeconds;
+    let simNow = Number.isFinite(state.now) ? state.now : nowSeconds;
     let now = Number(nowSeconds);
-    if (!Number.isFinite(now)) now = simNow || 0;
-    // 兼容把毫秒传进来的控制器
+    if (!Number.isFinite(now)) now = Number.isFinite(simNow) ? simNow : 0;
     if (now > 1e6) now = now / 1000;
-    if (simNow > 1e6) simNow = simNow / 1000;
+    if (!Number.isFinite(simNow)) simNow = now;
+    else if (simNow > 1e6) simNow = simNow / 1000;
+
+    const reducedMotion = Boolean(state.settings && state.settings.reducedMotion);
     const env = {
-      layout,
-      room,
-      theme,
-      spec,
+      view,
+      layout: view,
+      room: resolveRoom(state),
       state,
       now,
       simNow,
       dt,
-      dpr: layout.dpr,
-      reducedMotion: !!(state.settings && state.settings.reducedMotion),
+      dpr: view.dpr,
+      reducedMotion,
       nightmareVisuals: [],
       targets: [],
       pulses: null,
       repairLockUntil: 0,
     };
-    env.nightmareVisuals = computeNightmareVisuals(env);
+
+    env.nightmareVisuals = safeCall(() => computeNightmareVisuals(env), []) || [];
     env.targets = env.nightmareVisuals.map((v) => {
       const c = nightmareBodyCenter(v);
       return { x: c.x, y: c.y, hidden: v.hidden, dead: false, id: v.n && v.n.id };
     });
-    // 维修锁定：任意梦魇的修复封锁时间
+
     let lock = 0;
     for (const n of state.activeNightmares || []) {
       if (n && n.statuses && Number.isFinite(n.statuses.repairLockUntil)) {
@@ -184,119 +236,58 @@ export function createRenderer(canvas, options = {}) {
     return env;
   }
 
-  // ---------------- 绘制 ----------------
-
   function drawWorld(env) {
-    const dpr = layout.dpr;
-    const shakeX = shake.amp > 0.02 ? shake.x : 0;
-    const shakeY = shake.amp > 0.02 ? shake.y : 0;
+    const dpr = view.dpr;
+    const shakeRaw = safeCall(() => fx.getShake(env.reducedMotion), null);
+    const shakeAmp = shakeRaw && Number.isFinite(shakeRaw.amp) ? shakeRaw.amp : 1;
+    const shakeX = !env.reducedMotion && shakeRaw && shakeAmp > 0.02 ? (Number(shakeRaw.x) || 0) : 0;
+    const shakeY = !env.reducedMotion && shakeRaw && shakeAmp > 0.02 ? (Number(shakeRaw.y) || 0) : 0;
 
+    // 1. 清空并填充暗纸底色
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#05080d';
+    ctx.fillStyle = BG_PAPER_DARK;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // 静态房间层：一次 blit
-    if (staticCanvas) {
-      ctx.setTransform(1, 0, 0, 1, Math.round(shakeX * dpr), Math.round(shakeY * dpr));
-      ctx.drawImage(staticCanvas, 0, 0);
-    }
-
+    // 进入世界相机空间（叠加轻微镜头震动）
     ctx.setTransform(dpr, 0, 0, dpr, shakeX * dpr, shakeY * dpr);
 
-    drawRoomAmbient(ctx, env);
-    drawBed(ctx, env);
-    drawReactionLinks(ctx, env);
-    drawPlacementHints(ctx, env);
-    drawBuildings(ctx, env);
-    drawReactionEmblems(ctx, env);
-    drawDoor(ctx, env);
-    drawCorridorDynamic(ctx, env);
-    drawNightmares(ctx, env);
-    fx.draw(ctx, env);
-    fx.drawText(ctx, env);
-    drawAtmosphere(ctx, env);
-    fx.drawScreen(ctx, env);
+    // 2. 36×24 楼层静态画布映射 [-0.5, 35.5] × [-0.5, 23.5]
+    safeCall(() => {
+      if (!staticFloorplan || !staticFloorplan.canvas) return;
+      const topLeft = worldToScreen(view, FLOOR_BOUNDS.minX, FLOOR_BOUNDS.minY);
+      const drawW = FLOOR_BOUNDS.width * view.tilePx;
+      const drawH = FLOOR_BOUNDS.height * view.tilePx;
+      ctx.drawImage(staticFloorplan.canvas, topLeft.x, topLeft.y, drawW, drawH);
+    });
 
-    // 全屏叠加层不跟随震屏，保持“镜头”稳定
+    // 3. 动态房间（6 间冷凝床、气密门、应急灯、楼梯雾气）
+    safeCall(() => drawRoomsDynamic(ctx, env));
+    // 4. 建造/选中提示
+    safeCall(() => drawPlacementHints(ctx, env));
+    // 5. 化学反应连线
+    safeCall(() => drawReactionLinks(ctx, env));
+    // 6. 已建塔防与实验室器具
+    safeCall(() => drawBuildings(ctx, env));
+    // 7. 玩家与 AI 室友角色、寻路轨迹、上床提示
+    safeCall(() => drawCharacters(ctx, env));
+    // 8. 梦魇与爪牙
+    safeCall(() => drawNightmares(ctx, env));
+    // 9. 反应徽标与世界空间特效
+    safeCall(() => drawReactionEmblems(ctx, env));
+    safeCall(() => fx.drawWorld(ctx, env));
+
+    // 10. 屏幕暗角叠加层与全屏特效（不受镜头 shake 影响）
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (overlayCanvas) ctx.drawImage(overlayCanvas, 0, 0);
-  }
+    safeCall(() => {
+      if (overlayCanvas) ctx.drawImage(overlayCanvas, 0, 0);
+    });
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    safeCall(() => fx.drawScreen(ctx, env));
 
-  function drawAtmosphere(ctx, env) {
-    const { state, layout } = env;
-    const { cssW, cssH } = layout;
-    const phase = state.phase;
-    const hpRatio = doorHpRatio(state);
-    ctx.save();
-
-    if (phase === 'night' || phase === 'prep') {
-      // 夜色：前半夜偏冷，后半夜略微透暖
-      const dawnAt = Number(state.dawnAt) || 480;
-      const progress = phase === 'prep' ? 0 : clamp((state.nightElapsed || 0) / dawnAt, 0, 1);
-      const cool = 0.1 - progress * 0.045;
-      if (cool > 0.004) {
-        ctx.fillStyle = rgba('#0d1a2b', cool);
-        ctx.fillRect(0, 0, cssW, cssH);
-      }
-      // 黎明前从天窗/窗口方向透出的暖意
-      if (progress > 0.62) {
-        const a = (progress - 0.62) / 0.38;
-        const g = ctx.createLinearGradient(0, 0, 0, cssH);
-        g.addColorStop(0, rgba('#ff9f6a', 0.05 + a * 0.1));
-        g.addColorStop(0.55, rgba('#ffc75a', 0.01 + a * 0.02));
-        g.addColorStop(1, 'rgba(255,199,90,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, cssW, cssH);
-      }
-      // 门低血：红色警报边缘
-      if (hpRatio < 0.32 && phase === 'night') {
-        const pulseA = 0.5 + 0.5 * Math.sin(env.now * 5.4);
-        const g = ctx.createRadialGradient(
-          cssW / 2, cssH * 0.6, Math.min(cssW, cssH) * 0.24,
-          cssW / 2, cssH * 0.6, Math.max(cssW, cssH) * 0.7
-        );
-        g.addColorStop(0, 'rgba(255,70,50,0)');
-        g.addColorStop(1, `rgba(255,64,44,${0.07 + pulseA * 0.1})`);
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, cssW, cssH);
-      }
-      // 准备阶段的冷雾边缘
-      if (phase === 'prep') {
-        const g = ctx.createLinearGradient(0, cssH * 0.75, 0, cssH);
-        g.addColorStop(0, 'rgba(90,120,140,0)');
-        g.addColorStop(1, 'rgba(90,120,140,0.08)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, cssW, cssH);
-      }
-    } else if (phase === 'victory') {
-      const g = ctx.createLinearGradient(0, 0, 0, cssH);
-      g.addColorStop(0, 'rgba(255,214,140,0.2)');
-      g.addColorStop(0.45, 'rgba(255,180,94,0.08)');
-      g.addColorStop(1, 'rgba(255,180,94,0.02)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, cssW, cssH);
-      // 清晨的一束光
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = 'rgba(255,224,170,0.06)';
-      ctx.beginPath();
-      ctx.moveTo(cssW * 0.42, 0);
-      ctx.lineTo(cssW * 0.72, 0);
-      ctx.lineTo(cssW * 0.62, cssH);
-      ctx.lineTo(cssW * 0.3, cssH);
-      ctx.closePath();
-      ctx.fill();
-      ctx.globalCompositeOperation = 'source-over';
-    } else if (phase === 'defeat') {
-      ctx.fillStyle = 'rgba(24,4,6,0.38)';
-      ctx.fillRect(0, 0, cssW, cssH);
-      const g = ctx.createRadialGradient(cssW * 0.5, cssH * 0.55, 40, cssW * 0.5, cssH * 0.55, cssW * 0.7);
-      g.addColorStop(0, 'rgba(70,6,8,0)');
-      g.addColorStop(1, 'rgba(70,6,8,0.42)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, cssW, cssH);
-    }
-    ctx.restore();
+    // 11. 顶层左上角交互小地图（不受镜头 shake 影响）
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    safeCall(() => drawMinimap(ctx, env));
   }
 
   // ---------------- 公开 API ----------------
@@ -313,16 +304,10 @@ export function createRenderer(canvas, options = {}) {
         }
         return;
       }
-      lastScreen = 'game';
-      lastState = state;
 
-      // 浏览器缩放 / 窗口尺寸变化自愈
       if (typeof window !== 'undefined' && Math.abs((window.devicePixelRatio || 1) - lastDeviceDpr) > 0.01) {
-        invalidate();
+        invalidate(true);
       }
-      // 房间变化（重开/换房）
-      const roomDef = resolveRoom(state);
-      if (layout && layout.roomId !== roomDef.id) ensureLayout(state, true);
 
       let dt = Number(deltaSeconds);
       if (!Number.isFinite(dt) || dt < 0) dt = 0;
@@ -330,13 +315,42 @@ export function createRenderer(canvas, options = {}) {
       dt = clamp(dt, 0, 0.1);
       updateQuality(dt);
 
-      // updateQuality 可能因降档调用 invalidate()，必须在本帧 buildEnv 前重建布局。
-      if (needsResize || !layout) ensureLayout(state, true);
+      const { cssW, cssH, dpr } = ensureResources(state, needsResize);
+      const rawSimNow = Number.isFinite(state.now) ? state.now : 0;
+      const isNewRun =
+        state.seed !== lastSeed ||
+        lastScreen !== 'game' ||
+        rawSimNow < lastSimNow - 1e-6;
+
+      const inBed = Boolean(state.player && state.player.inBed);
+
+      if (isNewRun) {
+        camera = createCameraState(options.camera);
+        camera = focusHomeCamera(camera, state, cssW, cssH, { immediate: true }) || camera;
+        fx.reset();
+        lastWasInBed = inBed;
+      } else if (!lastWasInBed && inBed) {
+        camera = focusHomeCamera(camera, state, cssW, cssH) || camera;
+        lastWasInBed = true;
+      } else {
+        lastWasInBed = inBed;
+      }
+
+      lastScreen = 'game';
+      lastSeed = state.seed;
+      lastSimNow = rawSimNow;
+      lastState = state;
+
+      const reducedMotion = Boolean(state.settings && state.settings.reducedMotion);
+      camera = stepCamera(camera, state, cssW, cssH, dt, reducedMotion) || camera;
+      view = createView({ cssW, cssH, dpr, camera, room: resolveRoom(state) });
 
       const env = buildEnv(state, nowSeconds, dt);
-      fx.update(dt, env);
-      env.pulses = fx.getPulses();
-      shake = fx.getShake(env);
+      safeCall(() => {
+        if (typeof fx.sync === 'function') fx.sync(env);
+        fx.update(dt, env);
+        if (typeof fx.getPulses === 'function') env.pulses = fx.getPulses();
+      });
 
       drawWorld(env);
       lastFrameTime = env.now;
@@ -348,9 +362,11 @@ export function createRenderer(canvas, options = {}) {
       try {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = '#05080d';
+        ctx.fillStyle = BG_PAPER_DARK;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-      } catch (e) { /* 忽略 */ }
+      } catch {
+        /* 忽略 */
+      }
     }
   }
 
@@ -358,14 +374,16 @@ export function createRenderer(canvas, options = {}) {
     if (destroyed) return;
     const state = lastState;
     if (state && state.screen === 'game') {
-      ensureLayout(state, true);
+      ensureResources(state, true);
     } else {
-      invalidate();
+      invalidate(false);
     }
   }
 
   function clientToCss(clientX, clientY) {
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvas.getBoundingClientRect
+      ? canvas.getBoundingClientRect()
+      : { left: 0, top: 0, width: 0, height: 0 };
     const layoutW = canvas.clientWidth || rect.width || 1;
     const layoutH = canvas.clientHeight || rect.height || 1;
     const fxScale = rect.width ? layoutW / rect.width : 1;
@@ -376,50 +394,151 @@ export function createRenderer(canvas, options = {}) {
     };
   }
 
+  function ensureViewForQuery(state) {
+    const s = state || lastState;
+    if (view) return view;
+    const { cssW, cssH } = measureCanvas();
+    const dpr = effectiveDpr();
+    view = createView({ cssW, cssH, dpr, camera, room: resolveRoom(s) });
+    return view;
+  }
+
   function pickTile(clientX, clientY, state) {
     if (destroyed) return null;
     const s = state || lastState;
     if (!s || s.screen !== 'game') return null;
     try {
-      if (!layout || layout.roomId !== resolveRoom(s).id) ensureLayout(s, true);
+      const currentView = ensureViewForQuery(s);
       const css = clientToCss(clientX, clientY);
-      const hit = screenToTile(layout, css.x, css.y);
+      if (currentView.minimapRect && isPointInMinimap(currentView.minimapRect, css.x, css.y)) {
+        return {
+          inMinimap: true,
+          minimapWorld: minimapPointToWorld(currentView.minimapRect, css.x, css.y),
+          world: null,
+          worldTile: null,
+          tileType: null,
+          roomId: null,
+          localTile: null,
+          tile: null,
+          buildingId: null,
+          isBed: false,
+          isDoor: false,
+        };
+      }
+
+      const hit = screenToWorldTile(currentView, css.x, css.y);
       if (!hit) return null;
-      const building = (s.buildings || []).find(
-        (b) => b && b.tile && b.tile.x === hit.tile.x && b.tile.y === hit.tile.y
+
+      const inOwnRoomInBed = Boolean(
+        s.player &&
+          s.player.inBed &&
+          hit.roomId &&
+          hit.roomId === s.player.roomId &&
+          hit.localTile,
       );
-      const result = { tile: hit.tile };
-      if (building) result.buildingId = building.id;
-      return result;
-    } catch (err) {
+      const tile = inOwnRoomInBed ? { x: hit.localTile.x, y: hit.localTile.y } : null;
+      const building = tile
+        ? (s.buildings || []).find((b) => b && b.tile && b.tile.x === tile.x && b.tile.y === tile.y)
+        : null;
+
+      return {
+        world: hit.world,
+        worldTile: hit.worldTile,
+        tileType: hit.tileType,
+        roomId: hit.roomId || null,
+        localTile: hit.localTile ? { x: hit.localTile.x, y: hit.localTile.y } : null,
+        tile,
+        buildingId: building ? building.id : null,
+        isBed: Boolean(hit.isBed),
+        isDoor: Boolean(hit.isDoor),
+        inMinimap: false,
+      };
+    } catch {
       return null;
     }
   }
 
+  function pickMinimap(clientX, clientY) {
+    if (destroyed) return null;
+    try {
+      const currentView = ensureViewForQuery(lastState);
+      if (!currentView.minimapRect) return null;
+      const css = clientToCss(clientX, clientY);
+      if (!isPointInMinimap(currentView.minimapRect, css.x, css.y)) return null;
+      return {
+        worldPos: minimapPointToWorld(currentView.minimapRect, css.x, css.y),
+        rect: currentView.minimapRect,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function panBy(dxCss, dyCss) {
+    if (destroyed) return getCamera();
+    const { cssW, cssH } = measureCanvas();
+    camera = panCamera(camera, dxCss, dyCss, cssW, cssH) || camera;
+    refreshView(lastState);
+    return getCamera();
+  }
+
+  function zoomAt(clientX, clientY, factor) {
+    if (destroyed) return getCamera();
+    const { cssW, cssH } = measureCanvas();
+    const css = clientToCss(clientX, clientY);
+    camera = zoomCameraAt(camera, css.x, css.y, factor, cssW, cssH) || camera;
+    refreshView(lastState);
+    return getCamera();
+  }
+
+  function focusWorld(worldPos, opts) {
+    if (destroyed) return getCamera();
+    const { cssW, cssH } = measureCanvas();
+    camera = focusWorldCamera(camera, worldPos, cssW, cssH, opts) || camera;
+    refreshView(lastState);
+    return getCamera();
+  }
+
+  function focusHome(state, opts) {
+    if (destroyed) return getCamera();
+    const s = state || lastState;
+    const { cssW, cssH } = measureCanvas();
+    camera = focusHomeCamera(camera, s, cssW, cssH, opts) || camera;
+    refreshView(s);
+    return getCamera();
+  }
+
+  function getCamera() {
+    return { ...camera };
+  }
+
   function getLayout(state) {
     const s = state || lastState;
-    if (!layout) {
+    if (!view) {
       if (s && s.screen === 'game') {
         try {
-          ensureLayout(s, true);
-        } catch (e) {
+          ensureResources(s, false);
+        } catch {
           return null;
         }
       } else {
         return null;
       }
     }
-    const summary = layoutSummary(layout);
+    const summary = layoutSummary(view);
     summary.canvas = {
-      cssW: layout.cssW,
-      cssH: layout.cssH,
-      dpr: layout.dpr,
+      cssW: view.cssW,
+      cssH: view.cssH,
+      dpr: view.dpr,
       backingW: canvas.width,
       backingH: canvas.height,
     };
     summary.pointer = clientToCss;
-    summary.projectTile = (x, y) => project(layout, x + 0.5, y + 0.5);
-    summary.unproject = (screenX, screenY) => unproject(layout, screenX, screenY);
+    summary.projectTile = (x, y) => project(view, x + 0.5, y + 0.5);
+    summary.unproject = (screenX, screenY) => unproject(view, screenX, screenY);
+    summary.worldToScreen = (wx, wy) => worldToScreen(view, wx, wy);
+    summary.screenToWorld = (sx, sy) => screenToWorld(view, sx, sy);
+    summary.camera = getCamera();
     summary.quality = { level: qualityLevel, frameAvg };
     return summary;
   }
@@ -427,7 +546,7 @@ export function createRenderer(canvas, options = {}) {
   function getPerformance() {
     return {
       fps: frameAvg > 0 ? 1 / frameAvg : 0,
-      dpr: layout ? layout.dpr : effectiveDpr(),
+      dpr: view ? view.dpr : effectiveDpr(),
       qualityLevel,
       canvas: { width: canvas.width, height: canvas.height },
       lastFrameTime,
@@ -439,36 +558,47 @@ export function createRenderer(canvas, options = {}) {
     destroyed = true;
     if (typeof window !== 'undefined') window.removeEventListener('resize', handleResize);
     if (resizeObserver) {
-      try { resizeObserver.disconnect(); } catch (e) { /* 忽略 */ }
+      try {
+        resizeObserver.disconnect();
+      } catch {
+        /* 忽略 */
+      }
       resizeObserver = null;
     }
     fx.reset();
-    staticCanvas = null;
+    staticFloorplan = null;
     overlayCanvas = null;
-    layout = null;
+    view = null;
     lastState = null;
-    room = null;
-    theme = null;
-    spec = null;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    try { ctx.clearRect(0, 0, canvas.width, canvas.height); } catch (e) { /* 忽略 */ }
+    try {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    } catch {
+      /* 忽略 */
+    }
   }
 
-  // 初始按当前画布尺寸建好布局，避免第一帧闪错位。
   if (typeof window !== 'undefined') {
     try {
       const initial = measureCanvas();
       if (initial.cssW > 0 && initial.cssH > 0) {
-        // 首次 render 时再按 state 建房；这里只记录 DPR。
         lastDeviceDpr = window.devicePixelRatio || 1;
       }
-    } catch (e) { /* 忽略 */ }
+    } catch {
+      /* 忽略 */
+    }
   }
 
   return {
     resize,
     render,
     pickTile,
+    pickMinimap,
+    panBy,
+    zoomAt,
+    focusWorld,
+    focusHome,
+    getCamera,
     getLayout,
     destroy,
     getPerformance,

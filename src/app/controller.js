@@ -6,8 +6,10 @@ import {
   loadSave, saveSave, recordRun, mergeAchievements, recordDaily,
 } from '../core/storage.js';
 import {
-  NIGHTMARES, DIFFICULTIES, CONFIG, getDailyPlan,
+  NIGHTMARES, DIFFICULTIES, CONFIG, ROOMS, getRoomFloorMeta, isNearRoomBed, getDailyPlan,
 } from '../content/index.js';
+
+const DRAG_THRESHOLD = 6;
 
 function nowMs() {
   return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -15,6 +17,22 @@ function nowMs() {
 
 function isEndedPhase(phase) {
   return phase === 'victory' || phase === 'defeat' || phase === 'result';
+}
+
+function isTypingTarget(target) {
+  if (!target) return false;
+  const tag = target.tagName ? target.tagName.toUpperCase() : '';
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target.isContentEditable);
+}
+
+function directionForKeyEvent(event) {
+  const code = event.code;
+  const key = event.key;
+  if (code === 'KeyW' || key === 'w' || key === 'W' || code === 'ArrowUp' || key === 'ArrowUp') return 'up';
+  if (code === 'KeyS' || key === 's' || key === 'S' || code === 'ArrowDown' || key === 'ArrowDown') return 'down';
+  if (code === 'KeyA' || key === 'a' || key === 'A' || code === 'ArrowLeft' || key === 'ArrowLeft') return 'left';
+  if (code === 'KeyD' || key === 'd' || key === 'D' || code === 'ArrowRight' || key === 'ArrowRight') return 'right';
+  return null;
 }
 
 export function pickNightmarePreview(difficulty) {
@@ -121,11 +139,58 @@ export function createController(canvas, uiRoot) {
   let resultHandled = false;
   let lastDangerUpdate = 0;
 
+  const heldKeys = new Set();
+  const activePointers = new Map();
+  let dragState = null;
+  let pinchState = null;
+  let gestureZoomed = false;
+
   const audio = createAudio(settings);
   const renderer = createRenderer(canvas);
 
+  function canPlayerMove() {
+    return (
+      state.screen === 'game' &&
+      !state.paused &&
+      !isEndedPhase(state.phase) &&
+      !state.player?.inBed
+    );
+  }
+
+  function clearMoveKeys(zeroEngineInput = true) {
+    heldKeys.clear();
+    if (zeroEngineInput && state.screen === 'game' && state.player && !state.player.inBed && !state.paused && !isEndedPhase(state.phase)) {
+      engine.setPlayerMoveInput?.(state, 0, 0);
+    }
+  }
+
+  function syncMoveInput() {
+    if (!canPlayerMove()) {
+      clearMoveKeys(true);
+      return;
+    }
+    let dx = (heldKeys.has('right') ? 1 : 0) - (heldKeys.has('left') ? 1 : 0);
+    let dy = (heldKeys.has('down') ? 1 : 0) - (heldKeys.has('up') ? 1 : 0);
+    if (dx !== 0 && dy !== 0) {
+      const inv = Math.SQRT1_2;
+      dx *= inv;
+      dy *= inv;
+    }
+    engine.setPlayerMoveInput?.(state, dx, dy);
+  }
+
+  function clearPointerInteractions() {
+    activePointers.clear();
+    dragState = null;
+    pinchState = null;
+    gestureZoomed = false;
+    canvas.style.cursor = 'default';
+  }
+
   const actions = {
     goRoomSelect() {
+      clearMoveKeys(false);
+      clearPointerInteractions();
       dailyPlan = null;
       preview = pickNightmarePreview(difficulty);
       state = makeMetaState('roomSelect', difficulty, settings, records, preview);
@@ -134,6 +199,8 @@ export function createController(canvas, uiRoot) {
       ui?.update(state, 0);
     },
     goMenu() {
+      clearMoveKeys(false);
+      clearPointerInteractions();
       dailyPlan = null;
       state = makeMetaState('menu', difficulty, settings, records, preview);
       audio.stopNight();
@@ -141,6 +208,8 @@ export function createController(canvas, uiRoot) {
       ui?.update(state, 0);
     },
     startDaily() {
+      clearMoveKeys(false);
+      clearPointerInteractions();
       dailyPlan = getDailyPlan(new Date());
       difficulty = 'normal';
       preview = pickNightmarePreview('normal');
@@ -169,6 +238,7 @@ export function createController(canvas, uiRoot) {
     pause() {
       if (state.screen !== 'game') return;
       if (state.phase !== 'prep' && state.phase !== 'night') return;
+      clearMoveKeys(true);
       pausedByUI = true;
       state.paused = true;
       audio.setPaused(true);
@@ -177,6 +247,7 @@ export function createController(canvas, uiRoot) {
     resume() {
       pausedByUI = false;
       state.paused = false;
+      clearMoveKeys(true);
       audio.setPaused(false);
       audio.play('click');
     },
@@ -196,6 +267,14 @@ export function createController(canvas, uiRoot) {
         autoBed: Boolean(state.autoBed),
       });
     },
+    focusHome(opts) {
+      if (state.screen !== 'game') return;
+      renderer.focusHome?.(state, opts);
+    },
+    resetCamera() {
+      if (state.screen !== 'game') return;
+      renderer.focusHome?.(state, { immediate: false });
+    },
     setMoveInput(dx, dy) {
       return engine.setPlayerMoveInput?.(state, dx, dy);
     },
@@ -214,6 +293,7 @@ export function createController(canvas, uiRoot) {
         ui?.notify(result?.error || '暂时无法上床。', 'error');
         return result;
       }
+      clearMoveKeys(false);
       audio.play('build');
       ui?.update(state, 0);
       return result;
@@ -393,6 +473,8 @@ export function createController(canvas, uiRoot) {
   });
 
   function startRun(roomId, diff, options = {}) {
+    clearMoveKeys(false);
+    clearPointerInteractions();
     const runDifficulty = DIFFICULTIES[diff] ? diff : difficulty;
     const mode = options.mode || (state.mode === 'daily' ? 'daily' : 'classic');
     const daily = options.daily || (mode === 'daily' ? state.daily || dailyPlan : null);
@@ -462,6 +544,7 @@ export function createController(canvas, uiRoot) {
     if (state.screen !== 'game' || resultHandled) return;
     if (!isEndedPhase(state.phase)) return;
     resultHandled = true;
+    clearMoveKeys(false);
     const outcome = state.result?.outcome || (state.phase === 'victory' ? 'victory' : 'defeat');
     const grade = state.result?.grade || '';
     records = recordRun(records, {
@@ -516,6 +599,11 @@ export function createController(canvas, uiRoot) {
       }
       processEvents();
       detectPhaseEnd();
+      if (heldKeys.size > 0 && !canPlayerMove()) {
+        clearMoveKeys(false);
+      }
+    } else if (heldKeys.size > 0) {
+      clearMoveKeys(false);
     }
 
     try {
@@ -547,39 +635,311 @@ export function createController(canvas, uiRoot) {
     }
   }
 
+  function tryBoardNearbyBed() {
+    if (!canPlayerMove() || !state.player?.pos) return;
+    const currentId = state.player.currentRoomId;
+    const orderedRooms = currentId
+      ? ROOMS.slice().sort((a, b) => (a.id === currentId ? -1 : b.id === currentId ? 1 : 0))
+      : ROOMS;
+
+    for (const room of orderedRooms) {
+      const entry = state.rooms?.[room.id];
+      if (!entry || entry.locked || entry.breached) continue;
+      if (isNearRoomBed(room.id, state.player.pos, CONFIG.boarding.bedInteractRadius)) {
+        actions.boardBed(room.id);
+        return;
+      }
+    }
+
+    if (currentId) {
+      const entry = state.rooms?.[currentId];
+      const meta = getRoomFloorMeta(currentId);
+      if (entry && !entry.locked && !entry.breached && meta?.bedAccessWorld) {
+        actions.moveToWorld(meta.bedAccessWorld);
+        return;
+      }
+    }
+    ui?.notify('请走进一间空宿舍并靠近冷凝床再按 E 上床。', 'info');
+  }
+
+  function onKeyDown(event) {
+    if (!event) return;
+    if (isTypingTarget(event.target)) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+    const isHomeKey =
+      event.code === 'Home' ||
+      event.key === 'Home' ||
+      event.code === 'KeyH' ||
+      event.key === 'h' ||
+      event.key === 'H';
+    if (isHomeKey && state.screen === 'game') {
+      event.preventDefault();
+      actions.focusHome();
+      return;
+    }
+
+    if (event.code === 'KeyE' || event.key === 'e' || event.key === 'E') {
+      if (canPlayerMove()) {
+        event.preventDefault();
+        tryBoardNearbyBed();
+      }
+      return;
+    }
+
+    const dir = directionForKeyEvent(event);
+    if (dir && canPlayerMove()) {
+      event.preventDefault();
+      if (!heldKeys.has(dir)) {
+        heldKeys.add(dir);
+        syncMoveInput();
+      }
+    }
+  }
+
+  function onKeyUp(event) {
+    if (!event) return;
+    const dir = directionForKeyEvent(event);
+    if (!dir) return;
+    if (heldKeys.delete(dir)) {
+      syncMoveInput();
+    }
+  }
+
+  function onBlur() {
+    clearMoveKeys(true);
+    clearPointerInteractions();
+  }
+
+  function handleMapClick(clientX, clientY) {
+    try {
+      const hit = renderer.pickTile(clientX, clientY, state);
+      if (!hit || hit.inMinimap) return;
+
+      if (!state.player?.inBed) {
+        if (hit.isBed && hit.roomId) {
+          const entry = state.rooms?.[hit.roomId];
+          if (
+            entry &&
+            !entry.locked &&
+            !entry.breached &&
+            isNearRoomBed(hit.roomId, state.player.pos, CONFIG.boarding.bedInteractRadius)
+          ) {
+            actions.boardBed(hit.roomId);
+            return;
+          }
+        }
+        if (hit.worldTile) {
+          actions.moveToWorld(hit.worldTile);
+        }
+        return;
+      }
+
+      if (state.ui.buildMode) {
+        if (hit.tile) actions.placeAt(hit.tile);
+        return;
+      }
+      if (hit.buildingId) actions.selectBuilding(hit.buildingId);
+      else actions.clearSelection();
+    } catch {
+      /* ignore click mapping errors */
+    }
+  }
+
+  function onPointerDown(event) {
+    if (state.screen !== 'game') return;
+    if (event.button === 2) return;
+    if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 1) return;
+
+    activePointers.set(event.pointerId, {
+      x: event.clientX,
+      y: event.clientY,
+      startX: event.clientX,
+      startY: event.clientY,
+      button: event.button,
+      pointerType: event.pointerType,
+    });
+    try {
+      canvas.setPointerCapture?.(event.pointerId);
+    } catch {
+      /* ignore capture errors */
+    }
+
+    if (activePointers.size >= 2) {
+      const [p1, p2] = Array.from(activePointers.values());
+      pinchState = {
+        lastMidX: (p1.x + p2.x) * 0.5,
+        lastMidY: (p1.y + p2.y) * 0.5,
+        lastDist: Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
+      };
+      gestureZoomed = true;
+      dragState = null;
+      return;
+    }
+
+    gestureZoomed = false;
+
+    if (event.button === 0 || event.pointerType !== 'mouse') {
+      const mm = renderer.pickMinimap?.(event.clientX, event.clientY);
+      if (mm) {
+        dragState = {
+          type: 'minimap',
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          lastX: event.clientX,
+          lastY: event.clientY,
+          totalDist: 0,
+          isMiddle: false,
+        };
+        renderer.focusWorld?.(mm.worldPos);
+        return;
+      }
+    }
+
+    const isMiddle = event.button === 1;
+    if (isMiddle) event.preventDefault();
+    dragState = {
+      type: isMiddle ? 'pan' : 'pending',
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      totalDist: 0,
+      isMiddle,
+    };
+    if (isMiddle) canvas.style.cursor = 'grabbing';
+  }
+
   function onPointerMove(event) {
-    if (state.screen !== 'game' || state.paused) return;
+    const tracked = activePointers.get(event.pointerId);
+    if (tracked) {
+      tracked.x = event.clientX;
+      tracked.y = event.clientY;
+    }
+
+    if (state.screen !== 'game') return;
+
+    if (activePointers.size >= 2 && pinchState) {
+      const [p1, p2] = Array.from(activePointers.values());
+      const midX = (p1.x + p2.x) * 0.5;
+      const midY = (p1.y + p2.y) * 0.5;
+      const dist = Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const dxMid = midX - pinchState.lastMidX;
+      const dyMid = midY - pinchState.lastMidY;
+      if (Math.abs(dxMid) > 0.01 || Math.abs(dyMid) > 0.01) {
+        renderer.panBy?.(dxMid, dyMid);
+      }
+      const ratio = dist / pinchState.lastDist;
+      if (Math.abs(ratio - 1) > 0.002) {
+        renderer.zoomAt?.(midX, midY, ratio);
+      }
+      pinchState.lastMidX = midX;
+      pinchState.lastMidY = midY;
+      pinchState.lastDist = dist;
+      gestureZoomed = true;
+      return;
+    }
+
+    if (dragState && dragState.pointerId === event.pointerId) {
+      const dx = event.clientX - dragState.lastX;
+      const dy = event.clientY - dragState.lastY;
+      dragState.lastX = event.clientX;
+      dragState.lastY = event.clientY;
+      dragState.totalDist += Math.hypot(dx, dy);
+
+      if (dragState.type === 'minimap') {
+        const mm = renderer.pickMinimap?.(event.clientX, event.clientY);
+        if (mm) renderer.focusWorld?.(mm.worldPos);
+        return;
+      }
+
+      if (dragState.type === 'pending' && dragState.totalDist > DRAG_THRESHOLD) {
+        dragState.type = 'pan';
+        canvas.style.cursor = 'grabbing';
+        renderer.panBy?.(event.clientX - dragState.startX, event.clientY - dragState.startY);
+        return;
+      }
+
+      if (dragState.type === 'pan') {
+        renderer.panBy?.(dx, dy);
+        return;
+      }
+    }
+
+    if (state.paused) return;
     try {
       const hit = renderer.pickTile(event.clientX, event.clientY, state);
       state.ui.hoverTile = hit?.tile || null;
-      canvas.style.cursor = state.ui.buildMode ? (hit?.tile ? 'crosshair' : 'default') : (hit?.buildingId ? 'pointer' : 'default');
+      if (hit?.inMinimap) {
+        canvas.style.cursor = 'pointer';
+      } else if (!state.player?.inBed) {
+        canvas.style.cursor = hit?.isBed ? 'pointer' : hit?.worldTile ? 'crosshair' : 'default';
+      } else {
+        canvas.style.cursor = state.ui.buildMode
+          ? (hit?.tile ? 'crosshair' : 'default')
+          : (hit?.buildingId ? 'pointer' : 'default');
+      }
     } catch {
       /* ignore pointer mapping errors */
     }
+  }
+
+  function finishPointer(event, isCancel) {
+    try {
+      if (canvas.hasPointerCapture?.(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      /* ignore capture release errors */
+    }
+
+    activePointers.delete(event.pointerId);
+    if (activePointers.size < 2) pinchState = null;
+
+    if (dragState && dragState.pointerId === event.pointerId) {
+      const shouldClick =
+        !isCancel &&
+        !dragState.isMiddle &&
+        dragState.type === 'pending' &&
+        !gestureZoomed &&
+        dragState.totalDist <= DRAG_THRESHOLD &&
+        (event.button === 0 || event.pointerType !== 'mouse');
+      dragState = null;
+      canvas.style.cursor = 'default';
+      if (activePointers.size === 0) gestureZoomed = false;
+
+      if (shouldClick && state.screen === 'game' && !state.paused && !isEndedPhase(state.phase)) {
+        handleMapClick(event.clientX, event.clientY);
+      }
+      return;
+    }
+
+    if (activePointers.size === 0) gestureZoomed = false;
+  }
+
+  function onPointerUp(event) {
+    finishPointer(event, false);
+  }
+
+  function onPointerCancel(event) {
+    finishPointer(event, true);
   }
 
   function onPointerLeave() {
     state.ui.hoverTile = null;
   }
 
-  function onClick(event) {
-    if (state.screen !== 'game' || state.paused) return;
-    if (state.ui.buildMode) {
-      try {
-        const hit = renderer.pickTile(event.clientX, event.clientY, state);
-        if (hit?.tile) actions.placeAt(hit.tile);
-      } catch {
-        /* ignore */
-      }
-      return;
-    }
-    try {
-      const hit = renderer.pickTile(event.clientX, event.clientY, state);
-      if (hit?.buildingId) actions.selectBuilding(hit.buildingId);
-      else actions.clearSelection();
-    } catch {
-      /* ignore */
-    }
+  function onWheel(event) {
+    if (state.screen !== 'game') return;
+    event.preventDefault();
+    let dy = Number(event.deltaY) || 0;
+    if (event.deltaMode === 1) dy *= 16;
+    else if (event.deltaMode === 2) dy *= 400;
+    dy = Math.max(-240, Math.min(240, dy));
+    const factor = Math.exp(-dy * 0.0014);
+    renderer.zoomAt?.(event.clientX, event.clientY, factor);
   }
 
   function onContextMenu(event) {
@@ -597,11 +957,17 @@ export function createController(canvas, uiRoot) {
   function start() {
     renderer.resize();
     document.documentElement.dataset.reducedMotion = settings.reducedMotion ? 'true' : 'false';
+    canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerCancel);
     canvas.addEventListener('pointerleave', onPointerLeave);
-    canvas.addEventListener('click', onClick);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('resize', onResize);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
     lastFrame = nowMs();
@@ -611,11 +977,21 @@ export function createController(canvas, uiRoot) {
 
   function destroy() {
     cancelAnimationFrame(rafId);
+    clearMoveKeys(false);
+    clearPointerInteractions();
+    canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);
+    canvas.removeEventListener('pointerup', onPointerUp);
+    canvas.removeEventListener('pointercancel', onPointerCancel);
     canvas.removeEventListener('pointerleave', onPointerLeave);
-    canvas.removeEventListener('click', onClick);
+    canvas.removeEventListener('wheel', onWheel);
     canvas.removeEventListener('contextmenu', onContextMenu);
     window.removeEventListener('resize', onResize);
+    window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('blur', onBlur);
+    window.removeEventListener('pointerdown', unlockAudio);
+    window.removeEventListener('keydown', unlockAudio);
     ui.destroy?.();
     renderer.destroy?.();
     audio.destroy();
@@ -638,6 +1014,8 @@ export function createController(canvas, uiRoot) {
     setMoveInput: actions.setMoveInput,
     moveToWorld: actions.moveToWorld,
     boardBed: actions.boardBed,
+    focusHome: actions.focusHome,
+    resetCamera: actions.resetCamera,
     startRunWith(roomId, diff, mainId, secondaryId) {
       preview = {
         mainId: mainId || preview?.mainId || NIGHTMARES[0].id,
