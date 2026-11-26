@@ -3,7 +3,7 @@
 import {
   ROOMS, getRoom, getDailyPlan, DAILY_LOOKUP,
 } from '../content/index.js';
-import { icon } from './icons.js';
+import { icon, nightmarePortrait } from './icons.js';
 import {
   esc, btn, iconBtn, keycap, difficultyOf,
   roomStarterLabel, roomNightmarePreview,
@@ -399,7 +399,7 @@ export function createRoomScreen() {
       const room = getRoom(slot.getAttribute('data-room-boss'));
       const nightmare = roomNightmarePreview(state, room);
       if (!nightmare) { slot.textContent = '未知'; return; }
-      slot.innerHTML = `<span class="room-boss" style="--boss-accent:${esc(nightmare.accent)}">${icon('skull', '', 13)}${esc(nightmare.name)}</span>`;
+      slot.innerHTML = `<span class="room-boss" style="--boss-accent:${esc(nightmare.accent)}">${nightmarePortrait(nightmare.id, 'room-boss__ico', 15)}${esc(nightmare.name)}</span>`;
     });
   }
 

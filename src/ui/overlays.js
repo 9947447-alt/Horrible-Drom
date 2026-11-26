@@ -6,7 +6,7 @@ import {
   ACHIEVEMENTS, ACHIEVEMENT_LOOKUP, DAILY_LOOKUP, getDailyPlan,
   getRoom, getDeviceStats, roman,
 } from '../content/index.js';
-import { icon } from './icons.js';
+import { icon, nightmarePortrait } from './icons.js';
 import {
   esc, fmtInt, fmtNum, fmtDuration, fmtSpan, fmtClock, fmtNight, fmtDateStamp, clamp, num, difficultyOf,
   btn, keycap, costHtml, weaknessTags, damageTypeMeta,
@@ -194,7 +194,7 @@ function nightmareCard(def) {
   return `
     <article class="codex-card" style="--codex-accent:${esc(def.accent)}">
       <div class="codex-card__head">
-        <span class="codex-card__icon">${icon('skull', '', 18)}</span>
+        <span class="codex-card__icon">${nightmarePortrait(def.id, 'codex-card__portrait', 22)}</span>
         <div class="codex-card__title">
           <b>${esc(def.name)}</b>
           <small>${esc(def.title)}</small>

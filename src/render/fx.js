@@ -12,9 +12,9 @@ import {
 import { getBuildingMuzzle } from './buildings.js';
 import { nightmareBodyCenter } from './nightmares.js';
 import {
-  getAcidStage, getBuildingStats, getRoom, getRoomFloorMeta, localToWorld,
+  getAcidStage, getBuildingStats, getNightmare, getRoom, getRoomFloorMeta, localToWorld,
 } from '../content/index.js';
-import { FX_STYLE } from './themes.js';
+import { FX_STYLE, getNightmareLook } from './themes.js';
 
 const MAX_PARTICLES = 300;
 const MAX_PROJECTILES = 48;
@@ -211,6 +211,88 @@ export function createFxSystem() {
     return { x: clamp(sx, 24, cssW - 24), y: clamp(sy, 28, cssH - 28) };
   }
 
+  function emitNightmareSkillBurst(env, item, s, reduced) {
+    const visuals = env?.nightmareVisuals || [];
+    if (!visuals.length) return;
+    const text = String(item.text || '');
+    const target =
+      visuals.find((v) => {
+        const def = getNightmare(v?.n?.type);
+        return def && (def.name === text || (def.skillNames || []).includes(text) || def.accent === item.color);
+      }) || visuals[0];
+    if (!target) return;
+
+    const c = nightmareBodyCenter(target);
+    const type = target.n?.type;
+    const look = getNightmareLook(type);
+    const color = item.color || look.accent;
+
+    spawnRing(c.x, c.y, {
+      startR: 8 * s,
+      maxR: (reduced ? 32 : 46) * s,
+      color,
+      width: 2.2 * s,
+      life: 0.48,
+    });
+
+    if (type === 'benzene') {
+      const rays = reduced ? 2 : 3;
+      for (let i = 0; i < rays; i++) {
+        const a = (i / rays) * TAU + (simTime * 0.7);
+        spawnBeam(c.x, c.y, c.x + Math.cos(a) * 38 * s, c.y + Math.sin(a) * 38 * s, {
+          color: look.arc || color,
+          width: 1.6 * s,
+          life: 0.22,
+          seed: Math.floor(simTime * 10) + i * 7,
+          jagged: 6 * s,
+        });
+      }
+    } else if (type === 'mercury') {
+      spawnRing(c.x, c.y, {
+        startR: 12 * s,
+        maxR: (reduced ? 24 : 34) * s,
+        color: look.spec || '#ffffff',
+        width: 1.4 * s,
+        life: 0.36,
+      });
+      spawnBurst(c.x, c.y, {
+        count: reduced ? 4 : 8,
+        color,
+        speed: 78 * s,
+        size: 2.3 * s,
+        life: 0.42,
+      });
+    } else if (type === 'hydrogen_sulfide' || type === 'formaldehyde') {
+      spawnBurst(c.x, c.y, {
+        count: reduced ? 4 : 9,
+        color,
+        speed: 55 * s,
+        size: 3.1 * s,
+        life: 0.55,
+        shape: 'ring',
+        additive: false,
+      });
+    } else if (type === 'carbon_monoxide') {
+      spawnBurst(c.x, c.y, {
+        count: reduced ? 4 : 8,
+        color: look.tear || color,
+        speed: 110 * s,
+        size: 2.4 * s,
+        life: 0.34,
+        shape: 'streak',
+      });
+    } else {
+      spawnBurst(c.x, c.y, {
+        count: reduced ? 5 : 10,
+        color: look.flameHot || color,
+        speed: 88 * s,
+        size: 2.5 * s,
+        life: 0.44,
+        shape: 'streak',
+      });
+    }
+  }
+
   // ---------------- 同步 state.fx ----------------
 
   function sync(env) {
@@ -277,6 +359,8 @@ export function createFxSystem() {
             width: 2.2 * s,
             life: 0.45,
           });
+        } else {
+          emitNightmareSkillBurst(env, item, s, reduced);
         }
       }
     }
@@ -559,6 +643,12 @@ export function createFxSystem() {
         ctx.rotate(Math.atan2(p.vy, p.vx));
         ctx.fillRect(-p.size * 2.2, -p.size * 0.4, p.size * 2.8, p.size * 0.8);
         ctx.restore();
+      } else if (p.shape === 'ring') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(0.9, p.size * 0.38);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(1, p.size * (0.7 + 0.5 * (1 - k))), 0, TAU);
+        ctx.stroke();
       } else {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * (0.5 + 0.5 * k), 0, TAU);

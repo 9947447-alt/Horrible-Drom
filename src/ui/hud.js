@@ -6,7 +6,7 @@ import {
   ROOMMATE_TRAITS, DAILY_LOOKUP, getDailyPlan,
   getAcidStage, getBuildDef, getNightmare,
 } from '../content/index.js';
-import { icon } from './icons.js';
+import { icon, nightmarePortrait } from './icons.js';
 import {
   esc, fmtInt, fmtNum, fmtRate, fmtDuration, fmtSpan, fmtClock, fmtPct, clamp, num, difficultyOf,
   phaseLabel, costHtml, keycap, bedIncome, reagentIncome,
@@ -376,7 +376,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     card.style.setProperty('--nm-accent', accent);
     card.innerHTML = `
       <div class="nm__head">
-        <span class="nm__icon">${icon('skull', '', 17)}</span>
+        <span class="nm__icon">${nightmarePortrait(def.id, 'nm__portrait', 19)}</span>
         <span class="nm__name">${esc(def.name)}<small>${esc(def.title)}</small></span>
         ${nm.secondary ? '<span class="nm__tag">增援</span>' : ''}
         <span class="nm__lv">Lv.<b>${num(nm.level, 1)}</b></span>
