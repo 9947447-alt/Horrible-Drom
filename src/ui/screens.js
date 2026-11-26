@@ -1,4 +1,5 @@
-// 主菜单与选房屏幕。DOM 只构建一次，数值/选中态通过 update 差量刷新。
+// 主菜单与选房屏幕：手绘实验档案风格，展示 2D 复杂房间平面蓝图与主/副魇手绘肖像。
+// DOM 只构建一次，数值/选中态通过 update 差量刷新。
 
 import {
   ROOMS, getRoom, getDailyPlan, DAILY_LOOKUP,
@@ -6,7 +7,8 @@ import {
 import { icon, nightmarePortrait } from './icons.js';
 import {
   esc, btn, iconBtn, keycap, difficultyOf,
-  roomStarterLabel, roomNightmarePreview,
+  roomStarterLabel, roomNightmarePreview, roomSecondaryNightmarePreview,
+  roomLayoutSummary, buildingIconName,
 } from './kit.js';
 
 const DAILY_ICONS = {
@@ -33,52 +35,54 @@ function modifierIcons(plan) {
 }
 
 const MENU_SKETCH = `
-<svg class="record-sketch" viewBox="0 0 400 206" role="img" aria-label="手绘宿舍夜景：吊灯、窗户、书桌与冷凝床">
-  <g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M0 176h400" opacity=".5"/>
-    <path d="M0 182h400" opacity=".2"/>
-    <!-- 吊灯与光锥 -->
-    <path d="M92 8v22" opacity=".65"/>
-    <path d="M82 30h20l7 10H75Z"/>
-    <circle cx="92" cy="49" r="6"/>
-    <path d="M92 55v5" opacity=".6"/>
-    <path d="M92 58 22 172M92 58l92 114M92 58l-30 114" opacity=".14"/>
-    <path d="M92 58l44 114" opacity=".14"/>
-    <!-- 窗户 -->
-    <path d="M262 34h104v84H262Z"/>
-    <path d="M314 34v84M262 76h104"/>
-    <circle cx="344" cy="54" r="10" opacity=".8"/>
-    <path d="M268 98c8-8 14-4 20-8s10 2 16 0 12-4 18 2 12 2 18 1 14 2 22-2" opacity=".45"/>
-    <path d="M290 118v-8h6v8M296 110l4-5 4 5v8" opacity=".55"/>
-    <!-- 海报 -->
-    <path d="M34 42h56v52H34Z"/>
-    <path d="M40 54h44M40 62h44M40 70h30M40 78h36" opacity=".55"/>
-    <circle cx="76" cy="48" r="4" opacity=".5"/>
-    <path d="m62 86 5-8 5 8Z" opacity=".45"/>
-    <!-- 床 -->
-    <path d="M22 176v-28h74v28M22 148h30v-14H22Z"/>
-    <path d="M36 148v-6M58 148v-6" opacity=".5"/>
-    <path d="M148 168h44v-18h-44Z" opacity=".8"/>
-    <path d="M166 150v-8h14v8" opacity=".6"/>
-    <!-- 书桌与器具 -->
-    <path d="M196 176v-30h84v30M196 162h84" opacity=".8"/>
-    <path d="M214 162v-8h10v8Z" opacity=".7"/>
-    <path d="M232 156l4-10 4 10v6h-8Z" opacity=".7"/>
-    <path d="M248 162v-14M244 148h8" opacity=".6"/>
-    <path d="M268 158c0-6 5-6 5 0" opacity=".6"/>
-    <path d="M148 176h-12" opacity=".4"/>
+<svg class="record-sketch" viewBox="0 0 400 212" role="img" aria-label="手绘三楼宿舍平面图与实验台草图">
+  <g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 外框与走廊轴线 -->
+    <path d="M14 18h372v156H14Z" opacity=".42" stroke-dasharray="5 3"/>
+    <path d="M14 88h372M14 106h372" opacity=".68"/>
+    <path d="M172 88v18M228 88v18" opacity=".45"/>
+    <!-- 中央楼梯间 -->
+    <rect x="174" y="72" width="52" height="50" opacity=".75"/>
+    <path d="M184 74v46M194 74v46M204 74v46M214 74v46" opacity=".45"/>
+    <!-- 上排三间宿舍轮廓（含异形缺角与隔断） -->
+    <path d="M24 26h72v62H24Z"/>
+    <path d="M84 26h12v14H84Z" opacity=".4" stroke-dasharray="2 2"/>
+    <path d="M56 38v16M30 32h22v22H30Z" opacity=".68"/>
+    <path d="M132 26h64v62h-64Z"/>
+    <path d="M138 32h20v20h-20Z" opacity=".68"/>
+    <path d="M254 26h92v62h-92Z"/>
+    <path d="M294 36v26" opacity=".75"/>
+    <path d="M260 32h22v22h-22Z" opacity=".68"/>
+    <!-- 下排三间宿舍轮廓 -->
+    <path d="M24 106h74v56H24Z"/>
+    <path d="M30 132h22v22H30Z" opacity=".68"/>
+    <path d="M132 106h64v56h-64Z"/>
+    <path d="M138 132h20v20h-20Z" opacity=".68"/>
+    <path d="M254 106h82v62h-82Z"/>
+    <path d="M282 128v24" opacity=".75"/>
+    <path d="M260 138h22v22h-22Z" opacity=".68"/>
+    <!-- 门标与烧瓶简笔 -->
+    <path d="M62 88h12M160 88h10M294 88h14" stroke-width="2.2"/>
+    <path d="M62 106h12M160 106h10M294 106h14" stroke-width="2.2"/>
+    <path d="M358 34l8 18h-20l8-18M358 28v6" opacity=".82"/>
+    <circle cx="358" cy="46" r="2.2" opacity=".75"/>
+    <!-- 楼梯间阴影眼 -->
+    <circle cx="194" cy="95" r="2.4" opacity=".85"/>
+    <circle cx="206" cy="95" r="2.4" opacity=".85"/>
+    <path d="M188 103c6 5 18 5 24 0" opacity=".65"/>
   </g>
-  <g class="record-anno" fill="currentColor" font-size="8" font-family="ui-monospace, Menlo, monospace" opacity=".78">
-    <text x="258" y="26">02:47 · 走廊有动静</text>
-    <text x="120" y="46">23:00 熄灯</text>
-    <text x="34" y="106">观察记录</text>
-    <text x="206" y="140">床 → 梦能</text>
-    <text x="196" y="194">本页请勿撕下</text>
-    <text x="316" y="132">C₆H₆ + ?</text>
-  </g>
-  <g class="record-mark" stroke="currentColor" fill="none" opacity=".55">
-    <circle cx="320" cy="68" r="50" stroke-dasharray="2 5" stroke-width=".8"/>
-    <path d="m212 118 8 4M266 122l10-2" stroke-width=".8"/>
+  <g class="record-anno" fill="currentColor" font-size="9" font-family="ui-monospace, Menlo, monospace" opacity=".82">
+    <text x="26" y="14">3F 平面测绘 · 熄灯后 23:00</text>
+    <text x="258" y="14">样本：苯 / 甲醛 / 酸雾</text>
+    <text x="28" y="79">301</text>
+    <text x="136" y="79">302</text>
+    <text x="258" y="79">303</text>
+    <text x="28" y="122">304</text>
+    <text x="136" y="122">305</text>
+    <text x="258" y="122">306</text>
+    <text x="179" y="138">楼梯间</text>
+    <text x="24" y="196">先抢宿舍上床锁门，再布置反应链</text>
+    <text x="312" y="196">档案 FD-031</text>
   </g>
 </svg>`;
 
@@ -97,7 +101,7 @@ export function createMenuScreen() {
           <span class="brand__mark">${icon('lamp', 'brand__ico', 20)}</span>
           <span class="brand__text">
             <b>熄灯之后</b>
-            <small>化学系旧宿舍 · 夜间生存记录</small>
+            <small>化学系旧宿舍 · 夜间实验档案</small>
           </span>
         </div>
         <nav class="menu-topnav" aria-label="菜单">
@@ -113,15 +117,15 @@ export function createMenuScreen() {
 
       <main class="menu-main">
         <section class="menu-hero">
-          <p class="kicker"><span class="kicker__rule"></span>实验记录 No.031 · 熄灯后 23:00</p>
+          <p class="kicker"><span class="kicker__rule"></span>实验手札 No.031 · 三楼熄灯倒计时 30 秒</p>
           <h1 class="menu-title">
             <span class="menu-title__main">熄灯之后</span>
             <span class="menu-title__tail">：反应</span>
           </h1>
           <p class="menu-en">HORRIBLE DORM <span>:</span> REACTION</p>
           <p class="menu-lead">
-            化学系旧宿舍，熄灯后梦魇成群。躺上冷凝床产出梦能，搭起实验装置，
-            用酸与反应链把整夜的噩梦滴定到天亮。
+            化学系三楼旧宿舍，熄灯前只有 30 秒穿过走廊抢占空房。躺上冷凝床锁紧气密门，
+            用酸系炮台与邻接反应链把整夜噩梦滴定到天亮。
           </p>
           <div class="menu-actions">
             ${btn({ label: '开始守夜', iconName: 'play', cls: 'btn btn--primary btn--lg', extra: 'data-menu="start"' })}
@@ -140,32 +144,35 @@ export function createMenuScreen() {
           </button>
           <p class="menu-meta">
             <span>${icon('clock', '', 14)} 单局 6–10.5 分钟</span>
-            <span>${icon('shield', '', 14)} 无联网 · 无内购</span>
-            <span>${icon('flask', '', 14)} 全部程序化绘制</span>
+            <span>${icon('shield', '', 14)} 2D 连通楼层 · 纯手绘线稿</span>
+            <span>${icon('flask', '', 14)} 无联网 · 全部程序化绘制</span>
           </p>
           <ul class="menu-hints" aria-label="操作提示">
+            <li>${keycap('WASD')} 走廊跑路</li>
+            <li>${keycap('E')} 上床锁门</li>
             <li>${keycap('1–0')} 建造</li>
-            <li>${keycap('R')} 维修气密门</li>
-            <li>${keycap('Q')} 应急喷淋</li>
+            <li>${keycap('R')} 修门</li>
+            <li>${keycap('Q')} 喷淋</li>
+            <li>${keycap('H')} 回本房</li>
             <li>${keycap('Space')} 暂停</li>
           </ul>
         </section>
 
-        <aside class="menu-record" aria-label="值班记录">
+        <aside class="menu-record" aria-label="值班档案">
           <div class="record-card paper">
             <span class="tape tape--tl" aria-hidden="true"></span>
             <span class="tape tape--tr" aria-hidden="true"></span>
             <span class="tape tape--bl" aria-hidden="true"></span>
             <div class="record-card__head">
-              <span class="record-card__form">FD-031 / 宿舍值班</span>
-              <span class="record-card__stamp">守夜中</span>
+              <span class="record-card__form">FD-031 / 3F 宿舍楼层档案</span>
+              <span class="record-card__stamp">待命</span>
             </div>
             ${MENU_SKETCH}
             <dl class="record-list">
               <div><dt>熄灯</dt><dd>23:00</dd></div>
               <div><dt>天亮</dt><dd>06:00</dd></div>
-              <div><dt>舍友</dt><dd>5 间亮灯</dd></div>
-              <div><dt>记录人</dt><dd>301 室值班生</dd></div>
+              <div><dt>宿舍</dt><dd>301–306 室</dd></div>
+              <div><dt>警报</dt><dd>30s 后上楼</dd></div>
             </dl>
             <p class="record-note">
               <span class="record-note__mark">!</span>
@@ -173,21 +180,21 @@ export function createMenuScreen() {
             </p>
           </div>
           <div class="menu-log">
-            <span class="menu-log__label">夜间观察</span>
+            <span class="menu-log__label">走廊观测</span>
             <ul>
-              <li><span>23:04</span> 走廊尽头传来玻璃摩擦声。</li>
-              <li><span>01:36</span> 301 室冷凝床压力稳定。</li>
-              <li><span>03:12</span> 气密门出现第一道划痕。</li>
+              <li><span>22:59</span> 六间宿舍钥匙尚未分发，门锁处于开启状态。</li>
+              <li><span>23:00</span> 走廊照明切断，楼梯间传来玻璃器皿刮擦声。</li>
+              <li><span>04:00</span> 高危夜段：断电空房内可能出现第二只梦魇。</li>
             </ul>
           </div>
         </aside>
       </main>
 
       <footer class="menu-foot">
-        <span>Horrible Dorm: Reaction · v1.1</span>
+        <span>Horrible Dorm: Reaction · v3.0</span>
         <span class="menu-foot__sep">/</span>
-        <span>幻想化学塔防 · 键盘与鼠标操作</span>
-        <span class="menu-foot__right">熄灯后请保持安静</span>
+        <span>幻想化学塔防 · 惊悚手绘线稿档案</span>
+        <span class="menu-foot__right">熄灯后请勿滞留走廊</span>
       </footer>
     </div>`;
 
@@ -244,24 +251,89 @@ const PROP_LABELS = {
   lamp: '台灯', desk: '书桌', mirror: '旧镜子',
 };
 
+function hasCoord(list, x, y) {
+  return Array.isArray(list) && list.some((p) => p && p.x === x && p.y === y);
+}
+
+/**
+ * 为选房档案卡生成 2D 俯视迷你户型蓝图 SVG：还原缺角、隔断、杂物、2×2 床位、门朝向与起始装置点。
+ */
+export function roomMiniBlueprint(room) {
+  if (!room) return '';
+  const cell = 13;
+  const pad = 6;
+  const w = room.w * cell + pad * 2;
+  const h = room.h * cell + pad * 2;
+  const cells = [];
+
+  for (let y = 0; y < room.h; y += 1) {
+    for (let x = 0; x < room.w; x += 1) {
+      if (hasCoord(room.cutouts, x, y)) continue;
+      const rx = pad + x * cell;
+      const ry = pad + y * cell;
+      const isPart = hasCoord(room.partitions, x, y);
+      const isBlocked = hasCoord(room.blocked, x, y);
+      if (isPart) {
+        cells.push(`<rect x="${rx + 0.8}" y="${ry + 0.8}" width="${cell - 1.6}" height="${cell - 1.6}" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-opacity="0.7" stroke-width="0.9"/>`);
+        cells.push(`<path d="M${rx + 2} ${ry + 2}L${rx + cell - 2} ${ry + cell - 2}M${rx + cell - 2} ${ry + 2}L${rx + 2} ${ry + cell - 2}" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.75"/>`);
+      } else if (isBlocked) {
+        cells.push(`<rect x="${rx + 1}" y="${ry + 1}" width="${cell - 2}" height="${cell - 2}" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-opacity="0.4" stroke-dasharray="2 1.5" stroke-width="0.8"/>`);
+      } else {
+        cells.push(`<rect x="${rx + 0.5}" y="${ry + 0.5}" width="${cell - 1}" height="${cell - 1}" fill="currentColor" fill-opacity="0.05" stroke="currentColor" stroke-opacity="0.24" stroke-width="0.7"/>`);
+      }
+    }
+  }
+
+  const bed = room.bed || { x: 0, y: 0, w: 2, h: 2 };
+  const bx = pad + bed.x * cell + 1.5;
+  const by = pad + bed.y * cell + 1.5;
+  const bw = bed.w * cell - 3;
+  const bh = bed.h * cell - 3;
+
+  const door = room.doorLocal || { x: Math.floor(room.w / 2), y: room.doorSide === 'north' ? 0 : room.h - 1 };
+  const dx = pad + door.x * cell + 1.5;
+  const dy = room.doorSide === 'north' ? pad - 1.5 : pad + (door.y + 1) * cell - 1.5;
+
+  const st = room.starter && room.starter.tile;
+  const sx = st ? pad + (st.x + 0.5) * cell : 0;
+  const sy = st ? pad + (st.y + 0.5) * cell : 0;
+
+  return `
+    <svg class="room-blueprint__svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(room.number)} 室平面结构图">
+      ${cells.join('')}
+      <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="1.5" fill="var(--room-accent, #ffbe55)" fill-opacity="0.26" stroke="var(--room-accent, #ffbe55)" stroke-width="1.15"/>
+      <path d="M${bx + 3} ${by + 4}h${Math.max(4, bw - 6)}" stroke="var(--room-accent, #ffbe55)" stroke-opacity="0.8" stroke-width="1"/>
+      <rect x="${dx}" y="${dy}" width="${cell - 3}" height="3" rx="1" fill="#5ef2d6"/>
+      ${st ? `<circle cx="${sx}" cy="${sy}" r="3.2" fill="#9eff6a" stroke="#0b0a0c" stroke-width="1"/>` : ''}
+    </svg>`;
+}
+
 function roomCard(room, sketchIndex) {
   const tags = (room.props || []).slice(0, 3)
     .map((p) => `<span class="room-tag">${esc(PROP_LABELS[p] || p)}</span>`).join('');
+  const layout = roomLayoutSummary(room);
+  const starterIcon = room.starter ? buildingIconName({ type: room.starter.type, stage: room.starter.stage || 1 }) : 'flask';
   return `
     <button type="button" class="room-card ${sketchIndex % 2 ? 'room-card--alt' : ''}"
       data-room-pick="${esc(room.id)}" aria-pressed="false" style="--room-accent:${esc(room.accent)}">
       <span class="room-card__accent" aria-hidden="true"></span>
-      <span class="room-card__top">
-        <span class="room-card__num">${esc(room.number)}</span>
-        <span class="room-card__name">${esc(room.name)}</span>
-        <span class="room-card__check" aria-hidden="true">${icon('check', '', 14)}</span>
+      <span class="room-card__head">
+        <span class="room-card__identity">
+          <span class="room-card__top">
+            <span class="room-card__num">${esc(room.number)}</span>
+            <span class="room-card__name">${esc(room.name)}</span>
+            <span class="room-card__check" aria-hidden="true">${icon('check', '', 14)}</span>
+          </span>
+          <span class="room-card__sub">${esc(room.subtitle)}</span>
+          <span class="room-card__feature">${esc(layout.featureLabel)} · 可建 ${layout.buildableCount} 格</span>
+        </span>
+        <span class="room-blueprint" aria-hidden="true">${roomMiniBlueprint(room)}</span>
       </span>
-      <span class="room-card__sub">${esc(room.subtitle)}</span>
       <span class="room-card__desc">${esc(room.desc)}</span>
       <span class="room-card__specs">
-        <span class="room-spec"><span class="room-spec__k">面积</span><span class="room-spec__v">${room.w} × ${room.h} 格</span></span>
-        <span class="room-spec"><span class="room-spec__k">起始</span><span class="room-spec__v">${esc(roomStarterLabel(room))}</span></span>
-        <span class="room-spec room-spec--boss"><span class="room-spec__k">主魇</span><span class="room-spec__v" data-room-boss="${esc(room.id)}">—</span></span>
+        <span class="room-spec"><span class="room-spec__k">格局</span><span class="room-spec__v">${room.w}×${room.h} · ${esc(layout.doorSideLabel)}</span></span>
+        <span class="room-spec"><span class="room-spec__k">起始</span><span class="room-spec__v room-spec__starter">${icon(starterIcon, '', 13)}${esc(roomStarterLabel(room))}</span></span>
+        <span class="room-spec room-spec--boss"><span class="room-spec__k">夜魇</span><span class="room-spec__v" data-room-boss="${esc(room.id)}">—</span></span>
       </span>
       <span class="room-card__tags">${tags}</span>
     </button>`;
@@ -277,8 +349,8 @@ export function createRoomScreen() {
         <div class="room-top__left">
           ${btn({ label: '返回', iconName: 'arrowLeft', cls: 'btn btn--quiet btn--sm', extra: 'data-room-back="1"' })}
           <div class="room-heading">
-            <p class="kicker kicker--sm">熄灯前 · 选一间宿舍</p>
-            <h2 class="room-title">今晚睡哪儿？</h2>
+            <p class="kicker kicker--sm">三楼档案 · 平面格局与夜魇观测</p>
+            <h2 class="room-title">今晚守哪一间？</h2>
           </div>
         </div>
         <div class="room-top__right">
@@ -300,7 +372,7 @@ export function createRoomScreen() {
 
       <footer class="room-foot">
         <div class="room-foot__summary">
-          <span class="room-foot__label">值班表</span>
+          <span class="room-foot__label">目标档案</span>
           <p data-room-selected>—</p>
         </div>
         <div class="room-foot__actions">
@@ -386,7 +458,8 @@ export function createRoomScreen() {
     });
     const room = summaryRoom();
     if (room && selectedLine) {
-      selectedLine.innerHTML = `<b>${esc(room.number)} ${esc(room.name)}</b><span>${esc(room.subtitle)}</span><span class="room-foot__meta">${room.w}×${room.h} 格 · ${esc(roomStarterLabel(room))}</span>`;
+      const layout = roomLayoutSummary(room);
+      selectedLine.innerHTML = `<b>${esc(room.number)} ${esc(room.name)}</b><span>${esc(room.subtitle)}</span><span class="room-foot__meta">${esc(layout.featureLabel)} · 可建 ${layout.buildableCount} 格 · ${esc(roomStarterLabel(room))}</span>`;
     }
     if (room && confirmBtn) {
       const label = confirmBtn.querySelector('.btn__label');
@@ -395,11 +468,16 @@ export function createRoomScreen() {
   }
 
   function paintBosses(state) {
+    const secondary = roomSecondaryNightmarePreview(state);
     bossSlots.forEach((slot) => {
       const room = getRoom(slot.getAttribute('data-room-boss'));
       const nightmare = roomNightmarePreview(state, room);
       if (!nightmare) { slot.textContent = '未知'; return; }
-      slot.innerHTML = `<span class="room-boss" style="--boss-accent:${esc(nightmare.accent)}">${nightmarePortrait(nightmare.id, 'room-boss__ico', 15)}${esc(nightmare.name)}</span>`;
+      const mainBadge = `<span class="room-boss" style="--boss-accent:${esc(nightmare.accent)}" title="主魇：${esc(nightmare.name)}（${esc(nightmare.mechanic)}）">${nightmarePortrait(nightmare.id, 'room-boss__ico', 16)}<span>${esc(nightmare.name)}</span></span>`;
+      const secBadge = secondary
+        ? `<span class="room-boss room-boss--sec" style="--boss-accent:${esc(secondary.accent)}" title="04:00 副魇：${esc(secondary.name)}">${nightmarePortrait(secondary.id, 'room-boss__ico', 14)}<span>+${esc(secondary.name)}</span></span>`
+        : '';
+      slot.innerHTML = `<span class="room-boss-pair">${mainBadge}${secBadge}</span>`;
     });
   }
 
@@ -481,14 +559,12 @@ export function difficultySummary(diffId) {
   return `${d.name} · 天亮 ${minsText} · 梦魇 ${d.secondary ? '双魇' : '单魇'}`;
 }
 
-// 给 overlays 的难度卡使用
 export function difficultyStats(def) {
-  const rows = [
+  return [
     { k: '守夜时长', v: `${(() => { const m = (def.dawnSeconds || 0) / 60; return Number.isInteger(m) ? m : m.toFixed(1); })()} 分钟` },
     { k: '梦魇数量', v: def.secondary ? '2 只 · 04:00 增援' : '1 只' },
     { k: '梦魇生命', v: `× ${def.hpMult}` },
     { k: '梦魇伤害', v: `× ${def.dmgMult}` },
     { k: '梦能效率', v: `× ${def.economyMult}` },
   ];
-  return rows;
 }

@@ -298,6 +298,9 @@ export function createController(canvas, uiRoot) {
       ui?.update(state, 0);
       return result;
     },
+    boardNearbyBed() {
+      return tryBoardNearbyBed();
+    },
     startBuild(type, options = {}) {
       if (state.screen !== 'game' || isEndedPhase(state.phase)) return;
       if (!type) return;

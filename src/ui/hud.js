@@ -1,17 +1,19 @@
-// 对局 HUD：顶部夜钟/梦魇、左侧舍友与事件、右侧设施与反应链、底部建造栏与检查面板。
-// 所有数值来自 state，更新节流由 index.js 控制；这里只做 10Hz 级别的文本/宽度刷新。
+// 对局 HUD：支持双阶段切换（未上床走廊跑路 vs 已上床房内防守）、宿舍防线中控栏、
+// 顶部夜钟/梦魇/回本房镜头复位、左侧舍友/事件、右侧反应链、底部建造抽屉与检查档案卡。
+// 所有数值来自 state 与 content，只读 state，写操作一律走 call(actions)。
 
 import {
-  CONFIG, getBedUpgradeCost, getDoorUpgradeCost, REACTIONS, ROOMMATE_NAMES,
-  ROOMMATE_TRAITS, DAILY_LOOKUP, getDailyPlan,
-  getAcidStage, getBuildDef, getNightmare,
+  CONFIG, REACTIONS, ROOMMATE_NAMES, ROOMMATE_TRAITS, DAILY_LOOKUP, ROOMS,
+  getDailyPlan, getBedUpgradeCost, getDoorUpgradeCost, getAcidStage, getBuildDef,
+  getNightmare, getRoom, isNearRoomBed,
 } from '../content/index.js';
 import { icon, nightmarePortrait } from './icons.js';
 import {
-  esc, fmtInt, fmtNum, fmtRate, fmtDuration, fmtSpan, fmtClock, fmtPct, clamp, num, difficultyOf,
-  phaseLabel, costHtml, keycap, bedIncome, reagentIncome,
+  esc, fmtInt, fmtNum, fmtRate, fmtDuration, fmtSpan, fmtClock, fmtPct, clamp, num,
+  difficultyOf, phaseLabel, costHtml, keycap, bedIncome, reagentIncome,
   doorRepairCost, showerCooldownLeft, dawnRemaining, bedUpgradeGate,
   disabledReasonForResource, eventIcon, damageTypeMeta,
+  isPlayerBoarded, buildingTypeLabel, reactionRequiresText,
 } from './kit.js';
 import { createDock } from './dock.js';
 import { createInspector } from './inspector.js';
@@ -23,56 +25,184 @@ const ACTIVE_STATUS = [
   { key: 'repairLockUntil', label: '锁修', icon: 'lock', tone: 'warn' },
 ];
 
-const SKILL_LEVELS = [3, 6, 9, 12, 14];
-
 function doorLocked(state) {
   const now = num(state && state.now, 0);
   const list = (state && state.activeNightmares) || [];
   return list.some((nm) => nm && nm.statuses && num(nm.statuses.repairLockUntil, 0) > now);
 }
 
+export function deriveHudStage(state) {
+  const boarded = isPlayerBoarded(state);
+  const totalPrep = Math.max(1, num(CONFIG.boarding && CONFIG.boarding.duration, CONFIG.prepDuration || 30));
+  const prepRemain = state && state.phase === 'prep'
+    ? Math.max(0, num(state.prepRemaining, Math.max(0, totalPrep - num(state.nightElapsed, 0))))
+    : 0;
+  const activeNightmares = (state && state.activeNightmares) || [];
+  const urgent = !boarded && (
+    (state && state.phase === 'night')
+    || prepRemain <= 5
+    || activeNightmares.some((nm) => nm && nm.state !== 'dead')
+  );
+
+  let nearBedRoomId = null;
+  if (!boarded && state && state.player && state.player.pos) {
+    const roomsMap = state.rooms || {};
+    const curId = state.player.currentRoomId;
+    const ordered = curId
+      ? ROOMS.slice().sort((a, b) => (a.id === curId ? -1 : b.id === curId ? 1 : 0))
+      : ROOMS;
+    for (const room of ordered) {
+      const entry = roomsMap[room.id];
+      if (entry && (entry.locked || entry.breached)) continue;
+      if (isNearRoomBed(room.id, state.player.pos, CONFIG.boarding.bedInteractRadius)) {
+        nearBedRoomId = room.id;
+        break;
+      }
+    }
+  }
+
+  return {
+    boarded,
+    stage: boarded ? 'defend' : 'corridor',
+    showDock: boarded,
+    showInspector: boarded,
+    showFacilities: boarded,
+    showCorridorBar: !boarded,
+    nearBedRoomId,
+    prepRemain,
+    totalPrep,
+    urgent,
+  };
+}
+
+export function buildFacilityViewModel(state) {
+  const player = (state && state.player) || {};
+  const bedLevel = Math.max(1, Math.min(CONFIG.bed.maxLevel, num(player.bedLevel, 1)));
+  const bedCost = getBedUpgradeCost(bedLevel);
+  const nextBedLevel = bedLevel < CONFIG.bed.maxLevel ? bedLevel + 1 : bedLevel;
+  const bedNextIncome = bedLevel < CONFIG.bed.maxLevel
+    ? (CONFIG.bed.income[nextBedLevel] || 0) * difficultyOf(state && state.difficulty).economyMult
+    : bedIncome(state);
+  const gate = bedUpgradeGate(state);
+
+  const doorLevel = Math.max(1, Math.min(CONFIG.door.maxLevel, num(player.doorLevel, 1)));
+  const doorHp = Math.max(0, num(player.doorHp, 0));
+  const doorMaxHp = Math.max(1, num(player.doorMaxHp, 1));
+  const doorPct = clamp(doorHp / doorMaxHp);
+  const locked = doorLocked(state);
+  const doorUpCost = getDoorUpgradeCost(doorLevel);
+  const repairCost = doorRepairCost(state);
+  const showerCd = showerCooldownLeft(state);
+  const showerMaxCd = Math.max(1, num(CONFIG.shower && CONFIG.shower.cooldown, 45));
+
+  return {
+    roomNumber: state && state.roomId ? getRoom(state.roomId).number : '—',
+    bed: {
+      level: bedLevel,
+      maxLevel: CONFIG.bed.maxLevel,
+      income: bedIncome(state),
+      nextIncome: bedNextIncome,
+      gate,
+      cost: bedCost,
+    },
+    door: {
+      level: doorLevel,
+      maxLevel: CONFIG.door.maxLevel,
+      hp: doorHp,
+      maxHp: doorMaxHp,
+      pct: doorPct,
+      locked,
+      upgradeCost: doorUpCost,
+      repairCost,
+    },
+    shower: {
+      cooldown: showerCd,
+      maxCooldown: showerMaxCd,
+      ready: showerCd <= 0,
+      healPct: CONFIG.shower.healPct,
+      purifySeconds: CONFIG.shower.purifySeconds,
+    },
+  };
+}
+
 function buildFacilities() {
   return `
-  <section class="panel panel--fac" aria-label="设施与床门">
+  <section class="panel panel--fac fac-console" aria-label="宿舍防线中控栏">
     <div class="panel__head">
-      <span class="panel__title">${icon('bed', '', 15)} 床与门</span>
+      <span class="panel__title">${icon('shield', '', 15)} 防线中控</span>
       <span class="panel__meta" data-ref="facMeta">—</span>
     </div>
 
-    <div class="fac fac--bed" data-ref="bedCard">
-      <div class="fac__row">
-        <span class="fac__icon">${icon('bed', '', 18)}</span>
-        <span class="fac__name">冷凝床 <small>Lv.<b data-ref="bedLevel">1</b></small></span>
-        <span class="fac__rate" data-ref="bedRate">+2.0/s</span>
+    <div class="fac-console__grid">
+      <div class="fac fac--bed" data-ref="bedCard">
+        <div class="fac__row">
+          <span class="fac__icon">${icon('bed', '', 17)}</span>
+          <span class="fac__name">冷凝床 <small>Lv.<b data-ref="bedLevel">1</b></small></span>
+          <span class="fac__rate" data-ref="bedRate">+3.0/s</span>
+        </div>
+        <div class="fac__note" data-ref="bedNote">下一级 +5.0/s</div>
+        <button type="button" class="btn btn--primary btn--sm fac__btn" data-act="hud.bedUpgrade" data-ref="bedBtn">
+          ${icon('upgrade', 'btn__ico', 14)}<span class="btn__label">升级床位</span>
+          <span class="btn__cost" data-ref="bedCost"></span>
+        </button>
       </div>
-      <div class="fac__note" data-ref="bedNote">下一级 +3.4/s</div>
-      <button type="button" class="btn btn--primary btn--sm fac__btn" data-act="hud.bedUpgrade" data-ref="bedBtn">
-        ${icon('upgrade', 'btn__ico', 14)}<span class="btn__label">升级冷凝床</span>
-        <span class="btn__cost" data-ref="bedCost"></span>
-      </button>
-    </div>
 
-    <div class="fac fac--door" data-ref="doorCard">
-      <div class="fac__row">
-        <span class="fac__icon">${icon('door', '', 18)}</span>
-        <span class="fac__name">气密门 <small>Lv.<b data-ref="doorLevel">1</b></small></span>
-        <span class="fac__hpNum" data-ref="doorHpText">180 / 180</span>
+      <div class="fac fac--door" data-ref="doorCard">
+        <div class="fac__row">
+          <span class="fac__icon">${icon('door', '', 17)}</span>
+          <span class="fac__name">气密门 <small>Lv.<b data-ref="doorLevel">1</b></small></span>
+          <span class="fac__hpNum" data-ref="doorHpText">180 / 180</span>
+        </div>
+        <span class="bar bar--hp fac__bar" data-ref="doorBar" role="progressbar" aria-label="气密门耐久" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i class="bar__fill" style="--v:100%"></i></span>
+        <div class="fac__actions fac__actions--door">
+          <button type="button" class="btn btn--ghost btn--xs" data-act="hud.doorUpgrade" data-ref="doorUpBtn">
+            ${icon('upgrade', 'btn__ico', 13)}<span class="btn__label">升级</span><span class="btn__cost" data-ref="doorUpCost"></span>
+          </button>
+          <button type="button" class="btn btn--study btn--xs" data-act="hud.repair" data-ref="repairBtn">
+            ${icon('wrench', 'btn__ico', 13)}<span class="btn__label">维修 ${keycap('R')}</span><span class="btn__cost" data-ref="repairCost"></span>
+          </button>
+        </div>
+        <div class="fac__note" data-ref="doorNote"></div>
       </div>
-      <span class="bar bar--hp fac__bar" data-ref="doorBar" role="progressbar" aria-label="气密门耐久" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i class="bar__fill" style="--v:100%"></i></span>
-      <div class="fac__actions">
-        <button type="button" class="btn btn--ghost btn--xs" data-act="hud.doorUpgrade" data-ref="doorUpBtn">
-          ${icon('upgrade', 'btn__ico', 13)}<span class="btn__label">升级</span><span class="btn__cost" data-ref="doorUpCost"></span>
-        </button>
-        <button type="button" class="btn btn--study btn--xs" data-act="hud.repair" data-ref="repairBtn">
-          ${icon('wrench', 'btn__ico', 13)}<span class="btn__label">维修</span><span class="btn__cost" data-ref="repairCost"></span>
-        </button>
-        <button type="button" class="btn btn--cold btn--xs" data-act="hud.shower" data-ref="showerBtn">
-          ${icon('shower', 'btn__ico', 13)}<span class="btn__label">喷淋</span><span class="btn__cd" data-ref="showerCd"></span>
-        </button>
+
+      <div class="fac fac--shower" data-ref="showerCard">
+        <div class="fac__row">
+          <span class="fac__icon">${icon('shower', '', 17)}</span>
+          <span class="fac__name">应急喷淋 <small>${keycap('Q')}</small></span>
+          <span class="fac__cdBadge" data-ref="showerCd">就绪</span>
+        </div>
+        <span class="bar bar--cold fac__cdbar" data-ref="showerBar" aria-hidden="true"><i class="bar__fill" style="--v:100%"></i></span>
+        <div class="fac__shower-foot">
+          <span class="fac__note" data-ref="showerNote">恢复 ${fmtPct(CONFIG.shower.healPct)} 门耐久 · 净化 ${CONFIG.shower.purifySeconds}s</span>
+          <button type="button" class="btn btn--cold btn--xs" data-act="hud.shower" data-ref="showerBtn">
+            ${icon('shower', 'btn__ico', 13)}<span class="btn__label">启动</span>
+          </button>
+        </div>
       </div>
-      <div class="fac__note" data-ref="doorNote"></div>
     </div>
   </section>`;
+}
+
+function buildCorridorBar() {
+  return `
+    <div class="hud-corridor" data-ref="corridorBar" hidden role="region" aria-label="走廊行动指引">
+      <div class="hud-corridor__main">
+        <div class="hud-corridor__head">
+          <span class="hud-corridor__badge" data-ref="corridorBadge">${icon('clock', '', 14)}<b data-ref="corridorTimer">熄灯倒计时 30s</b></span>
+          <span class="hud-corridor__guide" data-ref="corridorGuide">WASD / 点击地面前往空宿舍 · 靠近床位按 E 上床</span>
+        </div>
+        <span class="hud-corridor__bar" aria-hidden="true"><i data-ref="corridorProgress"></i></span>
+        <p class="hud-corridor__alert" data-ref="corridorAlert">先抢一间空宿舍躺上冷凝床，才能产梦能并锁门布防。</p>
+      </div>
+      <div class="hud-corridor__actions">
+        <button type="button" class="btn btn--primary btn--sm hud-corridor__board" data-act="hud.boardBed" data-ref="corridorBoardBtn">
+          ${icon('bed', 'btn__ico', 14)}<span class="btn__label" data-ref="corridorBoardLabel">靠近床位上床 (E)</span>
+        </button>
+        <button type="button" class="btn btn--quiet btn--sm" data-act="hud.focusHome" data-tip="镜头回到角色位置（H）">
+          ${icon('target', 'btn__ico', 14)}<span class="btn__label">回视角</span>
+        </button>
+      </div>
+    </div>`;
 }
 
 function buildHudSkeleton() {
@@ -86,6 +216,7 @@ function buildHudSkeleton() {
           <span class="hud-clock__tag">夜钟</span>
           <span class="hud-clock__time" data-ref="clock">00:00</span>
           <span class="hud-phase" data-ref="phaseChip">准备阶段</span>
+          <span class="hud-room-tag" data-ref="roomTag" hidden>301室</span>
         </div>
         <div class="hud-clock__sub">
           <span data-ref="dawnLabel">天亮 06:00</span>
@@ -117,21 +248,24 @@ function buildHudSkeleton() {
           <span class="res__bar"><i data-ref="pressureFill"></i></span>
         </div>
         <div class="hud-btns">
+          <button type="button" class="btn btn--quiet btn--xs hud-home-btn" data-act="hud.focusHome" data-ref="focusHomeBtn" data-tip="镜头回到本房（快捷键 H / Home）">
+            ${icon('home', 'btn__ico', 14)}<span class="btn__label">回本房</span>
+          </button>
           <button type="button" class="iconbtn" data-act="hud.codex" aria-label="帮助与图鉴" data-tip="帮助 / 图鉴">${icon('book', '', 18)}</button>
           <button type="button" class="iconbtn" data-act="hud.settings" aria-label="设置" data-tip="设置">${icon('sliders', '', 18)}</button>
           <button type="button" class="iconbtn" data-act="hud.pause" aria-label="暂停" data-tip="暂停（Space）" data-ref="pauseBtn">${icon('pause', '', 18)}</button>
         </div>
         <div class="hud-drawers">
           <button type="button" class="iconbtn iconbtn--sm hud-drawer-btn" data-act="hud.toggleLeft" data-ref="leftDrawerBtn" aria-label="显示舍友与事件" data-tip="舍友 / 事件">${icon('users', '', 16)}</button>
-          <button type="button" class="iconbtn iconbtn--sm" data-act="hud.toggleRight" aria-label="显示设施与反应" data-tip="设施 / 反应">${icon('flask', '', 16)}</button>
+          <button type="button" class="iconbtn iconbtn--sm" data-act="hud.toggleRight" data-ref="rightDrawerBtn" aria-label="显示防线中控与反应" data-tip="防线 / 反应">${icon('flask', '', 16)}</button>
         </div>
       </div>
     </header>
 
     <div class="hud-prep" data-ref="prepRibbon" hidden>
-      <span class="hud-prep__label" data-ref="prepLabel">布防中 · 00:25</span>
+      <span class="hud-prep__label" data-ref="prepLabel">布防中 · 00:30</span>
       <span class="hud-prep__bar"><i data-ref="prepBar"></i></span>
-      <span class="hud-prep__hint" data-ref="prepHint">首魇将在 00:35 苏醒</span>
+      <span class="hud-prep__hint" data-ref="prepHint">首魇将在 30 秒后苏醒</span>
       <span class="hud-prep__hint hud-prep__hint--keys">${keycap('1–0')} 建造</span>
     </div>
 
@@ -151,11 +285,11 @@ function buildHudSkeleton() {
           <span class="panel__meta" data-ref="eventCount">0</span>
         </div>
         <ul class="event-list" data-ref="eventList"></ul>
-        <div class="panel__foot"><span data-ref="eventFoot">对讲机 · 记录最近 14 条</span><span class="panel__foot-mark">LIVE</span></div>
+        <div class="panel__foot"><span data-ref="eventFoot">对讲机 · 最近 14 条</span><span class="panel__foot-mark">LIVE</span></div>
       </section>
     </aside>
 
-    <aside class="hud-right" aria-label="设施与反应链">
+    <aside class="hud-right" aria-label="宿舍防线与反应链">
       ${buildFacilities()}
       <section class="panel panel--reactions">
         <div class="panel__head">
@@ -174,6 +308,8 @@ function buildHudSkeleton() {
       <button type="button" class="btn btn--coral btn--xs" data-act="hud.cancelBuild">${icon('close', 'btn__ico', 13)}<span class="btn__label">取消</span></button>
     </div>
 
+    ${buildCorridorBar()}
+
     <div class="hud-inspector-slot" data-ref="inspectorSlot"></div>
     <div class="hud-dock-slot" data-ref="dockSlot"></div>
     <div class="hud-drawer-scrim" data-act="hud.closeDrawers" aria-hidden="true"></div>
@@ -182,22 +318,6 @@ function buildHudSkeleton() {
       <span>${icon('expand', '', 14)} 小屏模式：侧栏可点右上角图标展开</span>
       <button type="button" class="iconbtn iconbtn--xs" data-act="hud.closeMobileHint" aria-label="关闭提示">${icon('close', '', 13)}</button>
     </div>`;
-}
-
-const REACTION_NAMES = {
-  acid: '酸系炮台',
-  catalyst: '催化台',
-  condenser: '冷凝器',
-  vent: '通风柜',
-  accelerator: '加速器',
-  chlorate: '氯酸钾炮台',
-  benzene: '苯炮台',
-  neutralizer: '中和池',
-  door: '气密门',
-};
-
-function reactionRequires(reaction) {
-  return (reaction.requires || []).map((key) => REACTION_NAMES[key] || key).join(' + ');
 }
 
 export function createHud({ call, notify, openOverlay, togglePause }) {
@@ -218,6 +338,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
   let radioKey = '';
   let lastDailyPlanKey = '';
   let lastPhase = '';
+  let lastStage = '';
   let lastBuildModeKey = '';
   let mobileHintDismissed = false;
 
@@ -241,7 +362,6 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
   if (refs.dockSlot) refs.dockSlot.appendChild(dock.el);
   if (refs.inspectorSlot) refs.inspectorSlot.appendChild(inspector.el);
 
-  // ---------- 操作绑定 ----------
   el.addEventListener('click', (event) => {
     const node = event.target.closest('[data-act]');
     if (!node) return;
@@ -255,6 +375,8 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       case 'hud.pause': if (typeof togglePause === 'function') togglePause(); break;
       case 'hud.codex': if (typeof openOverlay === 'function') openOverlay('help', 'nightmares'); break;
       case 'hud.settings': if (typeof openOverlay === 'function') openOverlay('settings'); break;
+      case 'hud.focusHome': call('focusHome'); break;
+      case 'hud.boardBed': call('boardNearbyBed'); break;
       case 'hud.supportRequest': call('answerRoommateRequest', [true]); break;
       case 'hud.ignoreRequest': call('answerRoommateRequest', [false]); break;
       case 'hud.collectRelic': call('collectRoommateRelic', [node.getAttribute('data-id')]); break;
@@ -267,6 +389,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       case 'hud.toggleLeft': {
         const opened = el.classList.toggle('hud--left-open');
         if (opened) {
+          el.classList.remove('hud--right-open');
           if (refs.leftDrawerBtn) refs.leftDrawerBtn.classList.remove('has-alert');
           if (refs.radioSlot && !refs.radioSlot.hidden) {
             requestAnimationFrame(() => {
@@ -276,7 +399,11 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
         }
         break;
       }
-      case 'hud.toggleRight': el.classList.toggle('hud--right-open'); break;
+      case 'hud.toggleRight': {
+        const opened = el.classList.toggle('hud--right-open');
+        if (opened) el.classList.remove('hud--left-open');
+        break;
+      }
       case 'hud.closeDrawers':
         el.classList.remove('hud--left-open', 'hud--right-open');
         break;
@@ -289,40 +416,81 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     }
   });
 
-  // ---------- 顶部 ----------
-  function paintTop(s) {
+  function setText(node, value) {
+    if (!node) return;
+    if (node.textContent !== value) node.textContent = value;
+  }
+
+  function setDisabled(node, reason) {
+    if (!node) return;
+    const on = Boolean(reason);
+    node.classList.toggle('is-disabled', on);
+    node.setAttribute('aria-disabled', on ? 'true' : 'false');
+    if (on) {
+      node.setAttribute('data-reason', reason);
+      node.setAttribute('data-tip', reason);
+      node.setAttribute('title', reason);
+    } else {
+      node.removeAttribute('data-reason');
+      const tip = node.getAttribute('data-clean-tip') || '';
+      if (tip) node.setAttribute('data-tip', tip);
+      else node.removeAttribute('data-tip');
+      node.removeAttribute('title');
+    }
+  }
+
+  function paintTop(s, stageInfo) {
     const clockValue = Number.isFinite(Number(s.clock))
       ? Number(s.clock)
       : (num(s.nightElapsed, 0) / Math.max(1, num(s.dawnAt, 480))) * 360;
-    if (refs.clock) refs.clock.textContent = fmtClock(clockValue);
+    if (refs.clock) setText(refs.clock, fmtClock(clockValue));
     if (refs.phaseChip) {
-      refs.phaseChip.textContent = phaseLabel(s);
+      const label = !stageInfo.boarded && s.phase === 'prep' ? '抢房倒计时' : phaseLabel(s);
+      setText(refs.phaseChip, label);
       refs.phaseChip.dataset.phase = s.phase || 'night';
+    }
+    if (refs.roomTag) {
+      if (stageInfo.boarded && s.roomId) {
+        refs.roomTag.hidden = false;
+        setText(refs.roomTag, `${getRoom(s.roomId).number}室`);
+      } else {
+        refs.roomTag.hidden = true;
+      }
+    }
+    if (refs.focusHomeBtn) {
+      refs.focusHomeBtn.hidden = !stageInfo.boarded;
     }
     if (refs.phaseIcon) {
       const name = s.phase === 'prep' ? 'lamp' : (s.phase === 'victory' ? 'sun' : 'moon');
-      refs.phaseIcon.innerHTML = icon(name, '', 18);
+      const nextIcon = icon(name, '', 18);
+      if (refs.phaseIcon.innerHTML !== nextIcon) refs.phaseIcon.innerHTML = nextIcon;
     }
     const diff = difficultyOf(s.difficulty);
-    if (refs.diffLabel) refs.diffLabel.textContent = `${diff.name}${diff.secondary ? ' · 双魇' : ''}`;
+    if (refs.diffLabel) setText(refs.diffLabel, `${diff.name}${diff.secondary ? ' · 双魇' : ''}`);
     if (refs.dawnLabel) {
-      if (s.phase === 'prep') {
+      if (!stageInfo.boarded) {
+        if (s.phase === 'prep') {
+          setText(refs.dawnLabel, `走廊抢房 · ${fmtSpan(stageInfo.prepRemain)}后熄灯`);
+        } else {
+          setText(refs.dawnLabel, '梦魇已上楼 · 速进空宿舍');
+        }
+      } else if (s.phase === 'prep') {
         const spawnIn = Math.max(0, num(s.spawnAt, CONFIG.spawnDelay) - num(s.nightElapsed, 0));
-        refs.dawnLabel.textContent = `天亮 06:00 · 首魇 ${fmtSpan(spawnIn)}后苏醒`;
+        setText(refs.dawnLabel, `天亮 06:00 · 首魇 ${fmtSpan(spawnIn)}后苏醒`);
       } else if (s.phase === 'victory') {
-        refs.dawnLabel.textContent = /天亮/.test(s.result?.reason || '')
+        setText(refs.dawnLabel, /天亮/.test(s.result?.reason || '')
           ? '夜魇散尽 · 天亮了'
-          : '全部梦魇已被滴定 · 夜色将退';
+          : '全部梦魇已被滴定 · 夜色将退');
       } else if (s.phase === 'defeat') {
-        refs.dawnLabel.textContent = '气密门已破';
+        setText(refs.dawnLabel, '守夜终止');
       } else {
-        refs.dawnLabel.textContent = `天亮还剩 ${fmtSpan(dawnRemaining(s))}`;
+        setText(refs.dawnLabel, `天亮还剩 ${fmtSpan(dawnRemaining(s))}`);
       }
     }
     const player = s.player || {};
     if (refs.dream) setText(refs.dream, fmtInt(player.dream));
     if (refs.reagent) setText(refs.reagent, fmtInt(player.reagent));
-    if (refs.dreamRate) setText(refs.dreamRate, `${fmtRate(bedIncome(s))}/s`);
+    if (refs.dreamRate) setText(refs.dreamRate, stageInfo.boarded ? `${fmtRate(bedIncome(s))}/s` : '未上床');
     if (refs.reagentRate) setText(refs.reagentRate, `${fmtRate(reagentIncome(s))}/s`);
     const pressure = s.pressure || {};
     if (refs.pressureLevel) setText(refs.pressureLevel, String(num(pressure.level, 1)));
@@ -342,12 +510,50 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     }
   }
 
-  function setText(node, value) {
-    if (!node) return;
-    if (node.textContent !== value) node.textContent = value;
+  function paintCorridor(s, stageInfo) {
+    const bar = refs.corridorBar;
+    if (!bar) return;
+    if (!stageInfo.showCorridorBar) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    bar.classList.toggle('is-urgent', stageInfo.urgent);
+    const pct = s.phase === 'prep' ? clamp(stageInfo.prepRemain / stageInfo.totalPrep) : 0;
+    if (refs.corridorProgress) refs.corridorProgress.style.width = `${(pct * 100).toFixed(1)}%`;
+    if (refs.corridorTimer) {
+      const text = s.phase === 'prep'
+        ? `熄灯倒计时 ${Math.ceil(stageInfo.prepRemain)}s`
+        : '熄灯警报 · 梦魇正在上楼';
+      setText(refs.corridorTimer, text);
+    }
+    if (refs.corridorAlert) {
+      let alertMsg = '点击空宿舍地面或使用 WASD 跑向空床位。';
+      if (stageInfo.nearBedRoomId) {
+        alertMsg = `已靠近 ${getRoom(stageInfo.nearBedRoomId).number} 室冷凝床，按 E 或点击右侧按钮立即上床锁门！`;
+      } else if (s.phase === 'night') {
+        alertMsg = '梦魇已从楼梯间上楼！请立刻冲进空宿舍上床，避免被正面撞上。';
+      } else if (stageInfo.prepRemain <= 5) {
+        alertMsg = `距离熄灯仅剩 ${Math.ceil(stageInfo.prepRemain)} 秒，尽快靠近床位！`;
+      }
+      setText(refs.corridorAlert, alertMsg);
+    }
+    if (refs.corridorBoardBtn) {
+      if (stageInfo.nearBedRoomId) {
+        const numText = getRoom(stageInfo.nearBedRoomId).number;
+        setText(refs.corridorBoardLabel, `上床锁 ${numText} 室 (E)`);
+        setDisabled(refs.corridorBoardBtn, '');
+      } else if (s.player && s.player.currentRoomId) {
+        const curNum = getRoom(s.player.currentRoomId).number;
+        setText(refs.corridorBoardLabel, `前往 ${curNum} 床位 (E)`);
+        setDisabled(refs.corridorBoardBtn, '');
+      } else {
+        setText(refs.corridorBoardLabel, '靠近床位按 E 上床');
+        setDisabled(refs.corridorBoardBtn, '请先走到任意空宿舍内靠近冷凝床');
+      }
+    }
   }
 
-  // ---------- 夜魇 ----------
   function nightmareKey(s) {
     const list = (s.activeNightmares || []).filter(Boolean);
     return list.map((nm) => `${nm.id}:${nm.type}:${nm.level}:${Boolean(nm.secondary)}`).join('|') + `#${num(s.pressure && s.pressure.level, 1)}`;
@@ -388,7 +594,6 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       </div>
       <div class="nm__meta">
         <span class="nm__weak" aria-label="${esc(weakScreenReaderText)}">${weaknesses}${resists}<span class="sr-only">${esc(weakScreenReaderText)}</span></span>
-        <span class="nm__status"></span>
         <span class="nm__skills" data-tip="技能节点 Lv.3 / 6 / 9 / 12 / 14">${skills}</span>
         <span class="nm__mechanic">${esc(def.mechanic)}</span>
       </div>`;
@@ -402,32 +607,36 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     };
   }
 
-  function buildNightmareEmpty(s) {
+  function buildNightmareEmpty(s, stageInfo) {
     const spawnIn = Math.max(0, num(s.spawnAt, CONFIG.spawnDelay) - num(s.nightElapsed, 0));
     const wrap = document.createElement('div');
     wrap.className = 'nm nm--empty';
+    const headline = !stageInfo.boarded ? '走廊静默 · 尽快进房' : '走廊深处还很安静';
+    const subline = !stageInfo.boarded
+      ? `熄灯倒计时 ${Math.ceil(stageInfo.prepRemain)} 秒 · 首魇即将从楼梯间上楼`
+      : (s.phase === 'prep' ? `首魇预计 ${fmtSpan(spawnIn)}后苏醒 · 趁现在布防` : '梦魇暂时退去，切莫松懈');
     wrap.innerHTML = `
       <span class="nm__emptyIcon">${icon('ghost', '', 22)}</span>
       <span class="nm__emptyText">
-        <b>走廊深处还很安静</b>
-        <small>${s.phase === 'prep' ? `首魇预计 ${fmtSpan(spawnIn)}后苏醒 · 趁现在布防` : '梦魇暂时退去，切莫松懈'}</small>
+        <b>${headline}</b>
+        <small>${subline}</small>
       </span>
       <span class="nm__emptyBadge">${icon('clock', '', 13)} 夜钟 ${fmtClock(s.clock || 0)}</span>`;
     return wrap;
   }
 
-  function paintNightmares(s) {
-    const key = nightmareKey(s);
+  function paintNightmares(s, stageInfo) {
+    const list = (s.activeNightmares || []).filter((nm) => nm && nm.state !== 'dead' && num(nm.hp, 1) > 0);
+    const key = `${nightmareKey(s)}#${stageInfo.boarded ? '1' : '0'}`;
     if (key !== lastNightmareKey) {
       lastNightmareKey = key;
       const wrap = refs.nightmareWrap;
       if (!wrap) return;
       wrap.innerHTML = '';
       nightmareRefs = [];
-      const list = (s.activeNightmares || []).filter((nm) => nm && nm.state !== 'dead' && num(nm.hp, 1) > 0);
       wrap.dataset.count = String(list.length);
       if (!list.length) {
-        wrap.appendChild(buildNightmareEmpty(s));
+        wrap.appendChild(buildNightmareEmpty(s, stageInfo));
       } else {
         list.forEach((nm) => {
           const cardRefs = buildNightmareCard(nm);
@@ -436,8 +645,10 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
         });
       }
     }
-    // 数值刷新
-    const list = (s.activeNightmares || []).filter((nm) => nm && nm.state !== 'dead');
+    if (!list.length && !stageInfo.boarded && refs.nightmareWrap) {
+      const subEl = refs.nightmareWrap.querySelector('.nm__emptyText small');
+      if (subEl) setText(subEl, `熄灯倒计时 ${Math.ceil(stageInfo.prepRemain)} 秒 · 首魇即将从楼梯间上楼`);
+    }
     nightmareRefs.forEach((cardRefs, index) => {
       const nm = list[index];
       if (!nm) return;
@@ -462,13 +673,12 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     });
   }
 
-  // ---------- 舍友 / 无线电求援 / 遗物 ----------
   const RADIO_WINDOW = 18;
   const TRAIT_DEFS = ROOMMATE_TRAITS || {};
 
   function bondPips(bond) {
     const n = Math.max(0, Math.min(3, Number(bond) || 0));
-    let out = '<span class="mate__bond" data-tip="亲密度 ' + n + '/3">';
+    let out = `<span class="mate__bond" data-tip="亲密度 ${n}/3">`;
     for (let i = 1; i <= 3; i += 1) out += `<i class="bond-pip${i <= n ? ' is-on' : ''}"></i>`;
     out += '</span>';
     return out;
@@ -535,7 +745,6 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       support: slot.querySelector('.radio-card__support'),
       secs: slot.querySelector('[data-ref="radioSecs"]'),
       fill: slot.querySelector('[data-ref="radioTimerFill"]'),
-      text: slot.querySelector('.radio-card__text'),
     };
     return radioRefs;
   }
@@ -680,7 +889,6 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     }
   }
 
-  // ---------- 事件流 ----------
   function paintEvents(s) {
     const events = (s.events || []).filter(Boolean);
     const key = events.map((evt) => evt.id).join('|');
@@ -692,7 +900,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     if (!events.length) {
       const li = document.createElement('li');
       li.className = 'event event--empty';
-      li.innerHTML = `<span class="event__text">还没有值得记录的事。熄灯后，走廊会先发出声音。</span>`;
+      li.innerHTML = '<span class="event__text">还没有值得记录的事。熄灯后，走廊会先发出声音。</span>';
       ul.appendChild(li);
     } else {
       events.slice(-12).reverse().forEach((evtToRender) => {
@@ -710,115 +918,88 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     if (refs.eventCount) refs.eventCount.textContent = String(events.length);
   }
 
-  // ---------- 设施 ----------
-  function setDisabled(node, reason) {
-    if (!node) return;
-    const on = Boolean(reason);
-    node.classList.toggle('is-disabled', on);
-    node.setAttribute('aria-disabled', on ? 'true' : 'false');
-    if (on) {
-      node.setAttribute('data-reason', reason);
-      node.setAttribute('data-tip', reason);
-      node.setAttribute('title', reason);
-    } else {
-      node.removeAttribute('data-reason');
-      const tip = node.getAttribute('data-clean-tip') || '';
-      if (tip) node.setAttribute('data-tip', tip);
-      else node.removeAttribute('data-tip');
-      node.removeAttribute('title');
-    }
-  }
-
   function paintFacilities(s) {
+    const vm = buildFacilityViewModel(s);
     const player = s.player || {};
-    const level = Math.max(1, Math.min(CONFIG.bed.maxLevel, num(player.bedLevel, 1)));
-    if (refs.bedLevel) setText(refs.bedLevel, String(level));
-    if (refs.bedRate) setText(refs.bedRate, `${fmtRate(bedIncome(s))}/s`);
-    const bedCost = getBedUpgradeCost(level);
-    if (refs.bedCost) refs.bedCost.innerHTML = bedCost ? costHtml(bedCost) : '';
+    const { bed, door, shower } = vm;
+
+    if (refs.bedLevel) setText(refs.bedLevel, String(bed.level));
+    if (refs.bedRate) setText(refs.bedRate, `${fmtRate(bed.income)}/s`);
+    if (refs.bedCost) refs.bedCost.innerHTML = bed.cost ? costHtml(bed.cost) : '';
     if (refs.bedNote) {
-      if (level >= CONFIG.bed.maxLevel) {
+      if (bed.level >= bed.maxLevel) {
         setText(refs.bedNote, '已达最高等级');
       } else {
-        const nextLevel = level + 1;
-        const gate = bedUpgradeGate(s);
-        const nextIncome = (CONFIG.bed.income[nextLevel] || 0) * difficultyOf(s.difficulty).economyMult;
-        setText(refs.bedNote, `下一级 +${fmtNum(nextIncome, 1)}/s${gate ? ` · 需门 Lv.${gate.doorLevel}` : ''}`);
+        setText(refs.bedNote, `下级 +${fmtNum(bed.nextIncome, 1)}/s${bed.gate ? ` · 需门 Lv.${bed.gate.doorLevel}` : ''}`);
       }
     }
     if (refs.bedBtn) {
       let reason = '';
-      if (level >= CONFIG.bed.maxLevel) reason = '冷凝床已达最高等级';
-      else {
-        const gate = bedUpgradeGate(s);
-        if (gate && num(player.doorLevel, 1) < gate.doorLevel) {
-          reason = `冷凝床升级到 Lv.${gate.bedLevel} 需要气密门先到 Lv.${gate.doorLevel}`;
-        } else {
-          reason = disabledReasonForResource(s, bedCost);
-        }
+      if (bed.level >= bed.maxLevel) reason = '冷凝床已达最高等级';
+      else if (bed.gate && num(player.doorLevel, 1) < bed.gate.doorLevel) {
+        reason = `冷凝床升级到 Lv.${bed.gate.bedLevel} 需要气密门先到 Lv.${bed.gate.doorLevel}`;
+      } else {
+        reason = disabledReasonForResource(s, bed.cost);
       }
       refs.bedBtn.setAttribute('data-clean-tip', '升级冷凝床：提高每秒梦能产出');
       setDisabled(refs.bedBtn, reason);
     }
 
-    const doorLevel = Math.max(1, Math.min(CONFIG.door.maxLevel, num(player.doorLevel, 1)));
-    if (refs.doorLevel) setText(refs.doorLevel, String(doorLevel));
-    const hp = Math.max(0, num(player.doorHp, 0));
-    const maxHp = Math.max(1, num(player.doorMaxHp, 1));
-    if (refs.doorHpText) setText(refs.doorHpText, `${fmtInt(hp)} / ${fmtInt(maxHp)}`);
+    if (refs.doorLevel) setText(refs.doorLevel, String(door.level));
+    if (refs.doorHpText) setText(refs.doorHpText, `${fmtInt(door.hp)} / ${fmtInt(door.maxHp)}`);
     if (refs.doorBar) {
-      const pct = clamp(hp / maxHp);
       const fill = refs.doorBar.querySelector('.bar__fill');
-      if (fill) fill.style.width = `${(pct * 100).toFixed(2)}%`;
-      refs.doorBar.setAttribute('aria-valuenow', String(Math.round(pct * 100)));
-      refs.doorBar.classList.toggle('is-low', pct <= 0.3);
+      if (fill) fill.style.width = `${(door.pct * 100).toFixed(2)}%`;
+      refs.doorBar.setAttribute('aria-valuenow', String(Math.round(door.pct * 100)));
+      refs.doorBar.classList.toggle('is-low', door.pct <= 0.3);
     }
-    const locked = doorLocked(s);
-    const now = num(s.now, 0);
 
-    const doorUpCost = getDoorUpgradeCost(doorLevel);
-    if (refs.doorUpCost) refs.doorUpCost.innerHTML = doorUpCost ? costHtml(doorUpCost) : '';
+    if (refs.doorUpCost) refs.doorUpCost.innerHTML = door.upgradeCost ? costHtml(door.upgradeCost) : '';
     if (refs.doorUpBtn) {
       refs.doorUpBtn.setAttribute('data-clean-tip', '升级气密门：提高耐久上限');
       let reason = '';
-      if (!doorUpCost) reason = '气密门已达最高等级';
-      else if (locked) reason = '臭气锁修中：暂时无法升级或维修门';
-      else reason = disabledReasonForResource(s, doorUpCost);
+      if (!door.upgradeCost) reason = '气密门已达最高等级';
+      else if (door.locked) reason = '臭气锁修中：暂时无法升级或维修门';
+      else reason = disabledReasonForResource(s, door.upgradeCost);
       setDisabled(refs.doorUpBtn, reason);
     }
 
-    const repairCost = doorRepairCost(s);
-    if (refs.repairCost) refs.repairCost.innerHTML = hp < maxHp ? costHtml({ dream: repairCost }) : '';
+    if (refs.repairCost) refs.repairCost.innerHTML = door.hp < door.maxHp ? costHtml({ dream: door.repairCost }) : '';
     if (refs.repairBtn) {
       refs.repairBtn.setAttribute('data-clean-tip', `维修气密门：按缺失耐久计费，至少 ${CONFIG.repair.minCost} 梦能`);
       let reason = '';
-      if (hp >= maxHp) reason = '气密门耐久完好，无需维修';
-      else if (locked) reason = '臭气锁修中：暂时无法维修';
-      else reason = disabledReasonForResource(s, { dream: repairCost });
+      if (door.hp >= door.maxHp) reason = '气密门耐久完好，无需维修';
+      else if (door.locked) reason = '臭气锁修中：暂时无法维修';
+      else reason = disabledReasonForResource(s, { dream: door.repairCost });
       setDisabled(refs.repairBtn, reason);
     }
-
-    const cd = showerCooldownLeft(s);
-    if (refs.showerCd) setText(refs.showerCd, cd > 0 ? `${Math.ceil(cd)}s` : '就绪');
-    if (refs.showerBtn) {
-      refs.showerBtn.setAttribute('data-clean-tip', `应急喷淋：修复 ${fmtPct(CONFIG.shower.healPct)} 门体耐久并短暂净化`);
-      let reason = '';
-      if (cd > 0) reason = `应急喷淋冷却中：还需 ${Math.ceil(cd)} 秒`;
-      else if (hp >= maxHp) reason = '气密门耐久完好，无需喷淋';
-      setDisabled(refs.showerBtn, reason);
-    }
     if (refs.doorNote) {
-      let note = `维修 ${repairCost} 梦能 · 喷淋 ${cd > 0 ? `${Math.ceil(cd)}s` : '就绪'}`;
-      if (locked) note = '臭气弥漫：门体操作被锁定';
+      const note = door.locked
+        ? '臭气弥漫：门体操作被锁定'
+        : (door.hp < door.maxHp ? `当前维修需 ${door.repairCost} 梦能` : '密封完整 · 门体未受损');
       setText(refs.doorNote, note);
     }
-    if (refs.facMeta) {
-      setText(refs.facMeta, `梦 ${fmtRate(bedIncome(s))}/s · 剂 ${fmtRate(reagentIncome(s))}/s`);
+
+    if (refs.showerCd) setText(refs.showerCd, shower.ready ? '就绪' : `${Math.ceil(shower.cooldown)}s`);
+    if (refs.showerBar) {
+      const readyPct = shower.ready ? 1 : clamp(1 - shower.cooldown / shower.maxCooldown);
+      const fill = refs.showerBar.querySelector('.bar__fill');
+      if (fill) fill.style.width = `${(readyPct * 100).toFixed(1)}%`;
     }
-    void now;
+    if (refs.showerCard) refs.showerCard.classList.toggle('is-ready', shower.ready);
+    if (refs.showerBtn) {
+      refs.showerBtn.setAttribute('data-clean-tip', `应急喷淋：恢复 ${fmtPct(shower.healPct)} 门体耐久并净化 ${shower.purifySeconds}s`);
+      let reason = '';
+      if (!shower.ready) reason = `应急喷淋冷却中：还需 ${Math.ceil(shower.cooldown)} 秒`;
+      else if (door.hp >= door.maxHp) reason = '气密门耐久完好，无需喷淋';
+      setDisabled(refs.showerBtn, reason);
+    }
+
+    if (refs.facMeta) {
+      setText(refs.facMeta, `${vm.roomNumber}室 · 梦 ${fmtRate(bed.income)}/s · 剂 ${fmtRate(reagentIncome(s))}/s`);
+    }
   }
 
-  // ---------- 反应链 ----------
   function paintReactions(s) {
     const active = (s.reactions || []).filter(Boolean);
     const activeIds = active.map((r) => r.id || r.name);
@@ -835,7 +1016,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
           <span class="reaction__ico">${icon(reaction.icon || 'spark', '', 14)}</span>
           <span class="reaction__main">
             <b>${esc(reaction.name)}</b>
-            <small>${esc(reactionRequires(reaction))}</small>
+            <small>${esc(reactionRequiresText(reaction))}</small>
           </span>
           <span class="reaction__state">${on ? icon('check', '', 12) + '激活' : '未构成'}</span>
         </li>`;
@@ -843,9 +1024,8 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     if (refs.reactionCount) setText(refs.reactionCount, `${activeIds.length} / ${REACTIONS.length}`);
   }
 
-  // ---------- 建造提示 / 准备条 ----------
-  function paintBanner(s) {
-    const buildMode = s.ui && s.ui.buildMode;
+  function paintBanner(s, stageInfo) {
+    const buildMode = stageInfo.boarded && s.ui ? s.ui.buildMode : null;
     const key = buildMode ? `${buildMode.type}:${buildMode.stage || ''}` : '';
     if (key !== lastBuildModeKey) {
       lastBuildModeKey = key;
@@ -875,17 +1055,19 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       }
     } else if (refs.banner && refs.banner.hidden && buildMode) {
       refs.banner.hidden = false;
+    } else if (refs.banner && !stageInfo.boarded) {
+      refs.banner.hidden = true;
     }
   }
 
-  function paintPrep(s) {
-    const prep = s.phase === 'prep';
+  function paintPrep(s, stageInfo) {
+    const prep = stageInfo.boarded && s.phase === 'prep';
     const ribbon = refs.prepRibbon;
     if (!ribbon) return;
     if (!prep) { ribbon.hidden = true; return; }
     ribbon.hidden = false;
     const remain = num(s.prepRemaining, Math.max(0, CONFIG.prepDuration - num(s.nightElapsed, 0)));
-    const total = Math.max(1, num(CONFIG.prepDuration, 25));
+    const total = Math.max(1, num(CONFIG.prepDuration, 30));
     const pct = clamp(remain / total);
     if (refs.prepBar) refs.prepBar.style.width = `${(pct * 100).toFixed(1)}%`;
     if (refs.prepLabel) setText(refs.prepLabel, `布防中 · 还剩 ${fmtSpan(remain)}`);
@@ -895,32 +1077,62 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     }
   }
 
-  // ---------- 主更新 ----------
+  function applyStageVisibility(stageInfo) {
+    if (lastStage !== stageInfo.stage) {
+      lastStage = stageInfo.stage;
+      el.dataset.stage = stageInfo.stage;
+      el.classList.toggle('hud--corridor', !stageInfo.boarded);
+      el.classList.toggle('hud--defend', stageInfo.boarded);
+      if (!stageInfo.boarded) {
+        el.classList.remove('hud--left-open', 'hud--right-open');
+        dock.closePopover();
+      }
+    }
+    if (refs.dockSlot) refs.dockSlot.hidden = !stageInfo.showDock;
+    if (refs.inspectorSlot) refs.inspectorSlot.hidden = !stageInfo.showInspector;
+    if (refs.rightDrawerBtn) refs.rightDrawerBtn.hidden = !stageInfo.showFacilities;
+    if (refs.leftDrawerBtn) refs.leftDrawerBtn.hidden = !stageInfo.boarded;
+  }
+
   function update(nextState) {
     if (!nextState || typeof nextState !== 'object') return;
     state = nextState;
-    paintTop(state);
+    const stageInfo = deriveHudStage(state);
+    applyStageVisibility(stageInfo);
+    paintTop(state, stageInfo);
     paintDailyPlan(state);
-    paintNightmares(state);
-    paintRoommates(state);
-    paintRadio(state);
-    paintEvents(state);
-    paintFacilities(state);
-    paintReactions(state);
-    paintBanner(state);
-    paintPrep(state);
-    dock.update(state);
-    inspector.update(state);
+    paintNightmares(state, stageInfo);
+    paintCorridor(state, stageInfo);
+    paintBanner(state, stageInfo);
+    paintPrep(state, stageInfo);
+
+    if (stageInfo.boarded) {
+      paintRoommates(state);
+      paintRadio(state);
+      paintEvents(state);
+      paintFacilities(state);
+      paintReactions(state);
+      dock.update(state);
+      inspector.update(state);
+    }
+
     if (lastPhase !== state.phase) {
       lastPhase = state.phase;
       el.dataset.phase = state.phase || '';
     }
-    if (!mobileHintDismissed && refs.mobileHint && !refs.mobileHint.hidden) {
-      // 仅在小屏 CSS 下显示，由样式控制。
+    if (mobileHintDismissed && refs.mobileHint) {
+      refs.mobileHint.hidden = true;
     }
   }
 
   function handleEscape() {
+    if (!isPlayerBoarded(state)) {
+      if (el.classList.contains('hud--left-open') || el.classList.contains('hud--right-open')) {
+        el.classList.remove('hud--left-open', 'hud--right-open');
+        return true;
+      }
+      return false;
+    }
     if (dock.handleEscape()) return true;
     if (dock.isPopoverOpen()) return true;
     if (state && state.ui && state.ui.buildMode) {
@@ -939,6 +1151,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
   }
 
   function handleHotkey(key) {
+    if (!isPlayerBoarded(state)) return false;
     return dock.handleHotkey(key);
   }
 

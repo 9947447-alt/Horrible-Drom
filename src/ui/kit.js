@@ -6,12 +6,12 @@ import {
   ACID_STAGES, SPECIAL_TOWERS, DEVICES, ROOMS,
   getBuildDef, getAcidStage, getAcidStats, getAcidUpgradeCost, getAcidBuildCost,
   getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost,
-  getBuildingStats, getBuildingLabel, getUpgradeCost, getRoom, roman,
+  getBuildingStats, getBuildingLabel, getUpgradeCost, getRoom, isBuildableTile, roman,
 } from '../content/index.js';
 import { icon } from './icons.js';
 
 export { CONFIG, DIFFICULTIES, DAMAGE_TYPES, NIGHTMARES, REACTIONS, ACID_STAGES, SPECIAL_TOWERS, DEVICES, ROOMS };
-export { getBuildDef, getAcidStage, getAcidStats, getAcidUpgradeCost, getAcidBuildCost, getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost, getBuildingStats, getBuildingLabel, getUpgradeCost, getRoom, roman };
+export { getBuildDef, getAcidStage, getAcidStats, getAcidUpgradeCost, getAcidBuildCost, getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost, getBuildingStats, getBuildingLabel, getUpgradeCost, getRoom, isBuildableTile, roman };
 
 // ---------- 基础 ----------
 
@@ -426,19 +426,99 @@ export function roomStarterLabel(room) {
   return def ? `${def.name} ${roman(s.level || 1)}` : s.type;
 }
 
-// 选房界面“今晚主魇”：优先 state.nightmarePreview，其次由房间序号稳定映射。
+export function isPlayerBoarded(state) {
+  return Boolean(!state || !state.player || state.player.inBed !== false);
+}
+
+export function buildingTypeLabel(type) {
+  if (type === 'acid') return '酸系主炮';
+  if (type === 'door') return '气密门';
+  const def = getBuildDef(type);
+  return def ? def.name : String(type || '装置');
+}
+
+export function reactionRequiresText(reaction) {
+  return ((reaction && reaction.requires) || []).map((key) => buildingTypeLabel(key)).join(' + ');
+}
+
+export function reactionsForBuildingType(type) {
+  if (!type) return [];
+  return REACTIONS.filter((reaction) => Array.isArray(reaction.requires) && reaction.requires.includes(type));
+}
+
+export function activeReactionsForBuilding(state, building) {
+  if (!building) return [];
+  const activeList = (state && Array.isArray(state.reactions) ? state.reactions : []).filter(Boolean);
+  if (!activeList.length) return [];
+  const matchedIds = new Set();
+  for (const entry of activeList) {
+    if (entry.aId === building.id || entry.bId === building.id) {
+      if (entry.id) matchedIds.add(entry.id);
+      if (entry.name) matchedIds.add(entry.name);
+    }
+  }
+  return REACTIONS.filter((def) => matchedIds.has(def.id) || matchedIds.has(def.name));
+}
+
+export function roomLayoutSummary(room) {
+  if (!room) {
+    return {
+      buildableCount: 0,
+      doorSideLabel: '南门',
+      partitionCount: 0,
+      cutoutCount: 0,
+      blockedCount: 0,
+      featureLabel: '标准格局',
+    };
+  }
+  let buildableCount = 0;
+  for (let y = 0; y < room.h; y += 1) {
+    for (let x = 0; x < room.w; x += 1) {
+      if (isBuildableTile(room, { x, y })) buildableCount += 1;
+    }
+  }
+  const partitionCount = Array.isArray(room.partitions) ? room.partitions.length : 0;
+  const cutoutCount = Array.isArray(room.cutouts) ? room.cutouts.length : 0;
+  const blockedCount = Array.isArray(room.blocked) ? room.blocked.length : 0;
+  const doorSideLabel = room.doorSide === 'north' ? '北门' : '南门';
+  const traits = [];
+  if (cutoutCount > 0) traits.push('异形缺角');
+  if (partitionCount > 0) traits.push(`内隔断×${partitionCount}`);
+  if (!traits.length) traits.push('方正通透');
+  return {
+    buildableCount,
+    doorSideLabel,
+    partitionCount,
+    cutoutCount,
+    blockedCount,
+    featureLabel: `${doorSideLabel} · ${traits.join(' · ')}`,
+  };
+}
+
+// 选房界面“今晚主魇”：优先 state.nightmarePreview.mainId / id，其次由房间序号稳定映射。
 export function roomNightmarePreview(state, room) {
   const preview = state && state.nightmarePreview;
   if (typeof preview === 'string') {
     const found = NIGHTMARES.find((n) => n.id === preview || n.name === preview);
     if (found) return found;
   }
-  if (preview && typeof preview === 'object' && preview.id) {
-    const found = NIGHTMARES.find((n) => n.id === preview.id);
-    if (found) return found;
+  if (preview && typeof preview === 'object') {
+    const targetId = preview.mainId || preview.id;
+    if (targetId) {
+      const found = NIGHTMARES.find((n) => n.id === targetId);
+      if (found) return found;
+    }
   }
-  const index = Math.max(0, ROOMS.findIndex((r) => r.id === room.id));
+  const index = Math.max(0, ROOMS.findIndex((r) => r.id === (room && room.id)));
   return NIGHTMARES[index % NIGHTMARES.length];
+}
+
+export function roomSecondaryNightmarePreview(state) {
+  const preview = state && state.nightmarePreview;
+  const diff = difficultyOf(state && state.difficulty);
+  if (!preview || typeof preview !== 'object' || !preview.secondaryId) return null;
+  if (!diff.secondary) return null;
+  return NIGHTMARES.find((n) => n.id === preview.secondaryId) || null;
 }
 
 // ---------- 事件 ----------

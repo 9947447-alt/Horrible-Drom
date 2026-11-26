@@ -9,7 +9,7 @@ import {
 import { icon, nightmarePortrait } from './icons.js';
 import {
   esc, fmtInt, fmtNum, fmtDuration, fmtSpan, fmtClock, fmtNight, fmtDateStamp, clamp, num, difficultyOf,
-  btn, keycap, costHtml, weaknessTags, damageTypeMeta,
+  btn, keycap, costHtml, weaknessTags, damageTypeMeta, reactionRequiresText,
   deviceEffectLine, fmtRate, bedIncome, reagentIncome, dawnRemaining,
 } from './kit.js';
 import { difficultyStats } from './screens.js';
@@ -194,7 +194,7 @@ function nightmareCard(def) {
   return `
     <article class="codex-card" style="--codex-accent:${esc(def.accent)}">
       <div class="codex-card__head">
-        <span class="codex-card__icon">${nightmarePortrait(def.id, 'codex-card__portrait', 22)}</span>
+        <span class="codex-card__icon">${nightmarePortrait(def.id, 'codex-card__portrait', 28)}</span>
         <div class="codex-card__title">
           <b>${esc(def.name)}</b>
           <small>${esc(def.title)}</small>
@@ -268,40 +268,38 @@ function reactionsPanel() {
       <div class="reaction-card__head">
         <span class="reaction-card__icon">${icon(reaction.icon || 'spark', '', 17)}</span>
         <b>${esc(reaction.name)}</b>
-        <span class="reaction-card__req">${esc((reaction.requires || []).map((key) => ({
-          acid: '酸系炮台', catalyst: '催化台', condenser: '冷凝器', vent: '通风柜',
-          accelerator: '加速器', chlorate: '氯酸钾炮台', benzene: '苯炮台', neutralizer: '中和池', door: '气密门',
-        }[key] || key)).join(' + '))}</span>
+        <span class="reaction-card__req">${esc(reactionRequiresText(reaction))}</span>
       </div>
       <p>${esc(reaction.desc)}</p>
     </article>`).join('');
   return `
     <p class="overlay__lead">相邻满足条件的装置会自动构成反应链，不消耗点击。房间格子与摆放顺序决定能拿到哪几条反应。</p>
     <div class="reaction-card-grid">${cards}</div>
-    <div class="help-note">${icon('info', '', 15)}<span>“相邻”指上下左右四格；斜角不计。已激活的反应链会实时显示在对局右侧面板，并把结果写进事件流。</span></div>`;
+    <div class="help-note">${icon('info', '', 15)}<span>“相邻”指上下左右四格；斜角不计。已激活的反应链会实时显示在对局右侧面板及装置档案卡内。</span></div>`;
 }
 
 function operationsPanel(ctx) {
   return `
     <div class="ops-grid">
       <section class="ops-card">
-        <h3>${icon('keyboard', '', 16)} 键盘</h3>
+        <h3>${icon('keyboard', '', 16)} 键盘与镜头</h3>
         <ul class="ops-list">
-          <li><span>${keycap('1')}–${keycap('0')}</span><b>选择建造卡</b></li>
-          <li><span>${keycap('Q')}</span><b>应急喷淋</b></li>
-          <li><span>${keycap('R')}</span><b>维修气密门</b></li>
-          <li><span>${keycap('Space')}</span><b>暂停 / 继续</b></li>
-          <li><span>${keycap('Esc')}</span><b>取消建造 / 关闭面板 / 暂停</b></li>
+          <li><span>${keycap('WASD')}</span><b>走廊移动 / 点击地面自动寻路</b></li>
+          <li><span>${keycap('E')}</span><b>靠近空宿舍冷凝床上床锁门</b></li>
+          <li><span>${keycap('1')}–${keycap('0')}</span><b>选择实验台建造卡</b></li>
+          <li><span>${keycap('Q')} / ${keycap('R')}</span><b>应急喷淋 / 维修气密门</b></li>
+          <li><span>${keycap('H')} / ${keycap('Space')}</span><b>镜头回本房 / 暂停继续</b></li>
+          <li><span>${keycap('Esc')}</span><b>取消建造 / 关闭档案卡 / 暂停</b></li>
         </ul>
-        <p class="ops-note">鼠标点击房间格子放置装置；右键取消建造。</p>
+        <p class="ops-note">拖拽画布或滚轮缩放观察三楼全貌；点击左上角小地图可快速跳转视角。</p>
       </section>
       <section class="ops-card">
         <h3>${icon('target', '', 16)} 守夜规则</h3>
         <ul class="ops-list ops-list--rules">
           <li><span>目标</span><b>坚持到 06:00 天亮，或清空所有梦魇</b></li>
-          <li><span>失败</span><b>气密门耐久归零</b></li>
-          <li><span>准备</span><b>开局 ${CONFIG.prepDuration} 秒自由布防，梦魇随后苏醒</b></li>
-          <li><span>资源</span><b>冷凝床产梦能，层析仪产试剂</b></li>
+          <li><span>失败</span><b>气密门被破后在房内被梦魇撞上，或走廊滞留遇魇</b></li>
+          <li><span>抢房</span><b>开局 ${CONFIG.prepDuration} 秒自由跑图抢占空宿舍，熄灯后梦魇上楼</b></li>
+          <li><span>资源</span><b>上床后冷凝床产梦能，层析仪产试剂</b></li>
           <li><span>成长</span><b>梦魇靠挠门与淘汰舍友升级，技能节点 3/6/9/12/14</b></li>
           <li><span>噩梦</span><b>04:00 追加第二只梦魇</b></li>
         </ul>
@@ -456,16 +454,16 @@ function renderAbout(ctx) {
     <div class="about-grid">
       <section class="about-card">
         <h3>${icon('lamp', '', 16)} 设计方向</h3>
-        <p>暖灯宿舍 × 化学实验记录本。墨蓝夜色里，纸色记录卡、胶带、印章与危险标识构成全部视觉语言；配色取自旧宿舍的暖灯、试剂的青与警报的珊瑚。</p>
-        <p>所有图形均由 CSS 与内联 SVG 程序化绘制，没有外部图片、字体或 CDN。</p>
+        <p>惊悚手绘线稿 × 化学实验手札档案。焦墨炭底之上，陈旧实验纸、涂鸦边框、荧光试剂点缀与手绘梦魇肖像构成全部视觉语言。</p>
+        <p>所有图形均由 Canvas 2D、CSS 与内联 SVG 程序化绘制，没有任何外部图片、字体或 CDN。</p>
       </section>
       <section class="about-card">
         <h3>${icon('flask', '', 16)} 技术实现</h3>
         <ul class="about-list">
           <li>原生 ES Modules，无运行时依赖、无构建步骤</li>
-          <li>Canvas 等距场景 + DOM HUD 分层</li>
+          <li>2D 俯视连通楼层图 + 手绘线稿粒子与 DOM 档案双层 HUD</li>
           <li>WebAudio 合成音效</li>
-          <li>支持 prefers-reduced-motion 与键盘操作</li>
+          <li>支持 prefers-reduced-motion 与键盘快捷操作</li>
         </ul>
       </section>
       <section class="about-card about-card--warn">
@@ -475,7 +473,7 @@ function renderAbout(ctx) {
       </section>
       <section class="about-card">
         <h3>${icon('users', '', 16)} 制作</h3>
-        <p>个人原创项目 · v1.1</p>
+        <p>个人原创项目 · v3.0</p>
         <p>玩法骨架致敬经典“守门发育”类型，名称、美术、文案、数值与系统均为原创实现。</p>
       </section>
     </div>`;
@@ -722,29 +720,29 @@ function renderResult(ctx) {
 // ---------- 首次教程 ----------
 const TUTORIAL_STEPS = [
   {
-    icon: 'target', title: '活到天亮',
-    body: '守住这间宿舍：坚持到夜钟 06:00，或清空所有梦魇即胜利；气密门耐久归零则守夜失败。',
-    note: '梦魇会挠门、淘汰舍友并逐渐成长，压力等级越高，技能越危险。',
+    icon: 'target', title: '抢房锁门',
+    body: '熄灯前只有 30 秒：用 WASD 或点击地面冲进空宿舍，靠近冷凝床按 E 上床锁门。',
+    note: '未上床前不会产出梦能，熄灯后梦魇会从楼梯间上楼巡逻追击。',
   },
   {
     icon: 'dream', title: '躺平发育',
-    body: '冷凝床每秒产出梦能，层析仪产出试剂。开局准备阶段可以自由布防，梦魇苏醒后也不要停止发育。',
+    body: '冷凝床每秒产出梦能，层析仪产出试剂。升级床位与气密门同步拉升防线上限。',
     note: '床升级到 4 / 6 / 8 级前，气密门需要先到 2 / 4 / 6 级。',
   },
   {
-    icon: 'grid', title: '搭起装置',
-    body: '用底部建造卡（1–0）选择装置，再点击房间空格放置。选中已建装置可升级、研究或拆除。',
-    note: '房间格子有限；酸系主炮要攒够梦能与试剂才能铺开。',
+    icon: 'grid', title: '实验台建塔',
+    body: '用底部建造抽屉（1–0）选择装置，再点击房间空格放置。选中已建装置可查看档案卡、升级、研究或拆除。',
+    note: '每个房间均有缺角与内隔断，提前规划好炮台与设备位置。',
   },
   {
-    icon: 'spark', title: '反应链',
-    body: '相邻满足条件的装置会自动构成反应链：催化台配酸系、冷凝器配通风柜、加速器配苯炮台……',
+    icon: 'spark', title: '邻接反应链',
+    body: '上下左右相邻的装置会自动构成反应链：催化台配酸系、冷凝器配通风柜、加速器配苯炮台……',
     note: '酸塔升到 III 后可“研究”进入下一阶段，并解锁更高级的新塔。',
   },
   {
-    icon: 'door', title: '守门应急',
-    body: '按 R 维修气密门，按 Q 应急喷淋；按 Space 暂停，Esc 取消建造或关闭面板。',
-    note: '帮助与图鉴在右上角书页按钮；这一页随时能重新翻看。',
+    icon: 'door', title: '防线与镜头',
+    body: '按 R 维修气密门，按 Q 应急喷淋；拖拽或滚轮缩放可看全楼，按 H 或点「回本房」镜头复位。',
+    note: '按 Space 暂停，Esc 取消建造或关闭面板；本手册可在右上角随时重看。',
   },
 ];
 

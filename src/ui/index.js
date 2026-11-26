@@ -22,7 +22,7 @@
 // 本模块只读 state，所有状态变更都通过 actions。
 
 import { icon } from './icons.js';
-import { mergeSettings } from './kit.js';
+import { mergeSettings, isPlayerBoarded } from './kit.js';
 import { createMenuScreen, createRoomScreen } from './screens.js';
 import { createHud } from './hud.js';
 import { renderOverlay } from './overlays.js';
@@ -78,6 +78,8 @@ function criticalKey(state) {
   const build = state.ui && state.ui.buildMode;
   return [
     state.phase, state.paused ? 1 : 0,
+    isPlayerBoarded(state) ? 1 : 0,
+    state.player ? (state.player.currentRoomId || '') : '',
     build ? `${build.type}:${build.stage || ''}` : '',
     state.ui ? state.ui.selectedBuildingId : '',
     state.acidUnlocked, state.difficulty, state.roomId,
@@ -587,6 +589,7 @@ export function createUI(options = {}) {
         return;
       }
       if (state.paused) return;
+      if (!isPlayerBoarded(state)) return;
       if (key === 'q' || key === 'Q') {
         event.preventDefault();
         call('useShower');

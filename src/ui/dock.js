@@ -1,86 +1,141 @@
-// 底部建造栏：分类 / 酸系阶段选择 / 热键 / 费用与不可用原因。
-// 只读 state，点击通过 onBuild 回调交给控制器动作。
+// 实验台建造抽屉：分栏式炮台/设备抽屉、酸系阶段切换、实时档案预览与费用校验。
+// 所有名称与数值均从 src/content/ 读取，不在 UI 中硬编码。
 
 import {
-  CONFIG, getBuildDef, getAcidStage, getAcidBuildCost, getSpecialDef, getDeviceDef,
-  getSpecialUpgradeCost, getDeviceUpgradeCost, getAcidUpgradeCost, roman, formatCost,
+  ACID_STAGES, SPECIAL_TOWERS, DEVICES,
+  getBuildDef, getAcidStage, getAcidBuildCost, getAcidStats,
+  getSpecialDef, getSpecialStats, getSpecialUpgradeCost,
+  getDeviceDef, getDeviceStats, getDeviceUpgradeCost, roman,
 } from '../content/index.js';
 import { icon } from './icons.js';
 import {
-  esc, fmtInt, fmtNum, costHtml, costText, disabledReasonForResource, damageTypeMeta, buildingIconName,
+  esc, fmtNum, costHtml, costText, disabledReasonForResource,
+  damageTypeMeta, deviceEffectLine, reactionsForBuildingType, reactionRequiresText,
 } from './kit.js';
 
 const HOTKEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 
-const CATALOG = [
-  { type: 'acid', category: 'tower', name: '酸系主炮', short: '酸系', icon: 'acid', accent: '#b8e37a', meta: '六阶段 · I–III' },
-  { type: 'chlorate', category: 'tower', name: '氯酸钾炮台', short: '氯酸钾', icon: 'burst', accent: '#ffe27a', meta: 'Lv I–X' },
-  { type: 'benzene', category: 'tower', name: '苯炮台', short: '苯', icon: 'ring', accent: '#ff9ab5', meta: 'Lv I–X' },
-  { type: 'analyzer', category: 'device', name: '层析仪', short: '层析仪', icon: 'layers', accent: '#63e0c2', meta: 'I–III 级' },
-  { type: 'condenser', category: 'device', name: '冷凝器', short: '冷凝器', icon: 'snow', accent: '#8fd8ff', meta: 'I–III 级' },
-  { type: 'vent', category: 'device', name: '通风柜', short: '通风柜', icon: 'wind', accent: '#9ee7d8', meta: 'I–III 级' },
-  { type: 'catalyst', category: 'device', name: '催化台', short: '催化台', icon: 'spark', accent: '#ffb45e', meta: 'I–III 级' },
-  { type: 'neutralizer', category: 'device', name: '中和池', short: '中和池', icon: 'pool', accent: '#c7e8a8', meta: 'I–III 级' },
-  { type: 'accelerator', category: 'device', name: '加速器', short: '加速器', icon: 'bolt', accent: '#ffe27a', meta: 'I–III 级 · 限 2' },
-  { type: 'atm', category: 'device', name: '梦能取款机', short: '取款机', icon: 'cash', accent: '#c7a8ff', meta: 'I–III 级 · 限 2' },
-];
+export function getDockCatalog() {
+  const towers = [
+    {
+      type: 'acid',
+      category: 'tower',
+      name: '酸系主炮',
+      short: '酸系',
+      icon: 'acid',
+      accent: (ACID_STAGES[0] && ACID_STAGES[0].accent) || '#b8e37a',
+      meta: '六阶段 · I–III',
+      hotkey: HOTKEYS[0],
+    },
+    ...SPECIAL_TOWERS.map((def, idx) => ({
+      type: def.type,
+      category: 'tower',
+      name: def.name,
+      short: def.short || def.name,
+      icon: def.icon || 'burst',
+      accent: def.accent,
+      meta: `Lv I–${roman(def.maxLevel || 10)}`,
+      hotkey: HOTKEYS[1 + idx] || '',
+    })),
+  ];
+  const devices = DEVICES.map((def, idx) => ({
+    type: def.type,
+    category: 'device',
+    name: def.name,
+    short: def.short || def.name,
+    icon: def.icon || 'flask',
+    accent: def.accent,
+    meta: `I–${roman(def.maxLevel || 3)}${def.maxCount ? ` · 限${def.maxCount}` : ''}`,
+    hotkey: HOTKEYS[3 + idx] || '',
+  }));
+  return towers.concat(devices);
+}
 
-CATALOG.forEach((item, index) => { item.hotkey = HOTKEYS[index]; });
+const CATALOG = getDockCatalog();
 
 function countBuildings(state, type) {
   const list = (state && state.buildings) || [];
   return list.filter((b) => b && b.type === type).length;
 }
 
-function cardBuildInfo(item, state) {
+export function resolveAcidStageChoice(state, preferredStage) {
+  const unlocked = Math.max(1, Math.min(ACID_STAGES.length, Number(state && state.acidUnlocked) || 1));
+  if (preferredStage != null) {
+    const clamped = Math.max(1, Math.min(unlocked, Number(preferredStage) || 1));
+    return clamped;
+  }
+  let stage = unlocked;
+  while (stage > 1 && disabledReasonForResource(state, getAcidBuildCost(stage))) {
+    stage -= 1;
+  }
+  return stage;
+}
+
+export function cardBuildInfo(item, state, selectedAcidStage = null) {
   if (item.type === 'acid') {
-    const unlocked = Math.max(1, Math.min(6, Number(state && state.acidUnlocked) || 1));
-    const stage = getAcidStage(unlocked);
-    const cost = getAcidBuildCost(unlocked);
+    const unlocked = Math.max(1, Math.min(ACID_STAGES.length, Number(state && state.acidUnlocked) || 1));
+    const activeStage = resolveAcidStageChoice(state, selectedAcidStage);
+    const stage = getAcidStage(activeStage);
+    const cost = getAcidBuildCost(activeStage);
     return {
-      name: '酸系主炮',
-      meta: `I→${roman(unlocked)} · 可研究`,
+      name: item.name,
+      activeStage,
+      stageName: stage.name,
+      meta: `阶段 ${roman(activeStage)}/${roman(unlocked)} · ${stage.short}`,
       cost,
       accent: stage.accent,
       icon: stage.icon || 'acid',
       typeMeta: damageTypeMeta(stage.damageType).name,
-      tip: `${stage.name}起建可选。点击选择已解锁阶段；新塔从该阶段 I 级开始，III 级后可研究下一阶段。`,
+      statsLine: `伤害 ${fmtNum(stage.baseDamage, 1)} · 间隔 ${fmtNum(stage.baseInterval, 2)}s · 范围 ${fmtNum(stage.baseRange, 1)}`,
+      mechanic: stage.mechanic,
+      tip: `${stage.name}（阶段 ${activeStage}）：${stage.desc}`,
     };
   }
+
   const def = getBuildDef(item.type);
   const cost = def && def.buildCost ? { ...def.buildCost } : null;
   let meta = item.meta;
   let next = '';
-  if (item.type === 'chlorate' || item.type === 'benzene') {
+  let statsLine = '';
+  if (item.category === 'tower') {
     const special = getSpecialDef(item.type);
-    meta = `I→II · 满${roman(special.maxLevel)}`;
+    const stats = getSpecialStats(item.type, 1);
+    meta = `I→${roman(special.maxLevel)}`;
     const up = getSpecialUpgradeCost(item.type, 1);
     if (up) next = `下级 ${roman(2)}：${costText(up)}`;
+    statsLine = `伤害 ${fmtNum(stats.damage, 1)} · 间隔 ${fmtNum(stats.interval, 2)}s · 范围 ${fmtNum(stats.range, 1)}`;
   } else {
     const dev = getDeviceDef(item.type);
-    meta = `I→II${dev.maxCount ? ` · 限${dev.maxCount}` : ''}`;
+    const count = countBuildings(state, item.type);
+    meta = dev.maxCount ? `限 ${count}/${dev.maxCount}` : `I–${roman(dev.maxLevel)}`;
     const up = getDeviceUpgradeCost(item.type, 1);
     if (up) next = `下级 ${roman(2)}：${costText(up)}`;
+    statsLine = deviceEffectLine(item.type, getDeviceStats(item.type, 1));
   }
   const baseTip = def ? def.desc : item.name;
   return {
-    name: item.name,
+    name: def ? def.name : item.name,
     meta,
     cost,
-    accent: item.accent,
-    icon: item.icon,
-    typeMeta: def ? damageTypeMeta(def.damageType || '').name : '',
+    accent: (def && def.accent) || item.accent,
+    icon: (def && def.icon) || item.icon,
+    typeMeta: def && def.damageType ? damageTypeMeta(def.damageType).name : '辅助设备',
+    statsLine,
+    mechanic: (def && def.mechanic) || '',
     tip: next ? `${baseTip}｜建造价 ${costText(cost)}；${next}` : baseTip,
   };
 }
 
-function unavailableReason(item, state) {
+export function unavailableReason(item, state, selectedAcidStage = null) {
   if (item.type === 'acid') {
-    const unlocked = Math.max(1, Math.min(6, Number(state && state.acidUnlocked) || 1));
+    const stage = resolveAcidStageChoice(state, selectedAcidStage);
+    const targetCost = getAcidBuildCost(stage);
+    const targetReason = disabledReasonForResource(state, targetCost);
+    if (!targetReason) return '';
     const cheapest = getAcidBuildCost(1);
-    const diff = disabledReasonForResource(state, cheapest);
-    if (diff) return `最低阶段也造不起：${diff}`;
-    return '';
+    const cheapestReason = disabledReasonForResource(state, cheapest);
+    if (cheapestReason) return `最低阶段也造不起：${cheapestReason}`;
+    return targetReason;
   }
   const def = getBuildDef(item.type);
   if (!def) return '未知装置';
@@ -89,37 +144,42 @@ function unavailableReason(item, state) {
   return disabledReasonForResource(state, def.buildCost);
 }
 
-function buildCardHtml(item, state, hotkeyEnabled) {
-  const info = cardBuildInfo(item, state);
-  const reason = unavailableReason(item, state);
+function buildCardHtml(item, state, hotkeyEnabled, selectedAcidStage) {
+  const info = cardBuildInfo(item, state, selectedAcidStage);
+  const reason = unavailableReason(item, state, selectedAcidStage);
   const tip = reason ? `${reason}｜${info.tip}` : info.tip;
+  const stageToggle = item.type === 'acid'
+    ? `<span class="build-card__stage-btn" data-dock-acid-badge="1">阶段 ${roman(info.activeStage)}${icon('chevronDown', '', 11)}</span>`
+    : '';
   return `
     <button type="button" class="build-card${reason ? ' is-poor' : ''}${hotkeyEnabled ? '' : ' no-hotkey'}"
       data-dock-build="${esc(item.type)}" data-tip="${esc(tip)}" title="${esc(tip)}"
       style="--card-accent:${esc(info.accent)}" aria-label="${esc(info.name)}，${esc(info.meta)}">
       <span class="build-card__top">
-        <span class="build-card__icon">${icon(info.icon, '', 20)}</span>
+        <span class="build-card__icon">${icon(info.icon, '', 18)}</span>
+        ${stageToggle}
         <span class="build-card__key">${hotkeyEnabled ? esc(item.hotkey) : '·'}</span>
       </span>
-      <span class="build-card__name">${esc(item.name)}</span>
+      <span class="build-card__name">${esc(info.name)}</span>
       <span class="build-card__meta">${esc(info.meta)}</span>
       <span class="build-card__cost">${info.cost ? costHtml(info.cost) : '<span class="cost cost--free">—</span>'}</span>
     </button>`;
 }
 
-function stageRowHtml(stage, unlocked, state) {
+function stageRowHtml(stage, unlocked, selectedStage, state) {
   const stageDef = getAcidStage(stage);
   const cost = getAcidBuildCost(stage);
   const isLocked = stage > unlocked;
+  const isCurrent = !isLocked && stage === selectedStage;
   const reason = isLocked ? `未解锁 · 酸系研究到阶段 ${stage - 1} III 后可解锁` : disabledReasonForResource(state, cost);
   const tip = reason ? `${stageDef.name}：${reason}` : `${stageDef.name}：${stageDef.desc}`;
   return `
-    <button type="button" class="stage-row${isLocked ? ' is-locked' : ''}${reason ? ' is-poor' : ''}"
+    <button type="button" class="stage-row${isLocked ? ' is-locked' : ''}${isCurrent ? ' is-current' : ''}${reason ? ' is-poor' : ''}"
       data-dock-acid="${stage}" data-tip="${esc(tip)}" title="${esc(tip)}"
       style="--stage-accent:${esc(stageDef.accent)}" aria-label="${esc(stageDef.name)} 阶段 ${stage}">
       <span class="stage-row__badge">${isLocked ? icon('lock', '', 13) : roman(stage)}</span>
       <span class="stage-row__main">
-        <b>${esc(stageDef.name)}</b>
+        <b>${esc(stageDef.name)}${isCurrent ? ' <em>当前</em>' : ''}</b>
         <small>${esc(stageDef.mechanic)} · ${esc(stageDef.desc)}</small>
       </span>
       <span class="stage-row__side">
@@ -129,10 +189,37 @@ function stageRowHtml(stage, unlocked, state) {
     </button>`;
 }
 
+function previewHtml(item, state, selectedAcidStage) {
+  if (!item) {
+    const unlocked = Math.max(1, Math.min(ACID_STAGES.length, Number(state && state.acidUnlocked) || 1));
+    const count = ((state && state.buildings) || []).length;
+    const reactions = ((state && state.reactions) || []).length;
+    return `
+      <div class="dock__preview-head">
+        <span class="dock__preview-kicker">实验台 · 建造抽屉</span>
+        <span class="dock__preview-badge">反应 ${reactions}/6</span>
+      </div>
+      <p class="dock__preview-stats">酸系已解锁 I–${roman(unlocked)} · 已部署 ${count} 座装置</p>
+      <p class="dock__preview-react">相邻装置自动触发反应链 · 悬停或按 1–0 预览参数</p>`;
+  }
+  const info = cardBuildInfo(item, state, selectedAcidStage);
+  const reactions = reactionsForBuildingType(item.type);
+  const reactionText = reactions.length
+    ? reactions.slice(0, 2).map((r) => `${r.name}（${reactionRequiresText(r)}）`).join(' · ')
+    : '无直接反应链，提供基础辅助收益';
+  return `
+    <div class="dock__preview-head" style="--preview-accent:${esc(info.accent)}">
+      <span class="dock__preview-title">${icon(info.icon, '', 14)}<b>${esc(item.type === 'acid' ? info.stageName : info.name)}</b></span>
+      <span class="dock__preview-badge">${esc(info.typeMeta)}</span>
+    </div>
+    <p class="dock__preview-stats">${esc(info.statsLine || info.tip)}</p>
+    <p class="dock__preview-react">${icon('spark', '', 12)}<span>${esc(reactionText)}</span></p>`;
+}
+
 export function createDock({ onBuild, onCancel, notify, getState }) {
   const el = document.createElement('footer');
   el.className = 'dock';
-  el.setAttribute('aria-label', '建造栏');
+  el.setAttribute('aria-label', '实验台建造抽屉');
   el.innerHTML = `
     <div class="dock__tabs" role="tablist" aria-label="建造分类">
       <button type="button" class="dock-tab is-active" data-dock-tab="tower" role="tab" aria-selected="true">
@@ -148,31 +235,30 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
       <div class="dock__mode" hidden data-dock-mode>
         <span class="dock__mode-dot" aria-hidden="true"></span>
         <span data-dock-mode-label>建造中</span>
+        <button type="button" class="dock__mode-x" data-dock-cancel aria-label="取消建造" title="取消建造（Esc）">${icon('close', '', 12)}</button>
       </div>
     </div>
     <div class="dock__cards" data-dock-cards></div>
-    <div class="dock-pop paper" data-dock-pop hidden role="dialog" aria-label="选择酸系阶段"></div>
-    <div class="dock__flavor" data-dock-flavor hidden>
-      <span class="dock__flavor-kicker">实验台 · 记录</span>
-      <p data-dock-flavor-text>相邻装置会自动构成反应链。酸塔升到 III 级后可研究下一阶段。</p>
-      <span class="dock__flavor-meta" data-dock-flavor-meta>右键 / Esc 取消建造</span>
-    </div>`;
+    <div class="dock__preview" data-dock-preview></div>
+    <div class="dock-pop paper" data-dock-pop hidden role="dialog" aria-label="选择酸系阶段"></div>`;
 
   const cardsEl = el.querySelector('[data-dock-cards]');
   const tabs = Array.from(el.querySelectorAll('[data-dock-tab]'));
-  const cancelBtns = Array.from(el.querySelectorAll('[data-dock-cancel]'));
   const modeEl = el.querySelector('[data-dock-mode]');
   const modeLabel = el.querySelector('[data-dock-mode-label]');
   const popEl = el.querySelector('[data-dock-pop]');
-  const flavorEl = el.querySelector('[data-dock-flavor]');
-  const flavorText = el.querySelector('[data-dock-flavor-text]');
-  const flavorMeta = el.querySelector('[data-dock-flavor-meta]');
+  const previewEl = el.querySelector('[data-dock-preview]');
 
   let category = 'tower';
   let state = null;
   let acidOpen = false;
+  let selectedAcidStage = null;
+  let hoveredType = null;
   let builtForUnlock = -1;
+  let builtForStage = -1;
   let builtCategory = '';
+  let lastPopKey = '';
+  let lastPreviewKey = '';
   let outsideHandler = null;
   const cardRefs = new Map();
 
@@ -181,45 +267,77 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
     return s || state;
   }
 
-  function makeCard(item, hotkeyEnabled) {
+  function makeCard(item, hotkeyEnabled, stageChoice) {
     const wrap = document.createElement('div');
-    wrap.innerHTML = buildCardHtml(item, currentState(), hotkeyEnabled).trim();
+    wrap.innerHTML = buildCardHtml(item, currentState(), hotkeyEnabled, stageChoice).trim();
     return wrap.firstElementChild;
   }
 
   function renderCards(force = false) {
     const s = currentState();
     const unlocked = Math.max(1, Number(s && s.acidUnlocked) || 1);
-    if (!force && category === builtCategory && unlocked === builtForUnlock) return;
+    const stageChoice = resolveAcidStageChoice(s, selectedAcidStage);
+    if (!force && category === builtCategory && unlocked === builtForUnlock && stageChoice === builtForStage) return;
     builtCategory = category;
     builtForUnlock = unlocked;
+    builtForStage = stageChoice;
     cardsEl.innerHTML = '';
     cardRefs.clear();
     CATALOG.filter((item) => item.category === category).forEach((item) => {
-      const card = makeCard(item, true);
+      const card = makeCard(item, true, stageChoice);
       cardsEl.appendChild(card);
       cardRefs.set(item.type, card);
     });
-    if (flavorEl) flavorEl.hidden = false;
     refreshCards();
+  }
+
+  function refreshPreview() {
+    if (!previewEl) return;
+    const s = currentState();
+    const armedType = s && s.ui && s.ui.buildMode ? s.ui.buildMode.type : null;
+    const targetType = hoveredType || armedType || null;
+    const item = targetType ? CATALOG.find((entry) => entry.type === targetType) || null : null;
+    const stageChoice = resolveAcidStageChoice(s, selectedAcidStage);
+    const key = [
+      item ? item.type : 'summary',
+      stageChoice,
+      Number(s && s.acidUnlocked) || 1,
+      ((s && s.buildings) || []).length,
+      ((s && s.reactions) || []).length,
+      item ? countBuildings(s, item.type) : 0,
+    ].join('|');
+    if (key === lastPreviewKey) return;
+    lastPreviewKey = key;
+    previewEl.innerHTML = previewHtml(item, s, stageChoice);
   }
 
   function refreshCards() {
     const s = currentState();
+    const stageChoice = resolveAcidStageChoice(s, selectedAcidStage);
     CATALOG.forEach((item) => {
       const card = cardRefs.get(item.type);
       if (!card) return;
-      const reason = unavailableReason(item, s);
+      const reason = unavailableReason(item, s, stageChoice);
+      const info = cardBuildInfo(item, s, stageChoice);
       card.classList.toggle('is-poor', Boolean(reason));
-      const tip = reason ? reason : cardBuildInfo(item, s).tip;
+      const tip = reason ? `${reason}｜${info.tip}` : info.tip;
       card.setAttribute('data-tip', tip);
       card.setAttribute('title', tip);
       card.classList.toggle('is-arming', Boolean(s && s.ui && s.ui.buildMode && s.ui.buildMode.type === item.type));
+      card.style.setProperty('--card-accent', info.accent);
+      const metaEl = card.querySelector('.build-card__meta');
+      if (metaEl && metaEl.textContent !== info.meta) metaEl.textContent = info.meta;
       const costEl = card.querySelector('.build-card__cost');
       if (costEl) {
-        const info = cardBuildInfo(item, s);
         const next = info.cost ? costHtml(info.cost) : '';
         if (costEl.innerHTML !== next) costEl.innerHTML = next;
+      }
+      if (item.type === 'acid') {
+        const stageBtn = card.querySelector('[data-dock-acid-badge]');
+        if (stageBtn) {
+          const nextLabel = `阶段 ${roman(info.activeStage)}${icon('chevronDown', '', 11)}`;
+          if (stageBtn.innerHTML !== nextLabel) stageBtn.innerHTML = nextLabel;
+        }
       }
     });
     tabs.forEach((tab) => {
@@ -227,17 +345,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
       tab.classList.toggle('is-active', on);
       tab.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    if (flavorEl) {
-      const isTower = category === 'tower';
-      flavorEl.hidden = !isTower;
-      if (isTower) {
-        const unlocked = Math.max(1, Math.min(6, Number(s && s.acidUnlocked) || 1));
-        const count = ((s && s.buildings) || []).length;
-        const reactions = ((s && s.reactions) || []).length;
-        if (flavorText) flavorText.textContent = `酸系已解锁 I–${roman(unlocked)} · 已建 ${count} 座装置 · 反应链 ${reactions}/6`;
-        if (flavorMeta) flavorMeta.textContent = '1–0 选择 · 右键 / Esc 取消';
-      }
-    }
+    refreshPreview();
   }
 
   function setCategory(next) {
@@ -258,9 +366,15 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
     popEl.style.left = `${left}px`;
   }
 
-  function renderPopover() {
+  function renderPopover(force = false) {
     const s = currentState();
-    const unlocked = Math.max(1, Math.min(6, Number(s && s.acidUnlocked) || 1));
+    const unlocked = Math.max(1, Math.min(ACID_STAGES.length, Number(s && s.acidUnlocked) || 1));
+    const stageChoice = resolveAcidStageChoice(s, selectedAcidStage);
+    const dream = Math.floor(Number(s && s.player && s.player.dream) || 0);
+    const reagent = Math.floor(Number(s && s.player && s.player.reagent) || 0);
+    const popKey = `${unlocked}|${stageChoice}|${dream}|${reagent}`;
+    if (!force && acidOpen && popKey === lastPopKey) return;
+    lastPopKey = popKey;
     popEl.innerHTML = `
       <div class="dock-pop__head">
         <span class="dock-pop__title">${icon('acid', '', 15)}酸系主炮 · 选择起始阶段</span>
@@ -268,10 +382,10 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
         <button type="button" class="dock-pop__close iconbtn iconbtn--xs" data-dock-pop-close aria-label="关闭阶段选择">${icon('close', '', 14)}</button>
       </div>
       <div class="dock-pop__list">
-        ${[1, 2, 3, 4, 5, 6].map((stage) => stageRowHtml(stage, unlocked, s)).join('')}
+        ${ACID_STAGES.map((st) => stageRowHtml(st.stage, unlocked, stageChoice, s)).join('')}
       </div>
       <div class="dock-pop__foot">
-        <span>点卡片默认进入建造；选其它阶段会切换。建塔后从 I 升到 III，再研究下一阶段。</span>
+        <span>点卡片直接建造当前阶段；点击行项可切换阶段。塔到 III 级后可研究解锁下一阶段。</span>
         <span class="dock-pop__tip">${icon('info', '', 13)} 未解锁阶段需先研究</span>
       </div>`;
     popEl.hidden = false;
@@ -289,6 +403,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   function closePopover() {
     if (!acidOpen) return;
     acidOpen = false;
+    lastPopKey = '';
     popEl.hidden = true;
     popEl.innerHTML = '';
     el.classList.remove('dock--pop-open');
@@ -301,21 +416,18 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   }
 
   function openPopover() {
-    renderPopover();
+    renderPopover(true);
   }
 
-  function activate(item) {
+  function activate(item, { openAcidPop = true } = {}) {
     if (!item) return;
+    const s = currentState();
     if (item.type === 'acid') {
-      if (acidOpen) { closePopover(); return; }
-      openPopover();
-      // 直接点“酸系主炮”就进入可放置状态：默认选已解锁且当前买得起的最高阶段。
-      // 阶段弹层只是“可选修改”，不是必须先点一下才能建造。否则用户点完卡片再点地板时，
-      // 外部 pointerdown 只会关闭弹层，看起来像“酸炮放不下去”。
-      const s = currentState();
-      const unlocked = Math.max(1, Math.min(6, Number(s && s.acidUnlocked) || 1));
-      let stage = unlocked;
-      while (stage > 1 && disabledReasonForResource(s, getAcidBuildCost(stage))) stage -= 1;
+      const stage = resolveAcidStageChoice(s, selectedAcidStage);
+      if (openAcidPop) {
+        if (acidOpen) closePopover();
+        else openPopover();
+      }
       if (!disabledReasonForResource(s, getAcidBuildCost(stage)) && typeof onBuild === 'function') {
         onBuild('acid', { stage });
       }
@@ -325,7 +437,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
     if (typeof onBuild === 'function') onBuild(item.type, {});
   }
 
-  function handleAction(kind, value, btnNode) {
+  function handleAction(kind, value) {
     const s = currentState();
     if (kind === 'tab') { setCategory(value); return; }
     if (kind === 'build') {
@@ -337,18 +449,21 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
     }
     if (kind === 'acid-stage') {
       const stage = Number(value);
-      const unlocked = Math.max(1, Math.min(6, Number(s && s.acidUnlocked) || 1));
+      const unlocked = Math.max(1, Math.min(ACID_STAGES.length, Number(s && s.acidUnlocked) || 1));
       if (stage > unlocked) {
         if (typeof notify === 'function') notify(`阶段 ${stage} 尚未解锁：先研究到阶段 ${stage - 1} 的 III 级`, 'warn');
         return;
       }
+      selectedAcidStage = stage;
       const cost = getAcidBuildCost(stage);
       const reason = disabledReasonForResource(s, cost);
       if (reason) {
         if (typeof notify === 'function') notify(`${getAcidStage(stage).name}：${reason}`, 'warn');
+        renderCards(true);
         return;
       }
       closePopover();
+      renderCards(true);
       if (typeof onBuild === 'function') onBuild('acid', { stage });
       return;
     }
@@ -357,31 +472,59 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
       if (typeof onCancel === 'function') onCancel();
       return;
     }
-    if (kind === 'pop-close') { closePopover(); return; }
-    void btnNode;
+    if (kind === 'pop-close') { closePopover(); }
   }
 
   el.addEventListener('click', (event) => {
     const tab = event.target.closest('[data-dock-tab]');
-    if (tab) { handleAction('tab', tab.getAttribute('data-dock-tab'), tab); return; }
+    if (tab) { handleAction('tab', tab.getAttribute('data-dock-tab')); return; }
     const build = event.target.closest('[data-dock-build]');
-    if (build) { handleAction('build', build.getAttribute('data-dock-build'), build); return; }
+    if (build) { handleAction('build', build.getAttribute('data-dock-build')); return; }
     const stage = event.target.closest('[data-dock-acid]');
-    if (stage) { handleAction('acid-stage', stage.getAttribute('data-dock-acid'), stage); return; }
+    if (stage) { handleAction('acid-stage', stage.getAttribute('data-dock-acid')); return; }
     if (event.target.closest('[data-dock-pop-close]')) { handleAction('pop-close'); return; }
     if (event.target.closest('[data-dock-cancel]')) { handleAction('cancel'); }
   });
 
+  el.addEventListener('pointerover', (event) => {
+    const card = event.target.closest('[data-dock-build]');
+    const next = card ? card.getAttribute('data-dock-build') : null;
+    if (next && next !== hoveredType) {
+      hoveredType = next;
+      refreshPreview();
+    }
+  });
+
+  el.addEventListener('pointerleave', () => {
+    if (hoveredType !== null) {
+      hoveredType = null;
+      refreshPreview();
+    }
+  });
+
+  el.addEventListener('focusin', (event) => {
+    const card = event.target.closest('[data-dock-build]');
+    if (card) {
+      hoveredType = card.getAttribute('data-dock-build');
+      refreshPreview();
+    }
+  });
+
+  el.addEventListener('focusout', (event) => {
+    if (!el.contains(event.relatedTarget) && hoveredType !== null) {
+      hoveredType = null;
+      refreshPreview();
+    }
+  });
+
   function update(nextState) {
     state = nextState || state;
-    if (category === 'tower') renderCards(false);
-    else renderCards(false);
+    renderCards(false);
     refreshCards();
     const buildMode = state && state.ui && state.ui.buildMode;
     const active = Boolean(buildMode);
-    cancelBtns.forEach((btnNode) => { btnNode.hidden = !active; });
-    modeEl.hidden = !active;
-    if (active) {
+    if (modeEl) modeEl.hidden = !active;
+    if (active && modeLabel) {
       const type = buildMode.type;
       let label = '建造中';
       if (type === 'acid') label = `建造 · ${getAcidStage(buildMode.stage || 1).short}`;
@@ -389,22 +532,18 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
         const item = CATALOG.find((entry) => entry.type === type);
         label = `建造 · ${item ? item.short : type}`;
       }
-      modeLabel.textContent = label;
+      if (modeLabel.textContent !== label) modeLabel.textContent = label;
     }
-    if (acidOpen) {
-      const unlocked = Math.max(1, Number(state && state.acidUnlocked) || 1);
-      renderPopover();
-      void unlocked;
-    }
+    if (acidOpen) renderPopover(false);
   }
 
   function handleHotkey(key) {
     if (!HOTKEYS.includes(key)) return false;
-    if (acidOpen) { closePopover(); return true; }
+    if (acidOpen) closePopover();
     const item = CATALOG.find((entry) => entry.hotkey === key);
     if (!item) return false;
     if (item.category !== category) setCategory(item.category);
-    activate(item);
+    activate(item, { openAcidPop: false });
     return true;
   }
 

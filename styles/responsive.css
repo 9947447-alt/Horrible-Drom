@@ -1,70 +1,81 @@
 /* ─────────────────────────────────────────────────────────────
-   响应式：1280×720 为首要验收尺寸；1440/1920 更宽松；
-   横屏手机（844×390 等）折叠侧栏；竖屏显示旋转提示。
+   响应式布局：1280×720 为首要桌面验收尺寸；1600+ 展示建造预览档；
+   横屏手机（<=1024 / <=640h）折叠侧栏为抽屉；竖屏显示旋转提示；
+   严格保障全中文可读字号 >= 12px，屏幕中央 25%–75% × 30%–70% 无遮挡。
    ───────────────────────────────────────────────────────────── */
 
-/* 矮桌面（1280×720 等）：隐藏菜单值班日志与选房标签，保证一屏放下 */
+/* 矮桌面（1280×720 等）：保证主菜单与选房一屏完整放下 */
 @media (max-height: 800px) and (min-width: 961px) {
   .hd-ui .menu-log { display: none; }
-  .hd-ui .menu-wrap { gap: 16px; }
+  .hd-ui .menu-wrap { gap: 14px; }
   .hd-ui .menu-main { padding: 2px 0; }
   .hd-ui .room-card__tags { display: none; }
-  .hd-ui .room-card { padding-top: 12px; padding-bottom: 12px; }
-  .hd-ui .room-wrap { gap: 10px; }
+  .hd-ui .room-card { padding-top: 10px; padding-bottom: 10px; }
+  .hd-ui .room-wrap { gap: 9px; }
+  .hd-ui .screen--daily .room-card__desc { -webkit-line-clamp: 1; line-height: 1.55; }
+  .hd-ui .screen--daily .room-card { gap: 3px; }
+  .hd-ui .screen--daily .room-spec { padding: 3px 0; }
+  .hd-ui .screen--daily .room-foot { padding: 8px 12px; }
 }
 
-/* 大屏：让侧栏与建造栏更舒展 */
-@media (min-width: 1600px) {
-  .hd-ui .hud-top { grid-template-columns: 244px minmax(0, 1fr) 470px; height: 78px; padding: 0 18px; }
+/* 大屏（1600+）：展开建造抽屉右侧档案预览区，并拉宽侧栏 */
+@media (min-width: 1520px) {
+  .hd-ui .hud-top { grid-template-columns: 260px minmax(0, 1fr) 520px; height: 78px; padding: 0 18px; }
   .hd-ui .hud-clock__time { font-size: 28px; }
-  .hd-ui .hud-left { width: 232px; left: 18px; }
-  .hd-ui .hud-right { width: 266px; right: 18px; }
-  .hd-ui .hud-left, .hd-ui .hud-right { top: 88px; bottom: 152px; }
-  .hd-ui .dock { width: min(1120px, calc(100vw - 560px)); height: 122px; }
-  .hd-ui .dock__flavor { display: flex; }
-  .hd-ui .hud-banner, .hd-ui .inspector { bottom: 142px; }
-  .hd-ui .inspector { width: min(680px, calc(100vw - 560px)); }
-  .hd-ui .hud-prep { max-width: calc(100vw - 560px); }
-  .hd-ui .hd-toasts { bottom: 160px; }
+  .hd-ui .hud-left { width: 238px; left: 18px; top: 274px; }
+  .hd-ui .hud-right { width: 278px; right: 18px; top: 88px; }
+  .hd-ui .hud-left, .hd-ui .hud-right { bottom: 154px; }
+  .hd-ui .dock { width: min(1160px, calc(100vw - 580px)); height: 124px; }
+  .hd-ui .dock__preview { display: flex; }
+  .hd-ui .hud-banner, .hd-ui .inspector { bottom: 144px; width: min(740px, calc(100vw - 580px)); }
+  .hd-ui .hud-prep { max-width: calc(100vw - 580px); }
+  .hd-ui .hd-toasts { bottom: 162px; }
 }
 
-/* 小桌面 / 横屏平板：压缩侧栏与顶部 */
+/* 小桌面 / 横屏平板（<=1279px） */
 @media (max-width: 1279px) {
   .hd-ui .hud-top {
-    grid-template-columns: minmax(160px, 196px) minmax(0, 1fr) minmax(286px, 372px);
+    grid-template-columns: minmax(170px, 212px) minmax(0, 1fr) minmax(320px, 412px);
     gap: 8px;
     padding: 0 10px;
   }
-  .hd-ui .hud-clock__time { font-size: 23px; }
-  .hd-ui .hud-left { width: 200px; left: 10px; }
-  .hd-ui .hud-right { width: 228px; right: 10px; }
-  .hd-ui .dock { width: calc(100vw - 456px); }
-  .hd-ui .dock__tabs { width: 96px; }
-  .hd-ui .dock-tab { grid-template-columns: 14px minmax(0, 1fr) auto; gap: 4px; padding: 0 6px; font-size: 12px; }
-  .hd-ui .hud-banner, .hd-ui .inspector { width: min(600px, calc(100vw - 496px)); }
-  .hd-ui .hud-banner { max-width: calc(100vw - 496px); }
-  .hd-ui .nm__name small { display: none; }
+  .hd-ui .hud-clock__time { font-size: 22px; }
+  .hd-ui .hud-left { width: 204px; left: 10px; top: 254px; }
+  .hd-ui .hud-right { width: 238px; right: 10px; }
+  .hd-ui .dock { width: calc(100vw - 470px); }
+  .hd-ui .dock__tabs { width: 92px; }
+  .hd-ui .dock-tab { grid-template-columns: 14px minmax(0, 1fr) auto; gap: 4px; padding: 0 5px; font-size: 12px; }
+  .hd-ui .hud-banner, .hd-ui .inspector { width: min(620px, calc(100vw - 490px)); }
+  .hd-ui .hud-banner { max-width: calc(100vw - 490px); }
+  .hd-ui .nm__name small,
   .hd-ui .res__rate { display: none; }
   .hd-ui .res { height: 30px; }
-  .hd-ui .hud-prep { max-width: calc(100vw - 460px); }
+  .hd-ui .hud-prep { max-width: calc(100vw - 480px); }
+  .hd-ui .menu-actions .btn--daily { min-height: 42px; padding: 0 16px; font-size: 14px; }
+  .hd-ui .daily-bar { gap: 9px; padding: 6px 10px; }
+  .hd-ui .daily-bar__meta { max-width: 190px; }
+  .hd-ui .daily-bar__sub,
+  .hd-ui .daily-mod__body small,
+  .hd-ui .daily-bar__record { display: none; }
 }
 
-/* 中等宽度：进一步收紧 HUD，仍保留完整侧栏 */
+/* 中等宽度：收紧左右栏 */
 @media (max-width: 1120px) {
-  .hd-ui .hud-left { width: 188px; }
-  .hd-ui .hud-right { width: 216px; }
-  .hd-ui .dock { width: calc(100vw - 436px); }
-  .hd-ui .hud-banner { max-width: calc(100vw - 460px); }
-  .hd-ui .inspector { width: calc(100vw - 460px); }
+  .hd-ui .hud-left { width: 190px; }
+  .hd-ui .hud-right { width: 224px; }
+  .hd-ui .dock { width: calc(100vw - 442px); }
+  .hd-ui .hud-banner { max-width: calc(100vw - 462px); }
+  .hd-ui .inspector { width: calc(100vw - 462px); }
   .hd-ui .nm__mechanic { display: none; }
-  .hd-ui .nm__hpText { min-width: 72px; font-size: 10px; }
+  .hd-ui .nm__hpText { min-width: 74px; }
+  .hd-ui .hud-home-btn .btn__label { display: none; }
 }
 
-/* ── 横屏手机 / 低矮窗口：侧栏折叠成抽屉，建造栏铺满 ───────── */
+/* ── 横屏手机 / 低矮窗口：侧栏折叠成抽屉 ─────────────────────── */
 
 @media (max-width: 1024px), (max-height: 640px) {
   .hd-ui .hud-top {
-    grid-template-columns: minmax(104px, auto) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(112px, auto) minmax(0, 1fr) auto;
     height: 56px;
     gap: 6px;
     padding: 0 8px;
@@ -74,22 +85,23 @@
   .hd-ui .hud-clock__row { gap: 5px; }
   .hd-ui .hud-clock__time { font-size: 19px; }
   .hd-ui .hud-clock__ico .ico { width: 15px; height: 15px; }
-  .hd-ui .hud-phase { height: 17px; padding: 0 5px; font-size: 12px; letter-spacing: 0.02em; }
-  .hd-ui .hud-clock__sub { display: none; }
-  .hd-ui .hud-clock__tag { display: none; }
+  .hd-ui .hud-phase { height: 18px; padding: 0 5px; }
+  .hd-ui .hud-clock__sub,
+  .hd-ui .hud-clock__tag,
+  .hd-ui .hud-room-tag { display: none; }
 
   .hd-ui .hud-nightmares { gap: 5px; }
   .hd-ui .nm { padding: 3px 6px 4px 8px; gap: 2px; border-left-width: 2px; }
   .hd-ui .nm__name { font-size: 12px; }
   .hd-ui .nm__name small,
   .hd-ui .nm__mechanic,
-  .hd-ui .nm__tag { display: none; }
-  .hd-ui .nm__icon .ico { width: 14px; height: 14px; }
+  .hd-ui .nm__tag,
   .hd-ui .nm__hpText { display: none; }
+  .hd-ui .nm__icon .ico { width: 14px; height: 14px; }
   .hd-ui .nm__skills { gap: 2px; }
-  .hd-ui .skill-node { width: 13px; height: 13px; font-size: 8px; }
+  .hd-ui .skill-node { min-width: 15px; height: 15px; font-size: 12px; }
   .hd-ui .nm__meta { gap: 5px; }
-  .hd-ui .nm__emptyText small { display: none; }
+  .hd-ui .nm__emptyText small,
   .hd-ui .nm__emptyBadge { display: none; }
   .hd-ui .nm__emptyText b { font-size: 12px; }
 
@@ -98,8 +110,9 @@
   .hd-ui .res__val { font-size: 13px; }
   .hd-ui .res__rate,
   .hd-ui .res--pressure { display: none; }
-  .hd-ui .iconbtn { width: 29px; height: 27px; }
-  .hd-ui .hud-btns .iconbtn:first-child { display: none; }
+  .hd-ui .iconbtn { width: 29px; height: 28px; }
+  .hd-ui .hud-btns .iconbtn:first-of-type { display: none; }
+  .hd-ui .hud-home-btn .btn__label { display: none; }
   .hd-ui .hud-drawers { display: flex; }
 
   .hd-ui .hud-prep {
@@ -110,20 +123,29 @@
   }
   .hd-ui .hud-prep__bar { width: 64px; }
   .hd-ui .hud-prep__hint--keys { display: none; }
-  .hd-ui .hud-prep__hint { font-size: 12px; }
+
+  .hd-ui .hud-corridor {
+    bottom: 8px;
+    width: calc(100vw - 16px);
+    padding: 8px 10px;
+    gap: 10px;
+  }
+  .hd-ui .hud-corridor__alert { display: none; }
 
   /* 侧栏抽屉 */
   .hd-ui .hud-left,
   .hd-ui .hud-right {
     top: 62px;
     bottom: 108px;
-    width: min(264px, 80vw);
+    width: min(272px, 82vw);
     z-index: 32;
     display: none;
-    background: rgba(7, 12, 20, 0.72);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: rgba(14, 13, 13, 0.85);
     padding: 4px;
-    border-radius: 4px;
-    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.6);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-panel);
   }
 
   .hd-ui .hud-left { left: 8px; }
@@ -139,266 +161,168 @@
   }
 
   .hd-ui .panel--mates { flex: none; }
-  .hd-ui .panel--events { flex: 1; }
+  .hd-ui .panel--events { flex: none; min-height: 180px; }
 
-  /* 建造栏铺满底部 */
+  /* 建造抽屉铺满底部 */
   .hd-ui .dock {
     left: 8px;
     right: 8px;
     bottom: 8px;
     width: auto;
     transform: none;
-    height: 96px;
+    height: 94px;
     padding: 6px;
     gap: 6px;
   }
 
   .hd-ui .dock__tabs { width: 72px; gap: 3px; padding-right: 5px; }
   .hd-ui .dock-tab { grid-template-columns: 14px minmax(0, 1fr); gap: 4px; padding: 0 5px; font-size: 12px; }
-  .hd-ui .dock-tab__count { display: none; }
-  .hd-ui .dock__mode { display: none; }
+  .hd-ui .dock-tab__count,
+  .hd-ui .dock__mode,
+  .hd-ui .dock__preview,
+  .hd-ui .build-card__meta,
+  .hd-ui .build-card__stage-btn { display: none; }
   .hd-ui .dock__cards { gap: 4px; }
   .hd-ui .build-card { flex: 1 1 0; max-width: none; padding: 4px 5px; min-width: 50px; gap: 1px; }
-  .hd-ui .dock__flavor { display: none; }
   .hd-ui .build-card__icon .ico { width: 16px; height: 16px; }
-  .hd-ui .build-card__name { font-size: 12px; }
-  .hd-ui .build-card__meta { display: none; }
-  .hd-ui .build-card__cost .cost { font-size: 10px; }
-  .hd-ui .build-card__key { min-width: 13px; height: 13px; font-size: 8px; }
+  .hd-ui .build-card__key { min-width: 14px; height: 14px; font-size: 12px; }
 
   .hd-ui .dock-pop { width: calc(100vw - 20px); left: 4px; max-height: 64vh; overflow-y: auto; }
   .hd-ui .dock-pop__list { grid-template-columns: 1fr; }
 
   .hd-ui .hud-banner {
-    bottom: 112px;
+    bottom: 110px;
     left: 8px;
     right: 8px;
     width: auto;
     max-width: none;
     transform: none;
-    padding: 5px 7px;
+    padding: 5px 8px;
     gap: 7px;
   }
-
   .hd-ui .hud-banner__hint { display: none; }
-  .hd-ui .hud-banner__text { font-size: 12px; }
 
   .hd-ui .inspector {
     left: 8px;
     right: 8px;
-    bottom: 112px;
+    bottom: 110px;
     width: auto;
     transform: none;
     gap: 6px;
-    padding: 5px 7px;
+    padding: 6px 8px;
   }
-
-  .hd-ui .inspector__stats { font-size: 12px; gap: 1px 8px; }
-  .hd-ui .inspector__next { display: none; }
-  .hd-ui .inspector__actions .btn { padding: 0 6px; }
-  .hd-ui .inspector__actions .btn__cost { display: none; }
-  .hd-ui .inspector__actions .btn--study .btn__label { font-size: 12px; }
+  .hd-ui .inspector__next,
+  .hd-ui .inspector__actions .btn__cost,
   .hd-ui .mini-chip { display: none; }
+  .hd-ui .inspector__actions .btn { padding: 0 7px; }
 
-  .hd-ui .hud-mobile-hint { display: flex; bottom: 112px; }
-  .hd-ui .hd-toasts { bottom: 118px; width: calc(100vw - 20px); }
-  .hd-ui .hud-vignette { background: radial-gradient(80% 70% at 50% 55%, transparent 50%, rgba(4, 8, 14, 0.28) 100%); }
+  .hd-ui .hud-mobile-hint { display: flex; bottom: 110px; }
+  .hd-ui .hd-toasts { bottom: 116px; width: calc(100vw - 20px); }
+  .hd-ui .hud-daily-mods { gap: 2px; }
+  .hd-ui .hud-daily-mod { max-width: 60px; padding: 0 4px; }
+  .hd-ui .radio-card__text { -webkit-line-clamp: 1; }
 }
 
-/* 超矮窗口（如 844×390 手机横屏）：进一步压缩 */
+/* 超矮横屏窗口（如 844×390） */
 @media (max-height: 460px) {
   .hd-ui .hud-top { height: 48px; }
   .hd-ui .hud-clock__time { font-size: 17px; }
   .hd-ui .hud-phase { display: none; }
   .hd-ui .hud-nightmares { align-items: center; }
   .hd-ui .nm { flex-direction: row; align-items: center; padding: 2px 5px; gap: 5px; }
-  .hd-ui .nm__head { flex: none; gap: 3px; min-width: 0; }
-  .hd-ui .nm__name { font-size: 12px; max-width: 76px; }
+  .hd-ui .nm__head { flex: none; gap: 4px; min-width: 0; }
+  .hd-ui .nm__name { max-width: 76px; }
   .hd-ui .nm__hprow { flex: 1 1 auto; min-width: 44px; gap: 3px; }
-  .hd-ui .nm__meta { flex: none; display: flex; gap: 3px; overflow: visible; }
+  .hd-ui .nm__meta { flex: none; gap: 3px; }
   .hd-ui .nm__skills,
   .hd-ui .nm__mechanic,
   .hd-ui .nm__status { display: none; }
-  .hd-ui .nm__weak { gap: 2px; }
-  .hd-ui .nm__head { gap: 4px; }
-  .hd-ui .nm__lv { font-size: 11px; margin-left: 0; }
-  .hd-ui .nm__lv b { font-size: 12px; }
   .hd-ui .hud-prep { top: 50px; }
-  .hd-ui .hud-left, .hd-ui .hud-right { top: 52px; bottom: 100px; }
-  .hd-ui .dock { height: 86px; bottom: 6px; }
-  .hd-ui .build-card__icon .ico { width: 14px; height: 14px; }
-  .hd-ui .build-card__name { font-size: 12px; }
-  .hd-ui .hud-banner, .hd-ui .inspector { bottom: 98px; }
-  .hd-ui .inspector { padding: 3px 6px; }
-  .hd-ui .inspector__stats { display: none; }
-  .hd-ui .hud-mobile-hint { bottom: 98px; }
-  .hd-ui .hd-toasts { bottom: 100px; }
+  .hd-ui .hud-left, .hd-ui .hud-right { top: 52px; bottom: 98px; }
+  .hd-ui .dock { height: 84px; bottom: 6px; }
+  .hd-ui .hud-banner, .hd-ui .inspector { bottom: 96px; }
+  .hd-ui .inspector { padding: 4px 7px; }
+  .hd-ui .inspector__stats,
+  .hd-ui .inspector__reactions,
   .hd-ui .hud-mobile-hint { display: none; }
+  .hd-ui .hd-toasts { bottom: 98px; }
+  .hd-ui .hud-corridor { bottom: 6px; padding: 6px 8px; }
+  .hd-ui .hud-corridor__guide { font-size: 12px; }
 }
 
-/* ── 主菜单 / 选房的响应式 ─────────────────────────────────── */
+/* ── 主菜单 / 选房响应式 ─────────────────────────────────────── */
 
 @media (max-width: 1180px) {
-  .hd-ui .menu-main {
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 0.78fr);
-    gap: 28px;
-  }
-  .hd-ui .menu-title__main { font-size: clamp(52px, 8.4vw, 88px); }
+  .hd-ui .menu-main { grid-template-columns: minmax(0, 1fr) minmax(300px, 0.78fr); gap: 28px; }
+  .hd-ui .menu-title__main { font-size: clamp(50px, 8.2vw, 86px); }
   .hd-ui .menu-record { width: min(100%, 400px); }
-  .hd-ui .room-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hd-ui .room-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; }
   .hd-ui .room-card__desc { -webkit-line-clamp: 2; }
 }
 
 @media (max-width: 960px), (max-height: 620px) {
   .hd-ui .menu-wrap { padding: 14px 18px 12px; gap: 12px; }
   .hd-ui .menu-main { grid-template-columns: 1fr; align-items: start; gap: 16px; }
-  .hd-ui .menu-record { display: none; }
+  .hd-ui .menu-record,
+  .hd-ui .menu-daily-note,
+  .hd-ui .menu-foot,
+  .hd-ui .brand__text small { display: none; }
   .hd-ui .menu-title { margin: 8px 0 6px; }
   .hd-ui .menu-title__main { font-size: clamp(42px, 9vw, 64px); }
   .hd-ui .menu-title__tail { font-size: clamp(20px, 4vw, 30px); }
-  .hd-ui .menu-lead { font-size: 13px; line-height: 1.8; max-width: 640px; }
+  .hd-ui .menu-lead { font-size: 13px; line-height: 1.75; max-width: 640px; }
   .hd-ui .menu-actions { margin-top: 14px; gap: 7px; }
   .hd-ui .menu-actions .btn--lg { min-height: 40px; font-size: 14px; }
-  .hd-ui .menu-meta { margin-top: 12px; }
-  .hd-ui .menu-hints { margin-top: 10px; padding-top: 8px; }
   .hd-ui .menu-topnav .btn span { display: none; }
   .hd-ui .menu-topnav .btn { min-width: 32px; padding: 0 8px; }
-  .hd-ui .brand__text small { display: none; }
-  .hd-ui .menu-foot { display: none; }
 
   .hd-ui .room-wrap { padding: 8px 10px; gap: 7px; }
   .hd-ui .room-title { font-size: 19px; }
-  .hd-ui .room-heading .kicker { display: none; }
-  .hd-ui .room-top { gap: 8px; align-items: center; }
-  .hd-ui .room-top__left { gap: 8px; }
-  .hd-ui .room-top__right .room-diff { height: 28px; }
-  .hd-ui .room-diff__label { display: none; }
+  .hd-ui .room-heading .kicker,
+  .hd-ui .room-diff__label,
+  .hd-ui .room-card__desc,
+  .hd-ui .room-card__tags,
+  .hd-ui .room-card__feature,
+  .hd-ui .room-foot__label,
+  .hd-ui .room-foot__hint,
+  .hd-ui .room-foot__meta { display: none; }
   .hd-ui .room-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; align-content: start; }
   .hd-ui .room-card { padding: 8px 9px 7px 11px; gap: 2px; }
   .hd-ui .room-card__num { font-size: 20px; }
   .hd-ui .room-card__name { font-size: 13px; }
-  .hd-ui .room-card__desc,
-  .hd-ui .room-card__tags { display: none; }
-  .hd-ui .room-card__sub { font-size: 12px; }
+  .hd-ui .room-blueprint__svg { width: 54px; max-height: 46px; }
   .hd-ui .room-spec { padding: 2px 0; }
   .hd-ui .room-foot { padding: 6px 9px; }
-  .hd-ui .room-foot__label,
-  .hd-ui .room-foot__hint { display: none; }
-  .hd-ui .room-foot__summary p { font-size: 12px; gap: 2px 8px; }
-  .hd-ui .room-foot__summary b { font-size: 13px; }
-  .hd-ui .room-foot__meta { display: none; }
   .hd-ui .room-foot .btn--lg { min-height: 36px; font-size: 13px; padding: 0 14px; }
+  .hd-ui .daily-bar { gap: 7px; padding: 5px 8px; }
+  .hd-ui .daily-bar__meta { max-width: 150px; }
+  .hd-ui .screen--daily .room-card__sub { display: none; }
 }
 
 @media (max-height: 460px) {
   .hd-ui .menu-wrap { padding: 8px 14px; gap: 8px; }
-  .hd-ui .menu-main { padding: 0; }
-  .hd-ui .menu-hero .kicker { display: none; }
-  .hd-ui .menu-title { margin: 4px 0; }
-  .hd-ui .menu-title__main { font-size: 42px; }
-  .hd-ui .menu-title__tail { font-size: 19px; }
-  .hd-ui .menu-lead { display: none; }
-  .hd-ui .menu-actions { margin-top: 8px; }
-  .hd-ui .menu-meta { display: flex; margin-top: 10px; font-size: 12px; }
+  .hd-ui .menu-hero .kicker,
+  .hd-ui .menu-lead,
   .hd-ui .menu-hints { display: none; }
-  .hd-ui .room-wrap { padding: 6px 8px; gap: 5px; }
-  .hd-ui .room-card__sub { display: none; }
-  .hd-ui .room-foot__summary span:not(b) { display: none; }
-  .hd-ui .room-card__specs { margin-top: 2px; }
+  .hd-ui .menu-title { margin: 4px 0; }
+  .hd-ui .menu-title__main { font-size: 40px; }
+  .hd-ui .menu-title__tail { font-size: 19px; }
+  .hd-ui .room-card__sub,
+  .hd-ui .room-blueprint { display: none; }
 }
 
-/* ── 竖屏旋转提示 ───────────────────────────────────────────── */
+/* ── 竖屏旋转提示与触屏热区 ─────────────────────────────────── */
 
 @media (orientation: portrait) and (max-width: 960px) {
   .hd-ui .hd-rotate-tip { display: flex; }
   .hd-ui .hd-rotate-tip ~ .hd-overlay-host { display: none !important; }
 }
 
-/* ── 触屏：去掉悬浮位移，扩大热区 ───────────────────────────── */
-
 @media (hover: none) and (pointer: coarse) {
-  .hd-ui .btn:hover,
-  .hd-ui .room-card:hover,
-  .hd-ui .build-card:hover,
-  .hd-ui .diff-card:hover,
-  .hd-ui .iconbtn:hover {
-    transform: none;
-  }
   .hd-ui .btn { min-height: 36px; }
   .hd-ui .btn--sm { min-height: 32px; }
   .hd-ui .btn--xs { min-height: 28px; }
   .hd-ui .iconbtn { width: 36px; height: 34px; }
   .hd-ui .build-card { min-height: 64px; }
   .hd-ui .hud-mobile-hint { display: none; }
-}
-
-/* ── v2.1 每日 / 求援 / 记录 的响应式 ───────────────────────── */
-
-@media (max-width: 1279px) {
-  .hd-ui .menu-actions .btn--daily { min-height: 42px; padding: 0 16px; font-size: 14px; }
-  .hd-ui .menu-daily-note__body b { font-size: 12px; }
-  .hd-ui .daily-bar { gap: 9px; padding: 6px 10px; }
-  .hd-ui .daily-bar__meta { max-width: 190px; }
-  .hd-ui .daily-bar__sub { display: none; }
-  .hd-ui .daily-mod__body small { display: none; }
-  .hd-ui .daily-bar__record { display: none; }
-}
-
-@media (max-width: 1024px), (max-height: 640px) {
-  .hd-ui .hud-daily-mods { gap: 2px; }
-  .hd-ui .hud-daily-mod { max-width: 56px; padding: 0 4px; }
-  .hd-ui .radio-card__text { -webkit-line-clamp: 1; }
-}
-
-@media (max-width: 960px), (max-height: 620px) {
-  .hd-ui .menu-daily-note { display: none; }
-  .hd-ui .menu-actions .btn--daily { min-height: 36px; font-size: 13px; padding: 0 12px; }
-  .hd-ui .daily-bar {
-    gap: 7px;
-    padding: 5px 8px;
-    min-height: 0;
-  }
-  .hd-ui .daily-bar__stamp { padding: 2px 5px; font-size: 12px; letter-spacing: 0.1em; }
-  .hd-ui .daily-bar__meta { max-width: 150px; }
-  .hd-ui .daily-bar__label { font-size: 12px; }
-  .hd-ui .daily-bar__mods { gap: 4px; }
-  .hd-ui .daily-mod { padding: 3px 6px; gap: 5px; }
-  .hd-ui .daily-mod__body b { font-size: 12px; }
-  .hd-ui .screen--daily .room-card__specs { margin-top: 0; }
-  .hd-ui .screen--daily .room-grid { gap: 5px; }
-  .hd-ui .screen--daily .room-card { padding: 7px 8px 6px 10px; }
-  .hd-ui .screen--daily .room-card__sub { display: none; }
-}
-
-@media (max-height: 460px) {
-  .hd-ui .daily-bar { padding: 3px 7px; gap: 6px; }
-  .hd-ui .daily-bar__stamp { font-size: 12px; padding: 1px 4px; }
-  .hd-ui .daily-bar__meta { max-width: 130px; }
-  .hd-ui .daily-bar__label { font-size: 12px; }
-  .hd-ui .daily-mod { padding: 2px 5px; }
-  .hd-ui .daily-mod__body b { font-size: 12px; }
-  .hd-ui .screen--daily .room-card { padding: 5px 7px 4px 9px; }
-  .hd-ui .screen--daily .room-spec { padding: 1px 0; }
-  .hd-ui .screen--daily .room-spec__k,
-  .hd-ui .screen--daily .room-spec__v { font-size: 12px; }
-  .hd-ui .screen--daily .room-card__specs { margin-top: 2px; }
-  .hd-ui .screen--daily .room-card__num { font-size: 18px; }
-  .hd-ui .screen--daily .room-card__name { font-size: 12px; }
-  .hd-ui .hud-daily-row { margin-top: 0; }
-  .hd-ui .hud-daily-stamp { height: 16px; font-size: 12px; padding: 0 4px; }
-  .hd-ui .hud-daily-mod { height: 16px; font-size: 12px; }
-  .hd-ui .radio-slot { padding-bottom: 3px; }
-  .hd-ui .radio-card { padding: 4px 6px; gap: 3px; }
-  .hd-ui .radio-card__text { display: none; }
-}
-
-/* v2.1：每日选房在 1280×720 下压缩卡片内容，避免裁切 */
-@media (max-height: 800px) and (min-width: 961px) {
-  .hd-ui .screen--daily .room-card__desc {
-    -webkit-line-clamp: 1;
-    line-height: 1.6;
-  }
-  .hd-ui .screen--daily .room-card { gap: 4px; }
-  .hd-ui .screen--daily .room-spec { padding: 3px 0; }
-  .hd-ui .screen--daily .room-foot { padding: 8px 12px; }
 }

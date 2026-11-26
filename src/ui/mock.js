@@ -11,7 +11,7 @@
 //   setInterval(() => ui.update(state, 0.1), 100);
 
 import {
-  CONFIG, DIFFICULTIES, NIGHTMARES, ROOMMATE_NAMES, ROOMS, getRoom, getBuildDef,
+  CONFIG, DIFFICULTIES, FLOORPLAN, NIGHTMARES, ROOMMATE_NAMES, ROOMS, getRoom, getRoomFloorMeta, getBuildDef,
   ROOMMATE_TRAITS, RELIC_REWARDS, ACHIEVEMENTS, DAILY_LOOKUP, dailyKey, getDailyPlan, getDailyEffects,
 } from '../content/index.js';
 
@@ -177,6 +177,9 @@ function baseState(mode) {
     spawnAt: 35,
     player: {
       roomId: room.id,
+      inBed: true,
+      currentRoomId: room.id,
+      pos: { ...getRoomFloorMeta(room.id).bedCenterWorld },
       dream: 236,
       reagent: 27,
       bedLevel: 3,
@@ -186,6 +189,15 @@ function baseState(mode) {
       showerReadyAt: now - 5,
       threat: 2.4,
     },
+    rooms: Object.fromEntries(ROOMS.map((entry) => [entry.id, {
+      roomId: entry.id,
+      locked: true,
+      breached: false,
+      ownerType: entry.id === room.id ? 'player' : 'roommate',
+      ownerId: entry.id === room.id ? 'player' : null,
+      doorHp: entry.id === room.id ? 642 : CONFIG.roommates.baseDoorHp,
+      doorMaxHp: entry.id === room.id ? 1050 : CONFIG.roommates.baseDoorHp,
+    }])),
     acidUnlocked: 3,
     buildings: buildingsFor(room),
     reactions: [
@@ -280,6 +292,42 @@ export function createMockState(options = {}) {
       dreamEarned: 0, reagentEarned: 0, damageDealt: 0, kills: 0, builds: 0,
       reactions: 0, repairs: 0, roommateSupports: 0, relics: 0,
     };
+  } else if (mode === 'boarding') {
+    state.phase = 'prep';
+    state.mode = 'classic';
+    state.daily = null;
+    state.dailyEffects = { economyMult: 1, doorHpMult: 1, dawnBonus: 0, nightmareHpMult: 1 };
+    clearSocial();
+    state.roomId = null;
+    state.prepRemaining = 24;
+    state.now = 6;
+    state.nightElapsed = 0;
+    state.clock = 0;
+    state.activeNightmares = [];
+    state.buildings = [];
+    state.reactions = [];
+    state.player = {
+      ...state.player,
+      roomId: null,
+      inBed: false,
+      currentRoomId: null,
+      pos: { ...FLOORPLAN.playerSpawn },
+      dream: CONFIG.startingDream,
+      reagent: 0,
+      bedLevel: 1,
+      doorLevel: 1,
+      doorHp: 180,
+      doorMaxHp: 180,
+    };
+    state.rooms = Object.fromEntries(ROOMS.map((entry) => [entry.id, {
+      roomId: entry.id,
+      locked: false,
+      breached: false,
+      ownerType: null,
+      ownerId: null,
+      doorHp: 180,
+      doorMaxHp: 180,
+    }]));
   } else if (mode === 'prep') {
     state.phase = 'prep';
     state.mode = 'classic';
@@ -585,6 +633,32 @@ export function createMockActions(state) {
       state.player.doorHp = Math.min(state.player.doorMaxHp, state.player.doorHp + heal);
       state.player.showerReadyAt = state.now + CONFIG.shower.cooldown;
       return { ok: true };
+    },
+    focusHome(opts) {
+      this._record('focusHome', [opts]);
+      return { ok: true };
+    },
+    resetCamera() {
+      this._record('resetCamera');
+      return { ok: true };
+    },
+    boardBed(roomId) {
+      this._record('boardBed', [roomId]);
+      const target = getRoom(roomId || 'room-301');
+      state.roomId = target.id;
+      state.player.roomId = target.id;
+      state.player.currentRoomId = target.id;
+      state.player.inBed = true;
+      state.player.pos = { ...getRoomFloorMeta(target.id).bedCenterWorld };
+      if (state.rooms && state.rooms[target.id]) {
+        state.rooms[target.id].locked = true;
+        state.rooms[target.id].ownerType = 'player';
+        state.rooms[target.id].ownerId = 'player';
+      }
+      return { ok: true };
+    },
+    boardNearbyBed() {
+      return actions.boardBed(state.player.currentRoomId || 'room-301');
     },
     openHelp() { this._record('openHelp'); return { ok: true }; },
     closeHelp() { this._record('closeHelp'); return { ok: true }; },
