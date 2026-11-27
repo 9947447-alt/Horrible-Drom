@@ -5,7 +5,7 @@
 import {
   TAU, clamp, lerp, hash01, rgba, easeOutCubic, easeOutBack, smoothNoise,
 } from './util.js';
-import * as layoutMod from './layout.js';
+import { worldToScreen } from './layout.js';
 import {
   drawGlow, drawText, roundRect, boltPath, dot, FONT_SANS,
 } from './paint.js';
@@ -23,17 +23,6 @@ const MAX_BEAMS = 20;
 
 function getView(env) {
   return env?.view || env?.layout || { cssW: 1280, cssH: 720, camX: 18, camY: 12, zoom: 1, tilePx: 48 };
-}
-
-function toScreen(view, wx, wy) {
-  if (typeof layoutMod.worldToScreen === 'function') {
-    return layoutMod.worldToScreen(view, wx, wy);
-  }
-  const tilePx = view.tilePx || 48;
-  return {
-    x: (view.cssW || 1280) * 0.5 + (wx - (view.camX || 0)) * tilePx,
-    y: (view.cssH || 720) * 0.5 + (wy - (view.camY || 0)) * tilePx,
-  };
 }
 
 function createParticle() {
@@ -175,17 +164,17 @@ export function createFxSystem() {
     if (space === 'tile') {
       const room = roomId ? getRoom(roomId) : getRoom(null);
       const wp = localToWorld(room, { x: item.x ?? 0, y: item.y ?? 0 });
-      return toScreen(view, wp.x, wp.y);
+      return worldToScreen(view, wp.x, wp.y);
     }
     if (space === 'world') {
-      return toScreen(view, item.x ?? 0, item.y ?? 0);
+      return worldToScreen(view, item.x ?? 0, item.y ?? 0);
     }
     if (space === 'door') {
       const meta = roomId ? getRoomFloorMeta(roomId) : null;
       const anchor = meta?.doorPointWorld || state?.doorPoint || { x: 17, y: 11 };
       const ox = Math.abs(item.x || 0) <= 2 ? (item.x || 0) * 0.4 : 0;
       const oy = Math.abs(item.y || 0) <= 2 ? (item.y || 0) * 0.4 : 0;
-      return toScreen(view, anchor.x + ox, anchor.y + oy);
+      return worldToScreen(view, anchor.x + ox, anchor.y + oy);
     }
     if (space === 'boss') {
       const visuals = env?.nightmareVisuals || [];
@@ -197,7 +186,7 @@ export function createFxSystem() {
         return { x: c.x + spread, y: c.y - v.radius * 0.9 };
       }
       const n = state?.activeNightmares?.[0];
-      if (n?.pos) return toScreen(view, n.pos.x, n.pos.y);
+      if (n?.pos) return worldToScreen(view, n.pos.x, n.pos.y);
       return { x: (view.cssW || 1280) * 0.5, y: (view.cssH || 720) * 0.4 };
     }
 
@@ -426,7 +415,7 @@ export function createFxSystem() {
       if (fired >= 5) break;
 
       const wp = localToWorld(room, b.tile);
-      const from = toScreen(view, wp.x, wp.y);
+      const from = worldToScreen(view, wp.x, wp.y);
       const st = (() => {
         try { return getBuildingStats(b); } catch { return null; }
       })();

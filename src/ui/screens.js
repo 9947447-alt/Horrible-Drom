@@ -552,13 +552,6 @@ export function createRoomScreen() {
   };
 }
 
-export function difficultySummary(diffId) {
-  const d = difficultyOf(diffId);
-  const mins = d.dawnSeconds ? (d.dawnSeconds / 60) : 0;
-  const minsText = mins ? `${Number.isInteger(mins) ? mins : mins.toFixed(1)} 分钟` : '—';
-  return `${d.name} · 天亮 ${minsText} · 梦魇 ${d.secondary ? '双魇' : '单魇'}`;
-}
-
 export function difficultyStats(def) {
   return [
     { k: '守夜时长', v: `${(() => { const m = (def.dawnSeconds || 0) / 60; return Number.isInteger(m) ? m : m.toFixed(1); })()} 分钟` },

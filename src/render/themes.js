@@ -346,8 +346,6 @@ export const ROOM_THEMES = Object.fromEntries(
   Object.entries(THEME_DATA).map(([id, data]) => [id, buildTheme(id, data)]),
 );
 
-export const THEME_IDS = Object.keys(ROOM_THEMES);
-
 export function getRoomTheme(room) {
   const id = room?.theme;
   return ROOM_THEMES[id] || ROOM_THEMES.wood;
@@ -458,15 +456,6 @@ export const NIGHTMARE_LOOK = {
   },
 };
 
-export const NIGHTMARE_GLYPH = {
-  benzene: 'ring',
-  phosphorus: 'flame',
-  mercury: 'drop',
-  hydrogen_sulfide: 'mask',
-  carbon_monoxide: 'eye',
-  formaldehyde: 'jar',
-};
-
 // 伤害类型 -> 飘字颜色（化学试剂荧光色调）。
 export const DAMAGE_COLORS = {
   heat: '#ff9554',
@@ -490,8 +479,4 @@ export const FX_STYLE = {
 
 export function getNightmareLook(type) {
   return NIGHTMARE_LOOK[type] || NIGHTMARE_LOOK.benzene;
-}
-
-export function getDamageColor(type, fallback = '#ebe2cc') {
-  return DAMAGE_COLORS[type] || fallback;
 }

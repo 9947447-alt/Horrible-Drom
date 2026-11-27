@@ -3,13 +3,13 @@
 // 严格只读 state；禁用 iso.js；全部采用纯 2D 俯视投影与手绘线稿。
 
 import {
-  TAU, clamp, lerp, hash01, hashString, rgba, darken, lighten, roman, dist,
+  TAU, clamp, lerp, hash01, hashString, rgba, darken, roman, dist,
 } from './util.js';
-import * as layoutMod from './layout.js';
-import * as paintMod from './paint.js';
+import { worldToScreen, rangeCircle } from './layout.js';
 import {
   drawText, drawGlow, drawSoftShadow, roundRect, blobPath, boltPath,
-  dashedEllipse, dot, FONT_SANS,
+  dashedEllipse, dot, sketchLine, sketchRect, sketchPoly, sketchCircle,
+  sketchHatchRect, FONT_SANS,
 } from './paint.js';
 import {
   CONFIG,
@@ -27,129 +27,8 @@ import {
   localToWorld,
 } from '../content/index.js';
 
-// ---------------- 投影与手绘兼容适配 ----------------
-
 function getView(env) {
   return env?.view || env?.layout || { cssW: 1280, cssH: 720, camX: 18, camY: 12, zoom: 1, tilePx: 48 };
-}
-
-function toScreen(view, wx, wy) {
-  if (typeof layoutMod.worldToScreen === 'function') {
-    return layoutMod.worldToScreen(view, wx, wy);
-  }
-  const tilePx = view.tilePx || 48;
-  return {
-    x: (view.cssW || 1280) * 0.5 + (wx - (view.camX || 0)) * tilePx,
-    y: (view.cssH || 720) * 0.5 + (wy - (view.camY || 0)) * tilePx,
-  };
-}
-
-function getRangeCircle(view, wx, wy, radiusTiles) {
-  if (typeof layoutMod.rangeCircle === 'function') {
-    return layoutMod.rangeCircle(view, wx, wy, radiusTiles);
-  }
-  const c = toScreen(view, wx, wy);
-  return { x: c.x, y: c.y, r: radiusTiles * (view.tilePx || 48) };
-}
-
-function sLine(ctx, x1, y1, x2, y2, opts = {}) {
-  if (typeof paintMod.sketchLine === 'function') {
-    paintMod.sketchLine(ctx, x1, y1, x2, y2, opts);
-    return;
-  }
-  ctx.save();
-  ctx.strokeStyle = opts.color || '#d9d0be';
-  ctx.lineWidth = opts.lineWidth ?? 1.4;
-  ctx.lineCap = 'round';
-  if (opts.dash) ctx.setLineDash(opts.dash);
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function sRect(ctx, x, y, w, h, opts = {}) {
-  if (typeof paintMod.sketchRect === 'function') {
-    paintMod.sketchRect(ctx, x, y, w, h, opts);
-    return;
-  }
-  ctx.save();
-  if (opts.fill) {
-    ctx.fillStyle = opts.fill;
-    ctx.fillRect(x, y, w, h);
-  }
-  if (opts.color || opts.stroke) {
-    ctx.strokeStyle = opts.color || opts.stroke;
-    ctx.lineWidth = opts.lineWidth ?? 1.4;
-    if (opts.dash) ctx.setLineDash(opts.dash);
-    ctx.strokeRect(x, y, w, h);
-  }
-  ctx.restore();
-}
-
-function sPoly(ctx, points, opts = {}) {
-  if (!points || points.length < 2) return;
-  if (typeof paintMod.sketchPoly === 'function') {
-    paintMod.sketchPoly(ctx, points, opts);
-    return;
-  }
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(points[0].x, points[0].y);
-  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
-  if (opts.close !== false) ctx.closePath();
-  if (opts.fill) {
-    ctx.fillStyle = opts.fill;
-    ctx.fill();
-  }
-  ctx.strokeStyle = opts.color || '#d9d0be';
-  ctx.lineWidth = opts.lineWidth ?? 1.4;
-  ctx.lineJoin = 'round';
-  ctx.stroke();
-  ctx.restore();
-}
-
-function sCircle(ctx, cx, cy, r, opts = {}) {
-  if (typeof paintMod.sketchCircle === 'function') {
-    paintMod.sketchCircle(ctx, cx, cy, r, opts);
-    return;
-  }
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, Math.max(0.5, r), 0, TAU);
-  if (opts.fill) {
-    ctx.fillStyle = opts.fill;
-    ctx.fill();
-  }
-  if (opts.color !== null) {
-    ctx.strokeStyle = opts.color || '#d9d0be';
-    ctx.lineWidth = opts.lineWidth ?? 1.4;
-    if (opts.dash) ctx.setLineDash(opts.dash);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function sHatchRect(ctx, x, y, w, h, opts = {}) {
-  if (typeof paintMod.sketchHatchRect === 'function') {
-    paintMod.sketchHatchRect(ctx, x, y, w, h, opts);
-    return;
-  }
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, w, h);
-  ctx.clip();
-  ctx.strokeStyle = opts.color || 'rgba(10,12,16,0.45)';
-  ctx.lineWidth = opts.lineWidth ?? 1;
-  const step = opts.spacing ?? 6;
-  for (let dx = -h; dx < w + h; dx += step) {
-    ctx.beginPath();
-    ctx.moveTo(x + dx, y);
-    ctx.lineTo(x + dx + h * 0.7, y + h);
-    ctx.stroke();
-  }
-  ctx.restore();
 }
 
 // ---------------- 坐标与属性查询 ----------------
@@ -170,7 +49,7 @@ function buildingWorldCenter(room, tile) {
 export function getBuildCenter(view, building, room) {
   const targetRoom = room || getRoom(null);
   const wp = buildingWorldCenter(targetRoom, building.tile);
-  return toScreen(view, wp.x, wp.y);
+  return worldToScreen(view, wp.x, wp.y);
 }
 
 function safeStats(building) {
@@ -212,7 +91,7 @@ function checkPlacement(state, room, buildMode, tile) {
 function defaultDoorAngle(view, room, bPos) {
   const meta = getRoomFloorMeta(room.id);
   if (!meta) return Math.PI * 0.5;
-  const dw = toScreen(view, meta.doorOutsideWorld.x, meta.doorOutsideWorld.y);
+  const dw = worldToScreen(view, meta.doorOutsideWorld.x, meta.doorOutsideWorld.y);
   return Math.atan2(dw.y - bPos.y, dw.x - bPos.x);
 }
 
@@ -327,9 +206,9 @@ export function drawPlacementHints(ctx, env) {
       for (let x = 0; x < room.w; x++) {
         if (!isBuildableTile(room, { x, y }) || occupied(state, x, y)) continue;
         const wp = buildingWorldCenter(room, { x, y });
-        const cp = toScreen(view, wp.x, wp.y);
+        const cp = worldToScreen(view, wp.x, wp.y);
         const pad = tilePx * 0.43;
-        sRect(ctx, cp.x - pad, cp.y - pad, pad * 2, pad * 2, {
+        sketchRect(ctx, cp.x - pad, cp.y - pad, pad * 2, pad * 2, {
           fill: 'rgba(243,231,207,0.04)',
           color: 'rgba(243,231,207,0.16)',
           lineWidth: Math.max(0.8, 1 * s),
@@ -347,11 +226,11 @@ export function drawPlacementHints(ctx, env) {
   const selected = (state.buildings || []).find((b) => b.id === selectedId);
   if (selected && selected.tile) {
     const wp = buildingWorldCenter(room, selected.tile);
-    const cp = toScreen(view, wp.x, wp.y);
+    const cp = worldToScreen(view, wp.x, wp.y);
     const stats = safeStats(selected);
     const range = Number(stats?.range) || Number(stats?.revealRange) || 0;
     if (range > 0) {
-      const rc = getRangeCircle(view, wp.x, wp.y, range);
+      const rc = rangeCircle(view, wp.x, wp.y, range);
       dashedEllipse(ctx, rc.x, rc.y, rc.r, rc.r, {
         color: 'rgba(255,199,90,0.58)',
         width: Math.max(1, 1.4 * s),
@@ -360,7 +239,7 @@ export function drawPlacementHints(ctx, env) {
       });
     }
     const pulseR = tilePx * (0.48 + (reduced ? 0 : Math.sin(now * 3.5) * 0.025));
-    sCircle(ctx, cp.x, cp.y, pulseR, {
+    sketchCircle(ctx, cp.x, cp.y, pulseR, {
       color: '#ffc75a',
       lineWidth: Math.max(1.4, 2 * s),
       seed: hashString(selected.id),
@@ -377,14 +256,14 @@ export function drawPlacementHints(ctx, env) {
     const inRoom = hover.x >= 0 && hover.y >= 0 && hover.x < room.w && hover.y < room.h;
     if (inRoom) {
       const wp = buildingWorldCenter(room, hover);
-      const cp = toScreen(view, wp.x, wp.y);
+      const cp = worldToScreen(view, wp.x, wp.y);
       const half = tilePx * 0.46;
 
       if (buildMode) {
         const check = checkPlacement(state, room, buildMode, hover);
         const accent = check.ok ? '#63e0c2' : '#ff6b57';
         ctx.save();
-        sRect(ctx, cp.x - half, cp.y - half, half * 2, half * 2, {
+        sketchRect(ctx, cp.x - half, cp.y - half, half * 2, half * 2, {
           fill: check.ok ? 'rgba(99,224,194,0.16)' : 'rgba(255,107,87,0.18)',
           color: accent,
           lineWidth: Math.max(1.4, 2 * s),
@@ -395,8 +274,8 @@ export function drawPlacementHints(ctx, env) {
         });
         if (!check.ok) {
           const r = tilePx * 0.22;
-          sLine(ctx, cp.x - r, cp.y - r, cp.x + r, cp.y + r, { color: accent, lineWidth: 1.8 * s, reducedMotion: true });
-          sLine(ctx, cp.x + r, cp.y - r, cp.x - r, cp.y + r, { color: accent, lineWidth: 1.8 * s, reducedMotion: true });
+          sketchLine(ctx, cp.x - r, cp.y - r, cp.x + r, cp.y + r, { color: accent, lineWidth: 1.8 * s, reducedMotion: true });
+          sketchLine(ctx, cp.x + r, cp.y - r, cp.x - r, cp.y + r, { color: accent, lineWidth: 1.8 * s, reducedMotion: true });
         }
 
         // 鬼影建筑轮廓
@@ -417,7 +296,7 @@ export function drawPlacementHints(ctx, env) {
           ? def?.baseRange
           : (def?.baseRange || def?.range?.[1] || def?.revealRange?.[1] || 0);
         if (previewRange > 0) {
-          const rc = getRangeCircle(view, wp.x, wp.y, previewRange);
+          const rc = rangeCircle(view, wp.x, wp.y, previewRange);
           dashedEllipse(ctx, rc.x, rc.y, rc.r, rc.r, {
             color: check.ok ? rgba(def?.accent || '#63e0c2', 0.55) : 'rgba(255,107,87,0.45)',
             width: Math.max(1, 1.3 * s),
@@ -430,9 +309,9 @@ export function drawPlacementHints(ctx, env) {
         if (check.ok) {
           const potentials = findPotentialReactions(state, room, buildMode, hover);
           for (const item of potentials) {
-            const tp = toScreen(view, item.targetWorld.x, item.targetWorld.y);
+            const tp = worldToScreen(view, item.targetWorld.x, item.targetWorld.y);
             const col = item.def.accent || '#ffc75a';
-            sLine(ctx, cp.x, cp.y, tp.x, tp.y, {
+            sketchLine(ctx, cp.x, cp.y, tp.x, tp.y, {
               color: col,
               lineWidth: Math.max(1.4, 2.2 * s),
               dash: [5 * s, 4 * s],
@@ -448,7 +327,7 @@ export function drawPlacementHints(ctx, env) {
         }
       } else {
         // 非建造模式下悬停高亮格
-        sRect(ctx, cp.x - half, cp.y - half, half * 2, half * 2, {
+        sketchRect(ctx, cp.x - half, cp.y - half, half * 2, half * 2, {
           fill: 'rgba(255,199,90,0.08)',
           color: 'rgba(255,199,90,0.45)',
           lineWidth: Math.max(1, 1.2 * s),
@@ -495,8 +374,8 @@ export function drawReactionLinks(ctx, env) {
   for (const link of links) {
     const pts = resolveReactionEndpoints(state, room, link);
     if (!pts) continue;
-    const pa = toScreen(view, pts.wa.x, pts.wa.y);
-    const pb = toScreen(view, pts.wb.x, pts.wb.y);
+    const pa = worldToScreen(view, pts.wa.x, pts.wa.y);
+    const pb = worldToScreen(view, pts.wb.x, pts.wb.y);
     const def = REACTION_LOOKUP[link.id] || null;
     const color = def?.accent || '#ffc75a';
     const seed = hashString(link.id);
@@ -513,7 +392,7 @@ export function drawReactionLinks(ctx, env) {
     ctx.restore();
 
     // 手绘实线导管边框
-    sLine(ctx, pa.x, pa.y, pb.x, pb.y, {
+    sketchLine(ctx, pa.x, pa.y, pb.x, pb.y, {
       color: rgba(color, 0.82),
       lineWidth: Math.max(1.2, 1.8 * s),
       seed,
@@ -553,8 +432,8 @@ export function drawReactionEmblems(ctx, env) {
   for (const link of links) {
     const pts = resolveReactionEndpoints(state, room, link);
     if (!pts) continue;
-    const pa = toScreen(view, pts.wa.x, pts.wa.y);
-    const pb = toScreen(view, pts.wb.x, pts.wb.y);
+    const pa = worldToScreen(view, pts.wa.x, pts.wa.y);
+    const pb = worldToScreen(view, pts.wb.x, pts.wb.y);
     const def = REACTION_LOOKUP[link.id] || null;
     const color = def?.accent || '#ffc75a';
     const mx = (pa.x + pb.x) * 0.5;
@@ -571,7 +450,7 @@ export function drawReactionEmblems(ctx, env) {
       const a = (i / 6) * TAU;
       hex.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
     }
-    sPoly(ctx, hex, {
+    sketchPoly(ctx, hex, {
       fill: '#141820',
       color,
       lineWidth: Math.max(1, 1.3 * s),
@@ -644,7 +523,7 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
     { x: p.x - pad, y: p.y + pad - cut },
     { x: p.x - pad, y: p.y - pad + cut },
   ];
-  sPoly(ctx, padPts, {
+  sketchPoly(ctx, padPts, {
     fill: '#1b2029',
     color: opts.selected ? '#ffc75a' : '#d6cab2',
     lineWidth: Math.max(1, (opts.selected ? 1.8 : 1.2) * s),
@@ -693,7 +572,7 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
       drawAtmTopDown(ctx, b, p, s, seed, now, reduced);
       break;
     default:
-      sCircle(ctx, p.x, p.y, 10 * s, { fill: '#2a3340', color: accent, lineWidth: 1.4 * s });
+      sketchCircle(ctx, p.x, p.y, 10 * s, { fill: '#2a3340', color: accent, lineWidth: 1.4 * s });
       break;
   }
 
@@ -707,14 +586,14 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
 
   // 4. 停机 / 过热覆盖状态
   if (disabled) {
-    sHatchRect(ctx, p.x - pad, p.y - pad, pad * 2, pad * 2, {
+    sketchHatchRect(ctx, p.x - pad, p.y - pad, pad * 2, pad * 2, {
       color: 'rgba(180,155,255,0.42)',
       spacing: Math.max(4, 5.5 * s),
       lineWidth: 1,
     });
     drawCompactBadge(ctx, p.x, p.y - 17 * s, '停机', '#b49bff', s * 0.85);
   } else if (overheat) {
-    sCircle(ctx, p.x, p.y, 15 * s, {
+    sketchCircle(ctx, p.x, p.y, 15 * s, {
       color: '#ff6b57',
       lineWidth: Math.max(1.2, 1.6 * s),
       dash: [3 * s, 3 * s],
@@ -754,7 +633,7 @@ function drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent) {
       const a = (i / sides) * TAU + Math.PI / sides;
       ringPts.push({ x: p.x + Math.cos(a) * rr, y: p.y + Math.sin(a) * rr });
     }
-    sPoly(ctx, ringPts, {
+    sketchPoly(ctx, ringPts, {
       fill: 'rgba(20,26,34,0.65)',
       color: rgba(accent, 0.7),
       lineWidth: Math.max(1, 1.2 * s),
@@ -766,7 +645,7 @@ function drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent) {
 
   // 俯视玻璃烧瓶本体
   const flaskR = (9 + stage * 0.55) * s;
-  sCircle(ctx, p.x, p.y, flaskR, {
+  sketchCircle(ctx, p.x, p.y, flaskR, {
     fill: rgba(darken(accent, 0.55), 0.85),
     color: '#e8dec8',
     lineWidth: Math.max(1.1, 1.5 * s),
@@ -778,7 +657,7 @@ function drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent) {
 
   // 内部冒泡试剂液面
   const bubbleR = flaskR * 0.62;
-  sCircle(ctx, p.x, p.y, bubbleR, {
+  sketchCircle(ctx, p.x, p.y, bubbleR, {
     fill: rgba(accent, 0.55),
     color: rgba('#ffffff', 0.45),
     lineWidth: Math.max(0.8, 0.9 * s),
@@ -801,7 +680,7 @@ function drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent) {
   if (stage === 2 || stage === 6) {
     // 双联滴定管（碳酸连射 / 高氯酸双管爆轰）
     for (const oy of [-barrelW * 0.65, barrelW * 0.65]) {
-      sRect(ctx, 2 * s, oy - barrelW * 0.35, barrelLen, barrelW * 0.7, {
+      sketchRect(ctx, 2 * s, oy - barrelW * 0.35, barrelLen, barrelW * 0.7, {
         fill: '#2c3542',
         color: '#f0e4ca',
         lineWidth: Math.max(0.9, 1.1 * s),
@@ -809,7 +688,7 @@ function drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent) {
       });
     }
   } else {
-    sRect(ctx, 2 * s, -barrelW * 0.5, barrelLen, barrelW, {
+    sketchRect(ctx, 2 * s, -barrelW * 0.5, barrelLen, barrelW, {
       fill: '#2c3542',
       color: '#f0e4ca',
       lineWidth: Math.max(1, 1.2 * s),
@@ -819,7 +698,7 @@ function drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent) {
   // 炮口荧光滴头
   dot(ctx, barrelLen + 1.5 * s, 0, Math.max(1.5, 2.2 * s), accent);
   // 中心玻璃瓶口塞
-  sCircle(ctx, 0, 0, 3.6 * s, {
+  sketchCircle(ctx, 0, 0, 3.6 * s, {
     fill: '#e8dec8',
     color: '#141820',
     lineWidth: 1 * s,
@@ -837,7 +716,7 @@ function drawChlorateTopDown(ctx, b, env, room, p, s, seed, now, reduced, overhe
   drawGlow(ctx, accent, p.x, p.y, 15 * s, 0.3);
 
   // 氧压罐双筒俯视轮廓
-  sCircle(ctx, p.x, p.y, 12.5 * s, {
+  sketchCircle(ctx, p.x, p.y, 12.5 * s, {
     fill: '#3c2e1e',
     color: '#f0e0ba',
     lineWidth: Math.max(1.2, 1.5 * s),
@@ -846,7 +725,7 @@ function drawChlorateTopDown(ctx, b, env, room, p, s, seed, now, reduced, overhe
     reducedMotion: true,
   });
   // 压力刻度弧线
-  sCircle(ctx, p.x, p.y, 7.5 * s, {
+  sketchCircle(ctx, p.x, p.y, 7.5 * s, {
     fill: '#1e1915',
     color: accent,
     lineWidth: Math.max(1, 1.2 * s),
@@ -858,14 +737,14 @@ function drawChlorateTopDown(ctx, b, env, room, p, s, seed, now, reduced, overhe
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(aim);
-  sRect(ctx, 0, -4.4 * s, 19.5 * s, 8.8 * s, {
+  sketchRect(ctx, 0, -4.4 * s, 19.5 * s, 8.8 * s, {
     fill: '#4d3a24',
     color: '#f3e7cf',
     lineWidth: Math.max(1.1, 1.4 * s),
     reducedMotion: true,
   });
   // 炮口散热槽
-  sLine(ctx, 13 * s, -4.4 * s, 13 * s, 4.4 * s, { color: accent, lineWidth: 1.5 * s, reducedMotion: true });
+  sketchLine(ctx, 13 * s, -4.4 * s, 13 * s, 4.4 * s, { color: accent, lineWidth: 1.5 * s, reducedMotion: true });
   dot(ctx, 19.5 * s, 0, 2.6 * s, accent);
   ctx.restore();
 }
@@ -881,7 +760,7 @@ function drawBenzeneTopDown(ctx, b, env, room, p, s, seed, now, reduced) {
     const a = (i / 6) * TAU + rot;
     hexPts.push({ x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r });
   }
-  sPoly(ctx, hexPts, {
+  sketchPoly(ctx, hexPts, {
     fill: 'rgba(42,24,38,0.85)',
     color: '#f3d8e2',
     lineWidth: Math.max(1.1, 1.5 * s),
@@ -891,7 +770,7 @@ function drawBenzeneTopDown(ctx, b, env, room, p, s, seed, now, reduced) {
     reducedMotion: reduced,
   });
   // 离域共轭内环
-  sCircle(ctx, p.x, p.y, 7.4 * s, {
+  sketchCircle(ctx, p.x, p.y, 7.4 * s, {
     color: accent,
     lineWidth: Math.max(1, 1.4 * s),
     dash: [3 * s, 2.5 * s],
@@ -901,7 +780,7 @@ function drawBenzeneTopDown(ctx, b, env, room, p, s, seed, now, reduced) {
     dot(ctx, pt.x, pt.y, Math.max(1.3, 1.8 * s), accent);
   }
   // 中心共振针
-  sCircle(ctx, p.x, p.y, 3.4 * s, {
+  sketchCircle(ctx, p.x, p.y, 3.4 * s, {
     fill: accent,
     color: '#1b131d',
     lineWidth: 1 * s,
@@ -912,7 +791,7 @@ function drawBenzeneTopDown(ctx, b, env, room, p, s, seed, now, reduced) {
 function drawAnalyzerTopDown(ctx, b, p, s, seed, now, reduced) {
   const accent = '#63e0c2';
   // 层析托盘矩形 + 双柱管俯视
-  sRect(ctx, p.x - 11 * s, p.y - 10 * s, 22 * s, 20 * s, {
+  sketchRect(ctx, p.x - 11 * s, p.y - 10 * s, 22 * s, 20 * s, {
     fill: '#182a2c',
     color: '#d9ece6',
     lineWidth: Math.max(1, 1.3 * s),
@@ -921,13 +800,13 @@ function drawAnalyzerTopDown(ctx, b, p, s, seed, now, reduced) {
     reducedMotion: true,
   });
   for (const ox of [-5 * s, 5 * s]) {
-    sCircle(ctx, p.x + ox, p.y - 3 * s, 3.6 * s, {
+    sketchCircle(ctx, p.x + ox, p.y - 3 * s, 3.6 * s, {
       fill: rgba(accent, 0.5),
       color: '#e8f4ef',
       lineWidth: 1.1 * s,
       reducedMotion: true,
     });
-    sLine(ctx, p.x + ox, p.y + 1 * s, p.x + ox, p.y + 8 * s, {
+    sketchLine(ctx, p.x + ox, p.y + 1 * s, p.x + ox, p.y + 8 * s, {
       color: accent,
       lineWidth: 1.8 * s,
       reducedMotion: true,
@@ -941,7 +820,7 @@ function drawCondenserTopDown(ctx, b, p, s, seed, now, reduced) {
   const accent = '#8fd8ff';
   drawGlow(ctx, accent, p.x, p.y, 13 * s, 0.24);
   // 俯视螺旋冷凝盘管
-  sCircle(ctx, p.x, p.y, 12 * s, {
+  sketchCircle(ctx, p.x, p.y, 12 * s, {
     fill: '#172636',
     color: '#cde7f7',
     lineWidth: 1.3 * s,
@@ -971,7 +850,7 @@ function drawCondenserTopDown(ctx, b, p, s, seed, now, reduced) {
 function drawVentTopDown(ctx, b, p, s, seed, now, reduced) {
   const accent = '#9ee7d8';
   // 通风柜栅格与旋转风扇叶
-  sCircle(ctx, p.x, p.y, 12.5 * s, {
+  sketchCircle(ctx, p.x, p.y, 12.5 * s, {
     fill: '#182725',
     color: '#d2eae4',
     lineWidth: 1.4 * s,
@@ -984,7 +863,7 @@ function drawVentTopDown(ctx, b, p, s, seed, now, reduced) {
   ctx.rotate(rot);
   for (let i = 0; i < 4; i++) {
     ctx.rotate(Math.PI * 0.5);
-    sPoly(ctx, [
+    sketchPoly(ctx, [
       { x: 0, y: 0 },
       { x: 9.5 * s, y: -2.6 * s },
       { x: 9.5 * s, y: 2.2 * s },
@@ -996,14 +875,14 @@ function drawVentTopDown(ctx, b, p, s, seed, now, reduced) {
     });
   }
   ctx.restore();
-  sCircle(ctx, p.x, p.y, 3 * s, { fill: '#273836', color: '#e6f7f3', lineWidth: 1 * s, reducedMotion: true });
+  sketchCircle(ctx, p.x, p.y, 3 * s, { fill: '#273836', color: '#e6f7f3', lineWidth: 1 * s, reducedMotion: true });
 }
 
 function drawCatalystTopDown(ctx, b, p, s, seed, now, reduced) {
   const accent = '#ffb45e';
   drawGlow(ctx, accent, p.x, p.y, 13 * s, 0.25);
   // 加热搅拌台圆形热板 + 三角烧瓶
-  sCircle(ctx, p.x, p.y, 11.5 * s, {
+  sketchCircle(ctx, p.x, p.y, 11.5 * s, {
     fill: '#2b1e16',
     color: '#efd8bc',
     lineWidth: 1.3 * s,
@@ -1015,7 +894,7 @@ function drawCatalystTopDown(ctx, b, p, s, seed, now, reduced) {
     const a = (i / 3) * TAU - Math.PI * 0.5 + (reduced ? 0 : Math.sin(now * 2) * 0.06);
     tri.push({ x: p.x + Math.cos(a) * 8.5 * s, y: p.y + Math.sin(a) * 8.5 * s });
   }
-  sPoly(ctx, tri, {
+  sketchPoly(ctx, tri, {
     fill: rgba(accent, 0.45),
     color: '#ffeed4',
     lineWidth: 1.2 * s,
@@ -1027,7 +906,7 @@ function drawCatalystTopDown(ctx, b, p, s, seed, now, reduced) {
 function drawNeutralizerTopDown(ctx, b, p, s, seed, now, reduced) {
   const accent = '#c7e8a8';
   // 下沉碱液中和池
-  sRect(ctx, p.x - 12.5 * s, p.y - 12.5 * s, 25 * s, 25 * s, {
+  sketchRect(ctx, p.x - 12.5 * s, p.y - 12.5 * s, 25 * s, 25 * s, {
     fill: '#1b281a',
     color: '#d8e8c8',
     lineWidth: 1.4 * s,
@@ -1041,7 +920,7 @@ function drawNeutralizerTopDown(ctx, b, p, s, seed, now, reduced) {
   blobPath(ctx, p.x, p.y, 9 * s, 8.5 * s, seed, reduced ? 0 : now * 1.1, 0.08, 12);
   ctx.fill();
   ctx.restore();
-  sCircle(ctx, p.x, p.y, (3 + ripple * 6.5) * s, {
+  sketchCircle(ctx, p.x, p.y, (3 + ripple * 6.5) * s, {
     color: rgba(accent, 1 - ripple * 0.75),
     lineWidth: 1.1 * s,
     reducedMotion: true,
@@ -1053,7 +932,7 @@ function drawAcceleratorTopDown(ctx, b, p, s, seed, now, reduced) {
   drawGlow(ctx, accent, p.x, p.y, 13 * s, 0.25);
   // 双铜环电磁线圈
   for (const ox of [-6.5 * s, 6.5 * s]) {
-    sCircle(ctx, p.x + ox, p.y, 6 * s, {
+    sketchCircle(ctx, p.x + ox, p.y, 6 * s, {
       fill: '#2e2618',
       color: '#f2dfb0',
       lineWidth: 1.3 * s,
@@ -1071,28 +950,28 @@ function drawAcceleratorTopDown(ctx, b, p, s, seed, now, reduced) {
     ctx.stroke();
     ctx.restore();
   } else {
-    sLine(ctx, p.x - 4 * s, p.y, p.x + 4 * s, p.y, { color: accent, lineWidth: 1.4 * s, reducedMotion: true });
+    sketchLine(ctx, p.x - 4 * s, p.y, p.x + 4 * s, p.y, { color: accent, lineWidth: 1.4 * s, reducedMotion: true });
   }
 }
 
 function drawAtmTopDown(ctx, b, p, s, seed, now, reduced) {
   const accent = '#c7a8ff';
   // 梦能取款机：俯视主机壳 + 紫晶计数槽
-  sRect(ctx, p.x - 11 * s, p.y - 11 * s, 22 * s, 22 * s, {
+  sketchRect(ctx, p.x - 11 * s, p.y - 11 * s, 22 * s, 22 * s, {
     fill: '#221b2d',
     color: '#e0d4f0',
     lineWidth: 1.3 * s,
     seed,
     reducedMotion: true,
   });
-  sRect(ctx, p.x - 7 * s, p.y - 6 * s, 14 * s, 6.5 * s, {
+  sketchRect(ctx, p.x - 7 * s, p.y - 6 * s, 14 * s, 6.5 * s, {
     fill: rgba(accent, 0.38),
     color: accent,
     lineWidth: 1 * s,
     reducedMotion: true,
   });
   // 投币/出梦能槽
-  sLine(ctx, p.x - 5 * s, p.y + 5.5 * s, p.x + 5 * s, p.y + 5.5 * s, {
+  sketchLine(ctx, p.x - 5 * s, p.y + 5.5 * s, p.x + 5 * s, p.y + 5.5 * s, {
     color: '#ffc75a',
     lineWidth: Math.max(1.5, 2.2 * s),
     reducedMotion: true,

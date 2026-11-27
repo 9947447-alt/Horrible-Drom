@@ -31,6 +31,9 @@ const KEY_MAP = {
   Enter: { code: 'Enter', vk: 13, text: '\r' },
   ArrowLeft: { code: 'ArrowLeft', vk: 37 },
   ArrowRight: { code: 'ArrowRight', vk: 39 },
+  ArrowUp: { code: 'ArrowUp', vk: 38 },
+  ArrowDown: { code: 'ArrowDown', vk: 40 },
+  Home: { code: 'Home', vk: 36 },
   Tab: { code: 'Tab', vk: 9 },
   q: { code: 'KeyQ', vk: 81, text: 'q' },
   r: { code: 'KeyR', vk: 82, text: 'r' },
@@ -273,6 +276,28 @@ export class BrowserDriver {
     await sleep(90);
   }
 
+  async drag(x1, y1, x2, y2, { steps = 8, stepDelay = 25 } = {}) {
+    await this.mouseMove(x1, y1);
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed', x: x1, y: y1, button: 'left', buttons: 1, clickCount: 1,
+    });
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps;
+      await this.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: x1 + (x2 - x1) * t,
+        y: y1 + (y2 - y1) * t,
+        button: 'left',
+        buttons: 1,
+      });
+      await sleep(stepDelay);
+    }
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased', x: x2, y: y2, button: 'left', buttons: 0, clickCount: 1,
+    });
+    await sleep(120);
+  }
+
   async rightClick(x, y) {
     await this.mouseMove(x, y);
     await this.send('Input.dispatchMouseEvent', {
@@ -335,6 +360,25 @@ export class BrowserDriver {
     }
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
     await sleep(120);
+  }
+
+  async holdKey(key, durationMs = 260, { modifiers = 0 } = {}) {
+    const info = keyInfo(key);
+    const base = {
+      modifiers,
+      key,
+      code: info.code,
+      windowsVirtualKeyCode: info.vk,
+      nativeVirtualKeyCode: info.vk,
+    };
+    if (info.text) {
+      await this.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: info.text });
+    } else {
+      await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    }
+    await sleep(durationMs);
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await sleep(100);
   }
 
   async reload({ wait = 1400 } = {}) {

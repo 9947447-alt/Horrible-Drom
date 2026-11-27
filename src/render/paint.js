@@ -1,7 +1,7 @@
 // 程序化“暗纸 + 惊悚手绘线稿”绘制工具：软光、阴影、纸纹、抖动笔触、火焰、裂纹、标牌。
 // 这里不保存画面状态，全部函数只依赖传入的 ctx 与参数；精灵缓存是只读的。
 
-import { TAU, clamp, lerp, hash01, rgba, mixColor, darken, lighten, rngFrom } from './util.js';
+import { TAU, clamp, lerp, hash01, rgba, darken, lighten, rngFrom } from './util.js';
 import { FONT_SANS, FONT_SERIF } from './themes.js';
 import { tracePolygon } from './layout.js';
 
@@ -404,14 +404,6 @@ export function fillPoly(ctx, points, fill) {
   ctx.fill();
 }
 
-export function strokePoly(ctx, points, color, width = 1, close = true) {
-  if (!points || points.length < 2) return;
-  tracePolygon(ctx, points, close);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.stroke();
-}
-
 export function line(ctx, x1, y1, x2, y2, color, width = 1) {
   ctx.beginPath();
   ctx.moveTo(x1, y1);
@@ -419,18 +411,6 @@ export function line(ctx, x1, y1, x2, y2, color, width = 1) {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
   ctx.stroke();
-}
-
-export function dashedLine(ctx, x1, y1, x2, y2, color, width = 1, dash = [4, 4]) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.setLineDash(dash);
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.stroke();
-  ctx.restore();
 }
 
 export function roundRectPath(ctx, x, y, w, h, r = 3) {
@@ -487,25 +467,6 @@ export function roughPolyPath(ctx, points, seed = 1, wobble = 1.2, close = true)
     else ctx.lineTo(p.x + jx, p.y + jy);
   }
   if (close) ctx.closePath();
-}
-
-/** 两遍轻微错位的描边，模拟铅笔/墨线的手感。 */
-export function roughStroke(ctx, points, seed, opts = {}) {
-  const width = opts.width ?? 1.4;
-  const color = opts.color ?? 'rgba(235,226,204,0.68)';
-  const wobble = opts.wobble ?? 1.6;
-  const passes = opts.passes ?? 2;
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (let p = 0; p < passes; p++) {
-    ctx.globalAlpha = (opts.alpha ?? 0.7) * (p === 0 ? 1 : 0.5);
-    roughPolyPath(ctx, points, seed + p * 17, wobble * (p ? 1.5 : 1), opts.close ?? true);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width * (p ? 0.7 : 1);
-    ctx.stroke();
-  }
-  ctx.restore();
 }
 
 /** 斜线阴影填充（静态层用）。 */
@@ -669,24 +630,6 @@ export function cobweb(ctx, x, y, radius, color, alpha = 0.18, seed = 1) {
   ctx.restore();
 }
 
-/** 墙纸剥落/石膏斑块。 */
-export function plasterPatch(ctx, cx, cy, rx, ry, color, alpha, seed = 1, points = 14) {
-  ctx.save();
-  ctx.beginPath();
-  for (let i = 0; i < points; i++) {
-    const a = (i / points) * TAU;
-    const k = 0.62 + hash01(seed, i, 1) * 0.5;
-    const x = cx + Math.cos(a) * rx * k;
-    const y = cy + Math.sin(a) * ry * k;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.fillStyle = rgba(color, alpha);
-  ctx.fill();
-  ctx.restore();
-}
-
 /** 纸片/胶带/标签：带一点撕裂与折痕。 */
 export function paperTag(ctx, x, y, w, h, angle, opts = {}) {
   const fill = opts.fill || '#e4d8ba';
@@ -722,19 +665,6 @@ export function paperTag(ctx, x, y, w, h, angle, opts = {}) {
   ctx.restore();
 }
 
-/** 胶带。 */
-export function tapeStrip(ctx, x, y, w, h, angle, color = 'rgba(232,220,188,0.45)') {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle || 0);
-  ctx.fillStyle = color;
-  ctx.fillRect(-w / 2, -h / 2, w, h);
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = 0.7;
-  ctx.strokeRect(-w / 2, -h / 2, w, h);
-  ctx.restore();
-}
-
 /** 文本（统一字体栈与描边）。 */
 export function drawText(ctx, str, x, y, opts = {}) {
   const size = opts.size ?? 14;
@@ -754,14 +684,6 @@ export function drawText(ctx, str, x, y, opts = {}) {
   ctx.fillStyle = opts.color || '#ebe2cc';
   ctx.fillText(str, x, y);
   ctx.restore();
-}
-
-/** 中文竖排（用于门牌/告示）。 */
-export function drawVerticalText(ctx, chars, x, y, size, opts = {}) {
-  const step = opts.step ?? size * 1.15;
-  for (let i = 0; i < chars.length; i++) {
-    drawText(ctx, chars[i], x, y + i * step, { ...opts, size });
-  }
 }
 
 /** 一张小纸牌（等级标签、门牌等）。 */
@@ -785,28 +707,6 @@ export function drawTag(ctx, x, y, width, height, text, opts = {}) {
     weight: opts.weight ?? 700,
     font: opts.font || FONT_SANS,
   });
-  ctx.restore();
-}
-
-/** 水平纸带横幅（技能名/反应名）。 */
-export function drawBanner(ctx, x, y, text, color, opts = {}) {
-  ctx.save();
-  const size = opts.size ?? 12;
-  ctx.font = `700 ${size}px ${FONT_SANS}`;
-  const tw = ctx.measureText(text).width;
-  const padX = size * 0.7;
-  const w = tw + padX * 2;
-  const h = size * 1.9;
-  ctx.globalAlpha *= opts.alpha ?? 1;
-  roundRect(ctx, x - w / 2, y - h / 2, w, h, h / 2, 'rgba(11,12,16,0.86)');
-  ctx.strokeStyle = rgba(color, 0.7);
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(x - w / 2 + h * 0.45, y, h * 0.18, 0, TAU);
-  ctx.fillStyle = color;
-  ctx.fill();
-  drawText(ctx, text, x + h * 0.12, y + 0.5, { size, color, weight: 700 });
   ctx.restore();
 }
 
@@ -840,23 +740,7 @@ export function lightPool(ctx, cx, cy, rx, ry, color, alpha = 0.25) {
   ctx.restore();
 }
 
-/** 竖直线性渐变填充（墙面）。 */
-export function verticalGradient(ctx, x, y, w, h, stops) {
-  const g = ctx.createLinearGradient(x, y, x, y + h);
-  for (const [pos, color] of stops) g.addColorStop(pos, color);
-  ctx.fillStyle = g;
-  ctx.fillRect(x, y, w, h);
-}
-
-export function lerpColor(a, b, t) {
-  return mixColor(a, b, t);
-}
-
 export { darken, lighten };
-
-export function tintShape(ctx, points, color, alpha) {
-  fillPoly(ctx, points, rgba(color, alpha));
-}
 
 /** 小圆点（铆钉/尘埃）。 */
 export function dot(ctx, x, y, r, color) {

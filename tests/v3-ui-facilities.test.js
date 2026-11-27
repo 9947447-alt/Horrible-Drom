@@ -27,6 +27,7 @@ import { buildInspectorViewModel } from '../src/ui/inspector.js';
 import { roomMiniBlueprint } from '../src/ui/screens.js';
 import {
   isPlayerBoarded,
+  phaseLabel,
   roomNightmarePreview,
   roomSecondaryNightmarePreview,
   roomLayoutSummary,
@@ -77,6 +78,9 @@ test('双阶段 HUD 状态判定：未上床展示走廊跑路条，靠近床位
   // mock 的 boarding 模式也必须稳定识别为走廊跑路阶段
   const mockCorridor = createMockState({ mode: 'boarding' });
   assert.equal(deriveHudStage(mockCorridor).stage, 'corridor');
+
+  // 走廊/破门捕获时 phase='result' 也应准确识别结束标签
+  assert.equal(phaseLabel({ phase: 'result', result: { outcome: 'defeat', reason: '未上床时被梦魇捕获' } }), '已被捕获');
 });
 
 test('建造抽屉目录与费用严格从 src/content/towers.js 读取，无硬编码分叉', () => {

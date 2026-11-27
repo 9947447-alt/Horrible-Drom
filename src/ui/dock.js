@@ -259,6 +259,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   let builtCategory = '';
   let lastPopKey = '';
   let lastPreviewKey = '';
+  let lastRunKey = '';
   let outsideHandler = null;
   const cardRefs = new Map();
 
@@ -519,6 +520,13 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
 
   function update(nextState) {
     state = nextState || state;
+    const runKey = state ? `${state.seed}|${state.roomId || ''}|${state.mode || ''}` : '';
+    if (runKey && runKey !== lastRunKey) {
+      lastRunKey = runKey;
+      selectedAcidStage = null;
+      if (acidOpen) closePopover();
+      if (category !== 'tower') setCategory('tower');
+    }
     renderCards(false);
     refreshCards();
     const buildMode = state && state.ui && state.ui.buildMode;

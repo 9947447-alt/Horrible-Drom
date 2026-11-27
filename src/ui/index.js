@@ -52,7 +52,7 @@ function normalizeScreen(state) {
 }
 
 const TOAST_ICON = { info: 'info', success: 'check', warn: 'warning', error: 'alert' };
-const ENDED = new Set(['victory', 'defeat']);
+const ENDED = new Set(['victory', 'defeat', 'result']);
 const TUTORIAL_KEY = 'hd-tutorial-seen-v1';
 
 function readTutorialSeen(doc) {
@@ -363,7 +363,7 @@ export function createUI(options = {}) {
   // ---------- 模态 ----------
   function overlayAutoSpec(state) {
     if (!state || state.screen !== 'game') return null;
-    if (state.phase === 'victory' || state.phase === 'defeat') return { name: 'result' };
+    if (ENDED.has(state.phase)) return { name: 'result' };
     if (state.paused && !local.pauseDismissed) return { name: 'pause' };
     return null;
   }
@@ -510,7 +510,7 @@ export function createUI(options = {}) {
   function togglePause() {
     const state = local.state;
     if (!state || state.screen !== 'game') return;
-    if (state.phase === 'victory' || state.phase === 'defeat') return;
+    if (ENDED.has(state.phase)) return;
     if (local.overlay) return;
     if (state.paused) {
       local.pauseDismissed = true;
@@ -582,7 +582,7 @@ export function createUI(options = {}) {
 
     if (!state) return;
     if (state.screen === 'game') {
-      if (state.phase === 'victory' || state.phase === 'defeat') return;
+      if (ENDED.has(state.phase)) return;
       if (key === ' ' || key === 'Spacebar') {
         event.preventDefault();
         togglePause();
@@ -635,7 +635,7 @@ export function createUI(options = {}) {
     const state = local.state;
     if (!state) return false;
     if (state.screen === 'game') {
-      if (state.phase === 'victory' || state.phase === 'defeat') return true;
+      if (ENDED.has(state.phase)) return true;
       if (local.view && typeof local.view.handleEscape === 'function' && local.view.handleEscape()) return true;
       if (state.paused) {
         local.pauseDismissed = true;

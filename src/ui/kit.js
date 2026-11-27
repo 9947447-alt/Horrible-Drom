@@ -109,30 +109,24 @@ export function fmtPct(value, digits = 0) {
   return `${(n * 100).toFixed(digits)}%`;
 }
 
-export function pad2(n) {
-  return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
-}
-
 export function difficultyOf(id) {
   return DIFFICULTIES[id] || DIFFICULTIES.normal;
 }
 
 export function phaseLabel(state) {
   const phase = state && state.phase;
+  const outcome = phase === 'result' ? state?.result?.outcome : phase;
   if (phase === 'prep') return '准备阶段';
-  if (phase === 'night') return '守夜中';
-  if (phase === 'victory') {
+  if (outcome === 'victory') {
     return /天亮/.test(state?.result?.reason || '') ? '天亮了' : '梦魇散尽';
   }
-  if (phase === 'defeat') return '门已破';
+  if (outcome === 'defeat') {
+    return /捕获|闯入/.test(state?.result?.reason || '') ? '已被捕获' : '门已破';
+  }
   return '守夜中';
 }
 
 // ---------- 图标 / 组件片段 ----------
-
-export function iconBadge(name, cls = '', size = 16) {
-  return `<span class="ico-badge ${cls}" aria-hidden="true">${icon(name, '', size)}</span>`;
-}
 
 export function keycap(label) {
   return `<kbd class="keycap">${esc(label)}</kbd>`;
@@ -221,11 +215,6 @@ export function mergeSettings(state, getSettings) {
 
 export function damageTypeMeta(type) {
   return DAMAGE_TYPES[type] || { name: type || '未知', color: '#d9c9ad', icon: 'impact' };
-}
-
-export function damageTag(type, extraCls = '') {
-  const meta = damageTypeMeta(type);
-  return `<span class="dtag ${extraCls}" style="--dtag:${meta.color}" title="${esc(meta.name)}伤害">${icon(meta.icon, '', 13)}<span>${esc(meta.name)}</span></span>`;
 }
 
 export function weaknessTags(nightmareDef) {

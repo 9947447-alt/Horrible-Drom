@@ -534,7 +534,7 @@ export function createRenderer(canvas, options = {}) {
       backingH: canvas.height,
     };
     summary.pointer = clientToCss;
-    summary.projectTile = (x, y) => project(view, x + 0.5, y + 0.5);
+    summary.projectTile = (x, y) => project(view, x, y);
     summary.unproject = (screenX, screenY) => unproject(view, screenX, screenY);
     summary.worldToScreen = (wx, wy) => worldToScreen(view, wx, wy);
     summary.screenToWorld = (sx, sy) => screenToWorld(view, sx, sy);

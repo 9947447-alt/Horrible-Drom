@@ -3,9 +3,11 @@
 // 严格只读 state；禁用 iso.js；遵循 reducedMotion。
 
 import { TAU, clamp, hashString, rgba, darken } from './util.js';
-import * as layoutMod from './layout.js';
-import * as paintMod from './paint.js';
-import { drawGlow, drawSoftShadow, drawText, roundRect, dot, FONT_SANS } from './paint.js';
+import { worldToScreen } from './layout.js';
+import {
+  drawGlow, drawSoftShadow, drawText, roundRect, dot,
+  sketchLine, sketchPoly, sketchCircle, FONT_SANS,
+} from './paint.js';
 import {
   CONFIG,
   ROOMS,
@@ -15,77 +17,6 @@ import {
 
 function getView(env) {
   return env?.view || env?.layout || { cssW: 1280, cssH: 720, camX: 18, camY: 12, zoom: 1, tilePx: 48 };
-}
-
-function toScreen(view, wx, wy) {
-  if (typeof layoutMod.worldToScreen === 'function') {
-    return layoutMod.worldToScreen(view, wx, wy);
-  }
-  const tilePx = view.tilePx || 48;
-  return {
-    x: (view.cssW || 1280) * 0.5 + (wx - (view.camX || 0)) * tilePx,
-    y: (view.cssH || 720) * 0.5 + (wy - (view.camY || 0)) * tilePx,
-  };
-}
-
-function sCircle(ctx, cx, cy, r, opts = {}) {
-  if (typeof paintMod.sketchCircle === 'function') {
-    paintMod.sketchCircle(ctx, cx, cy, r, opts);
-    return;
-  }
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, Math.max(0.5, r), 0, TAU);
-  if (opts.fill) {
-    ctx.fillStyle = opts.fill;
-    ctx.fill();
-  }
-  if (opts.color !== null) {
-    ctx.strokeStyle = opts.color || '#f3e7cf';
-    ctx.lineWidth = opts.lineWidth ?? 1.4;
-    if (opts.dash) ctx.setLineDash(opts.dash);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function sLine(ctx, x1, y1, x2, y2, opts = {}) {
-  if (typeof paintMod.sketchLine === 'function') {
-    paintMod.sketchLine(ctx, x1, y1, x2, y2, opts);
-    return;
-  }
-  ctx.save();
-  ctx.strokeStyle = opts.color || '#f3e7cf';
-  ctx.lineWidth = opts.lineWidth ?? 1.4;
-  ctx.lineCap = 'round';
-  if (opts.dash) ctx.setLineDash(opts.dash);
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function sPoly(ctx, points, opts = {}) {
-  if (!points || points.length < 2) return;
-  if (typeof paintMod.sketchPoly === 'function') {
-    paintMod.sketchPoly(ctx, points, opts);
-    return;
-  }
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(points[0].x, points[0].y);
-  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
-  if (opts.close !== false) ctx.closePath();
-  if (opts.fill) {
-    ctx.fillStyle = opts.fill;
-    ctx.fill();
-  }
-  ctx.strokeStyle = opts.color || '#f3e7cf';
-  ctx.lineWidth = opts.lineWidth ?? 1.4;
-  ctx.lineJoin = 'round';
-  ctx.stroke();
-  ctx.restore();
 }
 
 function facingAngle(facing, fallback = -Math.PI * 0.5) {
@@ -161,13 +92,13 @@ function drawPlayerPath(ctx, view, player, s, now, reduced) {
   if (!path.length) return;
 
   ctx.save();
-  const start = toScreen(view, player.pos.x, player.pos.y);
+  const start = worldToScreen(view, player.pos.x, player.pos.y);
   let prev = start;
   for (let i = 0; i < path.length; i++) {
     const wp = path[i];
     if (!wp) continue;
-    const next = toScreen(view, wp.x, wp.y);
-    sLine(ctx, prev.x, prev.y, next.x, next.y, {
+    const next = worldToScreen(view, wp.x, wp.y);
+    sketchLine(ctx, prev.x, prev.y, next.x, next.y, {
       color: 'rgba(99,224,194,0.72)',
       lineWidth: Math.max(1.2, 1.8 * s),
       dash: [5 * s, 5 * s],
@@ -182,7 +113,7 @@ function drawPlayerPath(ctx, view, player, s, now, reduced) {
   const pulse = reduced ? 1 : 1 + Math.sin(now * 5) * 0.12;
   const r = 9.5 * s * pulse;
   drawGlow(ctx, '#63e0c2', prev.x, prev.y, 14 * s, 0.25);
-  sCircle(ctx, prev.x, prev.y, r, {
+  sketchCircle(ctx, prev.x, prev.y, r, {
     color: '#63e0c2',
     lineWidth: Math.max(1.2, 1.6 * s),
     dash: [4 * s, 3 * s],
@@ -196,7 +127,7 @@ function drawPlayerPath(ctx, view, player, s, now, reduced) {
 // ---------------- 2D 俯视手绘人形（玩家与走动室友共用） ----------------
 
 function drawHumanTopDown(ctx, view, opts, s, now, reduced) {
-  const p = toScreen(view, opts.pos.x, opts.pos.y);
+  const p = worldToScreen(view, opts.pos.x, opts.pos.y);
   const angle = facingAngle(opts.facing);
   const walkBob = reduced ? 0 : Math.sin(now * 7 + opts.seed) * 0.6 * s;
 
@@ -222,7 +153,7 @@ function drawHumanTopDown(ctx, view, opts, s, now, reduced) {
 
     // 脚下识别微光环
     drawGlow(ctx, '#63e0c2', p.x, p.y, 20 * s, reduced ? 0.25 : 0.34);
-    sCircle(ctx, p.x, p.y, 14.5 * s, {
+    sketchCircle(ctx, p.x, p.y, 14.5 * s, {
       color: 'rgba(99,224,194,0.68)',
       lineWidth: Math.max(1, 1.3 * s),
       dash: [4 * s, 3 * s],
@@ -249,7 +180,7 @@ function drawHumanTopDown(ctx, view, opts, s, now, reduced) {
     { x: -6 * s, y: 10.5 * s },
     { x: -8.5 * s, y: 0 },
   ];
-  sPoly(ctx, shoulder, {
+  sketchPoly(ctx, shoulder, {
     fill: opts.coatFill,
     color: '#131720',
     lineWidth: Math.max(1.2, 1.6 * s),
@@ -260,7 +191,7 @@ function drawHumanTopDown(ctx, view, opts, s, now, reduced) {
   });
 
   // 实验服衣领 V 字翻领与饰边
-  sPoly(ctx, [
+  sketchPoly(ctx, [
     { x: -1 * s, y: -6.5 * s },
     { x: 6.8 * s, y: 0 },
     { x: -1 * s, y: 6.5 * s },
@@ -274,7 +205,7 @@ function drawHumanTopDown(ctx, view, opts, s, now, reduced) {
 
   // 玩家手持微型手电筒伸出右侧肩前
   if (opts.isPlayer) {
-    sLine(ctx, 5 * s, 5.5 * s, 11.5 * s, 4.5 * s, {
+    sketchLine(ctx, 5 * s, 5.5 * s, 11.5 * s, 4.5 * s, {
       color: '#ffc75a',
       lineWidth: Math.max(1.5, 2.2 * s),
       reducedMotion: true,
@@ -283,7 +214,7 @@ function drawHumanTopDown(ctx, view, opts, s, now, reduced) {
   }
 
   // 头部与暗墨头发轮廓
-  sCircle(ctx, 0.5 * s, 0, 5.6 * s, {
+  sketchCircle(ctx, 0.5 * s, 0, 5.6 * s, {
     fill: '#f0dec4',
     color: '#131720',
     lineWidth: Math.max(1.1, 1.4 * s),
@@ -317,7 +248,7 @@ function drawRoommateInBed(ctx, view, rm, s, now, reduced) {
   const wy = meta ? meta.bedCenterWorld.y : rm.pos?.y;
   if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
 
-  const p = toScreen(view, wx, wy);
+  const p = worldToScreen(view, wx, wy);
   const color = rm.color || '#63e0c2';
   const seed = hashString(rm.id || rm.name);
 
@@ -333,7 +264,7 @@ function drawRoommateInBed(ctx, view, rm, s, now, reduced) {
   ctx.stroke();
 
   // 枕上头部轮廓
-  sCircle(ctx, p.x, p.y - 10 * s, 5.2 * s, {
+  sketchCircle(ctx, p.x, p.y - 10 * s, 5.2 * s, {
     fill: '#ebdac0',
     color: '#171b22',
     lineWidth: Math.max(1, 1.2 * s),
@@ -355,7 +286,7 @@ function drawRoommateRelic(ctx, view, rm, s, now, reduced) {
   // 放在对应房门内侧偏旁位置（紧邻门与床通路，清晰不遮门框）
   const wx = meta.doorInsideWorld.x + 0.35;
   const wy = meta.doorInsideWorld.y;
-  const p = toScreen(view, wx, wy);
+  const p = worldToScreen(view, wx, wy);
   const color = rm.relic?.color || rm.color || '#ffc75a';
   const pulse = reduced ? 0.55 : 0.45 + 0.45 * Math.sin(now * 4.2);
 
@@ -368,7 +299,7 @@ function drawRoommateRelic(ctx, view, rm, s, now, reduced) {
     { x: p.x + 9.5 * s, y: p.y + 7 * s },
     { x: p.x - 9.5 * s, y: p.y + 7 * s },
   ];
-  sPoly(ctx, bag, {
+  sketchPoly(ctx, bag, {
     fill: '#231d19',
     color,
     lineWidth: Math.max(1.2, 1.6 * s),
@@ -378,7 +309,7 @@ function drawRoommateRelic(ctx, view, rm, s, now, reduced) {
     reducedMotion: reduced,
   });
   // 束口试剂丝带十字结
-  sLine(ctx, p.x - 6 * s, p.y - 1 * s, p.x + 6 * s, p.y - 1 * s, {
+  sketchLine(ctx, p.x - 6 * s, p.y - 1 * s, p.x + 6 * s, p.y - 1 * s, {
     color,
     lineWidth: 1.5 * s,
     reducedMotion: true,
@@ -409,7 +340,7 @@ function drawBoardBedPrompt(ctx, view, state, s, now, reduced) {
 
   const meta = getRoomFloorMeta(targetRoom.id);
   if (!meta) return;
-  const bp = toScreen(view, meta.bedCenterWorld.x, meta.bedCenterWorld.y);
+  const bp = worldToScreen(view, meta.bedCenterWorld.x, meta.bedCenterWorld.y);
   const bob = reduced ? 0 : Math.sin(now * 4.5) * 2.5 * s;
   const text = '[E] 上床';
   const size = clamp(12 * s, 10, 15);

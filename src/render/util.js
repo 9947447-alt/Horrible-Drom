@@ -16,29 +16,14 @@ export function invLerp(a, b, v) {
   return clamp((v - a) / (b - a), 0, 1);
 }
 
-export function smoothstep(edge0, edge1, x) {
-  const t = invLerp(edge0, edge1, x);
-  return t * t * (3 - 2 * t);
-}
-
 export function easeOutCubic(t) {
   const u = 1 - clamp(t, 0, 1);
   return 1 - u * u * u;
 }
 
-export function easeInOutSine(t) {
-  return 0.5 - 0.5 * Math.cos(Math.PI * clamp(t, 0, 1));
-}
-
 export function easeOutBack(t) {
   const u = clamp(t, 0, 1) - 1;
   return 1 + 2.4 * u * u * u + 1.4 * u * u;
-}
-
-export function easeOutElastic(t) {
-  const u = clamp(t, 0, 1);
-  if (u === 0 || u === 1) return u;
-  return Math.pow(2, -9 * u) * Math.sin((u * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1;
 }
 
 // 帧率无关的指数趋近。
@@ -95,26 +80,6 @@ export function rngFrom(seed) {
   return mulberry32(typeof seed === 'string' ? hashString(seed) : seed >>> 0);
 }
 
-export function rngRange(rng, min, max) {
-  return min + (max - min) * rng();
-}
-
-export function rngInt(rng, min, max) {
-  return Math.floor(min + (max - min + 1) * rng());
-}
-
-export function pickWeighted(rng, list) {
-  if (!list || !list.length) return null;
-  let total = 0;
-  for (const item of list) total += item.weight ?? 1;
-  let r = rng() * total;
-  for (const item of list) {
-    r -= item.weight ?? 1;
-    if (r <= 0) return item;
-  }
-  return list[list.length - 1];
-}
-
 // 平滑的确定性噪声，用于灯光闪烁 / 火焰抖动。
 export function smoothNoise(t, seed = 1) {
   return (
@@ -130,10 +95,6 @@ export function pulse(t, speed = 1, phase = 0) {
 
 export function dist(x1, y1, x2, y2) {
   return Math.hypot(x2 - x1, y2 - y1);
-}
-
-export function angleTo(x1, y1, x2, y2) {
-  return Math.atan2(y2 - y1, x2 - x1);
 }
 
 // ---------------- 颜色 ----------------
@@ -190,10 +151,6 @@ export function luminance(hex) {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 }
 
-export function contrastText(hex) {
-  return luminance(hex) > 0.55 ? '#1a1611' : '#f4ead4';
-}
-
 // ---------------- 格式化 ----------------
 
 export function fmtInt(n) {
@@ -201,28 +158,8 @@ export function fmtInt(n) {
   return String(v);
 }
 
-export function fmtShort(n) {
-  const v = Number(n) || 0;
-  if (Math.abs(v) >= 10000) return `${(v / 1000).toFixed(1)}k`;
-  if (Math.abs(v) >= 100) return String(Math.round(v));
-  if (Math.abs(v) >= 10) return String(Math.round(v * 10) / 10);
-  return String(Math.round(v * 10) / 10);
-}
-
 export const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
 export function roman(n) {
   return ROMAN[clamp(Math.round(n) || 0, 0, 10)] || String(n);
-}
-
-export function safeArray(v) {
-  return Array.isArray(v) ? v : [];
-}
-
-export function isFiniteNum(v) {
-  return typeof v === 'number' && Number.isFinite(v);
-}
-
-export function choose(v, fallback) {
-  return v === undefined || v === null ? fallback : v;
 }

@@ -1029,10 +1029,3 @@ export function drawRoomsDynamic(ctx, env) {
     drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedMotion, repairLockUntil);
   }
 }
-
-export function doorHpRatio(state) {
-  const hp = state?.player?.doorHp;
-  const max = state?.player?.doorMaxHp;
-  if (typeof hp !== 'number' || typeof max !== 'number' || max <= 0) return 1;
-  return clamp(hp / max, 0, 1);
-}

@@ -140,8 +140,7 @@
   display: none !important;
 }
 
-.hd-ui .mono,
-.hd-ui .tabular {
+.hd-ui .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
@@ -238,11 +237,6 @@
 
 .hd-ui .paper .kicker {
   color: var(--coral-deep);
-}
-
-.hd-ui .kicker__rule--ink {
-  background: var(--coral-deep);
-  box-shadow: none;
 }
 
 /* ── 手绘墨线按钮 ─────────────────────────────────────────────── */

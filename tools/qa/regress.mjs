@@ -106,6 +106,8 @@ window.__qa = {
     const s = this.s();
     return {
       screen: s.screen, phase: s.phase, paused: s.paused, difficulty: s.difficulty, roomId: s.roomId,
+      inBed: Boolean(s.player && s.player.inBed),
+      playerPos: s.player && s.player.pos ? { x: +s.player.pos.x.toFixed(2), y: +s.player.pos.y.toFixed(2) } : null,
       now: +s.now.toFixed(2), nightElapsed: +s.nightElapsed.toFixed(2),
       prepRemaining: +s.prepRemaining.toFixed(2), clock: +s.clock.toFixed(1),
       dream: Math.round(s.player.dream), reagent: Math.round(s.player.reagent),
@@ -114,13 +116,24 @@ window.__qa = {
       buildings: (s.buildings || []).map(b => ({ id: b.id, type: b.type, stage: b.stage, level: b.level, tile: b.tile, starter: Boolean(b.isStarter) })),
       reactions: (s.reactions || []).map(r => r.id),
       acidUnlocked: s.acidUnlocked,
-      nightmares: (s.activeNightmares || []).map(n => ({ id: n.id, type: n.type, secondary: Boolean(n.secondary), level: n.level, hp: Math.round(n.hp), maxHp: n.maxHp, state: n.state })),
+      nightmares: (s.activeNightmares || []).map(n => ({ id: n.id, type: n.type, secondary: Boolean(n.secondary), level: n.level, hp: Math.round(n.hp), maxHp: n.maxHp, state: n.state, pos: n.pos ? { x: +n.pos.x.toFixed(2), y: +n.pos.y.toFixed(2) } : null })),
       result: s.result ? { outcome: s.result.outcome, reason: s.result.reason, grade: s.result.grade, title: s.result.title, lines: s.result.lines } : null,
       ui: { buildMode: s.ui.buildMode ? { ...s.ui.buildMode } : null, selected: s.ui.selectedBuildingId },
       stats: { ...s.stats },
       records: s.records ? { runs: s.records.runs, wins: s.records.wins } : null,
       settings: { ...s.settings },
     };
+  },
+  worldToScreen(wx, wy) {
+    const L = this.d().renderer.getLayout(this.s());
+    return L && L.worldToScreen ? L.worldToScreen(wx, wy) : null;
+  },
+  minimapRect() {
+    const L = this.d().renderer.getLayout(this.s());
+    return L && L.minimapRect ? { ...L.minimapRect } : null;
+  },
+  camera() {
+    return this.d().renderer.getCamera();
   },
   freeTiles() {
     const s = this.s();
@@ -310,6 +323,13 @@ window.__qa = {
       dockTabs: document.querySelectorAll('.dock-tab').length,
       acidPopover: Boolean(q('[data-dock-pop]') && !q('[data-dock-pop]').hidden),
       inspectorVisible: (() => { const el = q('.inspector'); return Boolean(el && !el.hidden); })(),
+      corridorVisible: Boolean(q('[data-ref="corridorBar"]') && !q('[data-ref="corridorBar"]').hidden),
+      facilitiesVisible: (() => {
+        const el = q('.panel--fac');
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+      })(),
     };
   },
 };
@@ -339,11 +359,8 @@ async function main() {
     log(`screenshot -> ${file}`);
     return file;
   }
-  // 已知缺陷（截至本轮 QA）：自适应降质时 renderer 会空 layout 跳帧并 console.error。
-  // 单独计数并作为一条可回归的检查项，其余检查只对“非已知”错误敏感。
-  const KNOWN_RENDER_ERROR = /\[render\] 渲染出现异常/;
-  const unexpectedConsoleErrors = () => browser.consoleErrors.filter((e) => !KNOWN_RENDER_ERROR.test(e));
-  const knownRenderErrors = () => browser.consoleErrors.filter((e) => KNOWN_RENDER_ERROR.test(e));
+  const unexpectedConsoleErrors = () => browser.consoleErrors;
+  const knownRenderErrors = () => [];
   const page = (expr) => browser.evalJs(expr);
   const qa = (expr) => browser.evalJs(`window.__qa.${expr}`);
   const snap = () => qa('snap()');
@@ -519,10 +536,95 @@ async function main() {
       check('教程关闭后回到准备阶段', s.screen === 'game' && s.phase === 'prep', { screen: s.screen, phase: s.phase, prep: s.prepRemaining });
     });
 
+    // ================= 阶段 2b：v3.0 走廊走位、上床切 HUD、相机/小地图与走廊遇魇 =================
+    await scenario('P2b v3.0 走廊走位与双阶段 HUD / 相机 / 寻路碰撞', async () => {
+      await page(`window.__HORRIBLE_DORM.startRun(null, 'normal', { autoBed: false }); true`);
+      await sleepMs(250);
+      const sCor = await snap();
+      const hCor = await hud();
+      check('走廊开局未上床（inBed=false / roomId=null）', sCor.inBed === false && sCor.roomId === null && sCor.prepRemaining > 25 && sCor.prepRemaining <= 30, sCor);
+      check('未上床显示走廊跑路条并隐藏防线中控', hCor.corridorVisible === true && hCor.facilitiesVisible === false, hCor);
+      await shot('08b-v3-corridor-1440x900');
+
+      const p0 = sCor.playerPos;
+      await browser.holdKey('d', 300);
+      const p1 = (await snap()).playerPos;
+      check('WASD 键盘可在走廊自由移动', Boolean(p0 && p1 && Math.hypot(p1.x - p0.x, p1.y - p0.y) > 0.25), { p0, p1 });
+
+      const clickPt = await qa(`worldToScreen(15, 9)`);
+      if (clickPt) await browser.click(clickPt.x, clickPt.y);
+      await sleepMs(120);
+      const movePath = await page(`({ target: window.__HORRIBLE_DORM.state.player.moveTarget, pathLen: (window.__HORRIBLE_DORM.state.player.path || []).length })`);
+      check('点击走廊地面触发寻路路径', Boolean(movePath.target && movePath.pathLen >= 1), movePath);
+
+      await page(`(() => {
+        const d = window.__HORRIBLE_DORM;
+        d.moveToWorld({ x: 3, y: 3 });
+        for (let i = 0; i < 40 && !d.state.player.inBed; i += 1) {
+          d.advance(0.25);
+          if (Math.hypot(d.state.player.pos.x - 3, d.state.player.pos.y - 3) <= 1.2) break;
+        }
+        return d.state.player.pos;
+      })()`);
+      await sleepMs(120);
+      await key('e');
+      await waitFor(`window.__HORRIBLE_DORM.state.player.inBed === true`);
+      const sBoarded = await snap();
+      const hBoarded = await hud();
+      check('走进 room-301 按 E 上床锁门', sBoarded.inBed === true && sBoarded.roomId === 'room-301' && sBoarded.buildings.length === 1, sBoarded);
+      check('上床后 HUD 自动切换为房内防守态', hBoarded.corridorVisible === false && hBoarded.facilitiesVisible === true && hBoarded.dockCards === 3, hBoarded);
+
+      // 相机拖拽 / 小地图点击 / 回本房聚焦
+      await page(`window.__HORRIBLE_DORM.focusHome({ immediate: true }); true`);
+      await sleepMs(120);
+      const cam0 = await qa('camera()');
+      await browser.drag(720, 420, 560, 320);
+      await sleepMs(120);
+      const cam1 = await qa('camera()');
+      check('画布拖拽平移进入手动视角', cam1.manualPan === true && Math.hypot(cam1.x - cam0.x, cam1.y - cam0.y) > 0.5, { cam0, cam1 });
+
+      const mm = await qa('minimapRect()');
+      if (mm) await browser.click(mm.x + mm.w * 0.82, mm.y + mm.h * 0.72);
+      await sleepMs(150);
+      const cam2 = await qa('camera()');
+      check('点击小地图跳转到目标楼层坐标', cam2.manualPan === true && Math.hypot(cam2.x - cam1.x, cam2.y - cam1.y) > 0.5, { cam1, cam2 });
+
+      await browser.clickSelector('[data-ref="focusHomeBtn"]');
+      await waitFor(`window.__HORRIBLE_DORM.renderer.getCamera().manualPan === false`);
+      const cam3 = await qa('camera()');
+      check('点击「回本房」恢复房间聚焦', cam3.manualPan === false && cam3.followRoomId === 'room-301', cam3);
+
+      // 梦魇走廊寻路与未上床碰撞判负
+      await page(`(() => {
+        const d = window.__HORRIBLE_DORM;
+        d.startRun(null, 'normal', { autoBed: false });
+        d.moveToWorld({ x: 4, y: 9 });
+        d.advance(4);
+        d.advance(26.2);
+        return d.state.player.pos;
+      })()`);
+      const nm0 = (await snap()).nightmares[0]?.pos;
+      await page(`window.__HORRIBLE_DORM.advance(2.0); true`);
+      const nm1 = (await snap()).nightmares[0]?.pos;
+      check('熄灯后梦魇沿走廊寻路移动', Boolean(nm0 && nm1 && Math.hypot(nm1.x - nm0.x, nm1.y - nm0.y) > 0.5), { nm0, nm1 });
+
+      await page(`(() => {
+        const d = window.__HORRIBLE_DORM;
+        for (let i = 0; i < 40 && !d.state.result; i += 1) d.advance(1.5);
+        return d.state.phase;
+      })()`);
+      const caught = await snap();
+      check('未上床在走廊碰撞梦魇直接判负', (caught.phase === 'defeat' || caught.phase === 'result') && caught.result?.outcome === 'defeat', caught);
+
+      // 恢复到 room-301 准备态供后续 P3–P13 验证
+      await qa(`startRun('room-301', 'normal', null, null)`);
+      await sleepMs(350);
+    });
+
     // ================= 阶段 3：准备阶段 HUD 与建造 =================
     await scenario('P3 准备阶段 / 建造 / 升级 / 研究 / 拆除', async () => {
       const s0 = await snap();
-      check('开局状态：room-301 / 普通 / 准备阶段 / 25 秒倒计时', s0.roomId === 'room-301' && s0.difficulty === 'normal' && s0.phase === 'prep' && s0.prepRemaining > 20 && s0.prepRemaining <= 25, s0);
+      check('开局状态：room-301 / 普通 / 准备阶段 / 30 秒倒计时', s0.roomId === 'room-301' && s0.difficulty === 'normal' && s0.phase === 'prep' && s0.prepRemaining > 20 && s0.prepRemaining <= 30, s0);
       check('起始道具已放置（1 座）', s0.buildings.length === 1 && s0.buildings[0].starter, s0.buildings);
       const h0 = await hud();
       check('HUD 夜钟 00:00 / 准备阶段', h0.clock === '00:00' && h0.phase === '准备阶段', h0);
@@ -594,27 +696,30 @@ async function main() {
       const sBenzene = await snap();
       check('建造苯特化炮台（键盘 3）', sBenzene.buildings.some((b) => b.type === 'benzene'), sBenzene.buildings.map((b) => b.type));
 
-      // 键盘 1–0 映射完整性
-      const hotkeyMap = { '1': 'popover', '2': 'chlorate', '3': 'benzene', '4': 'analyzer', '5': 'condenser', '6': 'vent', '7': 'catalyst', '8': 'neutralizer', '9': 'accelerator', '0': 'atm' };
+      // 键盘 1–0 映射完整性（v3.0：按 1 直接以默认最高可用阶段进入酸系建造）
+      const hotkeyMap = { '1': 'acid', '2': 'chlorate', '3': 'benzene', '4': 'analyzer', '5': 'condenser', '6': 'vent', '7': 'catalyst', '8': 'neutralizer', '9': 'accelerator', '0': 'atm' };
       const hotkeyResults = {};
       for (const [digit, expected] of Object.entries(hotkeyMap)) {
         await key(digit);
         await sleepMs(140);
-        if (expected === 'popover') hotkeyResults[digit] = (await qa('hud().acidPopover')) ? 'popover' : 'none';
-        else hotkeyResults[digit] = (await qa('s().ui.buildMode'))?.type || 'none';
+        hotkeyResults[digit] = (await qa('s().ui.buildMode'))?.type || 'none';
         await key('Escape');
         await sleepMs(100);
       }
       const hotkeyOk = Object.entries(hotkeyMap).every(([digit, expected]) => hotkeyResults[digit] === expected);
       check('键盘 1–0 全部映射到对应建造卡', hotkeyOk, hotkeyResults);
 
-      // 键盘热键
-      await key('1');
+      // 键盘热键 & 点击酸系卡片打开阶段弹层
+      await browser.clickSelector('.dock-tab[data-dock-tab="tower"]');
+      await sleepMs(100);
+      await browser.clickSelector('.build-card[data-dock-build="acid"]');
       const acidPop = await waitFor(`window.__qa.hud().acidPopover`).then(() => true).catch(() => false);
-      check('键盘 1 打开酸系建造弹层', acidPop);
+      check('点击酸系建造卡打开酸系阶段弹层', acidPop);
       await key('Escape');
       const popClosed = await waitFor(`!window.__qa.hud().acidPopover`).then(() => true).catch(() => false);
       check('Esc 关闭酸系弹层', popClosed);
+      await key('Escape');
+      await sleepMs(100);
       await key('2');
       const mode2 = await qa(`s().ui.buildMode`);
       check('键盘 2 进入氯酸钾建造模式', mode2 && mode2.type === 'chlorate', mode2);
@@ -673,28 +778,28 @@ async function main() {
       const soldAcid = afterSell.buildings.find((b) => b.id === starter.id);
       check('被拆除的酸塔已不存在', !soldAcid);
 
-      // 反应链：酸 + 催化台相邻
+      // 反应链：酸 + 催化台正交相邻（避开房间隔断导致无邻接空位）
       await qa('setResources(60000, 8000)');
       const acidSpot = await page(`(() => {
-        for (const tile of window.__qa.freeTiles()) {
-          const r = window.__HORRIBLE_DORM.build('acid', { stage: 1 }, tile);
-          if (r && r.ok) return tile;
-        }
-        return null;
+        const free = window.__qa.freeTiles();
+        const pair = free.find((a) => free.some((b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1));
+        if (!pair) return null;
+        const r = window.__HORRIBLE_DORM.build('acid', { stage: 1 }, pair);
+        return r && r.ok ? pair : null;
       })()`);
       const s3 = await snap();
-      const acidBuilding = s3.buildings.find((b) => b.type === 'acid' && !b.starter);
+      const acidBuilding = acidSpot
+        ? s3.buildings.find((b) => b.type === 'acid' && b.tile.x === acidSpot.x && b.tile.y === acidSpot.y)
+        : null;
       let reactionOk = false;
       if (acidSpot && acidBuilding) {
         const spot = await page(`(() => {
           const candidates = window.__qa.freeTiles();
           const mid = ${JSON.stringify(acidBuilding.tile)};
-          candidates.sort((a, b) => Math.hypot(a.x - mid.x, a.y - mid.y) - Math.hypot(b.x - mid.x, b.y - mid.y));
-          for (const tile of candidates.slice(0, 6)) {
-            const r = window.__HORRIBLE_DORM.build('catalyst', {}, tile);
-            if (r && r.ok) return tile;
-          }
-          return null;
+          const adj = candidates.find((t) => Math.abs(t.x - mid.x) + Math.abs(t.y - mid.y) === 1);
+          if (!adj) return null;
+          const r = window.__HORRIBLE_DORM.build('catalyst', {}, adj);
+          return r && r.ok ? adj : null;
         })()`);
         if (spot) {
           const s4 = await snap();
@@ -936,7 +1041,7 @@ async function main() {
     await scenario('P6 夜晚阶段与战斗', async () => {
       if ((await snap()).paused) { await key(' '); await sleepMs(250); }
       const s0 = await snap();
-      await qa('advanceTo(26)');
+      await qa('advanceTo(31)');
       const s1 = await snap();
       check('准备倒计时结束进入夜晚', s1.phase === 'night', { phase: s1.phase, night: s1.nightElapsed });
       const h1 = await hud();
@@ -1077,7 +1182,7 @@ async function main() {
       await ensureCleanGame();
       // 失败
       await qa(`startRun('room-301', 'normal', null, null)`);
-      await qa('advanceTo(30)');
+      await qa('advanceTo(32)');
       const recordsBefore = await page(`(() => { const raw = localStorage.getItem('horrible-dorm-reaction-v1'); return raw ? JSON.parse(raw).records : null; })()`);
       const defeatState = await qa('forceDefeat()');
       const defeatOverlay = await waitFor(`window.__qa.overlayKey().startsWith('result')`).then(() => true).catch(() => false);
@@ -1246,8 +1351,17 @@ async function main() {
   console.log(`console errors: ${report.consoleErrors.length}; exceptions: ${report.exceptions.length}; warnings: ${report.consoleWarnings.length}`);
   if (report.consoleErrors.length) console.log(report.consoleErrors.slice(0, 10));
   if (report.exceptions.length) console.log(report.exceptions.slice(0, 5));
-  console.log('report: tools/qa/last-report.json');
-  process.exit(report.summary.failed === 0 ? 0 : 1);
+  const externalReqs = report.network.requests.filter((r) => {
+    try { return new URL(r.url).origin !== new URL(BASE).origin; } catch { return true; }
+  });
+  const badResps = report.network.responses.filter((r) => r.status >= 400);
+  const allClean = report.summary.failed === 0
+    && report.consoleErrors.length === 0
+    && report.exceptions.length === 0
+    && externalReqs.length === 0
+    && badResps.length === 0;
+  console.log(`network: external=${externalReqs.length}, badResponses=${badResps.length}`);
+  process.exit(allClean ? 0 : 1);
 }
 
 main().catch((error) => {

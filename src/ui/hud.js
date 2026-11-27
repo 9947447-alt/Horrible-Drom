@@ -460,15 +460,22 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     if (refs.focusHomeBtn) {
       refs.focusHomeBtn.hidden = !stageInfo.boarded;
     }
+    const outcome = s.phase === 'result' ? s.result?.outcome : s.phase;
     if (refs.phaseIcon) {
-      const name = s.phase === 'prep' ? 'lamp' : (s.phase === 'victory' ? 'sun' : 'moon');
+      const name = s.phase === 'prep' ? 'lamp' : (outcome === 'victory' ? 'sun' : 'moon');
       const nextIcon = icon(name, '', 18);
       if (refs.phaseIcon.innerHTML !== nextIcon) refs.phaseIcon.innerHTML = nextIcon;
     }
     const diff = difficultyOf(s.difficulty);
     if (refs.diffLabel) setText(refs.diffLabel, `${diff.name}${diff.secondary ? ' · 双魇' : ''}`);
     if (refs.dawnLabel) {
-      if (!stageInfo.boarded) {
+      if (outcome === 'victory') {
+        setText(refs.dawnLabel, /天亮/.test(s.result?.reason || '')
+          ? '夜魇散尽 · 天亮了'
+          : '全部梦魇已被滴定 · 夜色将退');
+      } else if (outcome === 'defeat') {
+        setText(refs.dawnLabel, '守夜终止');
+      } else if (!stageInfo.boarded) {
         if (s.phase === 'prep') {
           setText(refs.dawnLabel, `走廊抢房 · ${fmtSpan(stageInfo.prepRemain)}后熄灯`);
         } else {
@@ -477,12 +484,6 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       } else if (s.phase === 'prep') {
         const spawnIn = Math.max(0, num(s.spawnAt, CONFIG.spawnDelay) - num(s.nightElapsed, 0));
         setText(refs.dawnLabel, `天亮 06:00 · 首魇 ${fmtSpan(spawnIn)}后苏醒`);
-      } else if (s.phase === 'victory') {
-        setText(refs.dawnLabel, /天亮/.test(s.result?.reason || '')
-          ? '夜魇散尽 · 天亮了'
-          : '全部梦魇已被滴定 · 夜色将退');
-      } else if (s.phase === 'defeat') {
-        setText(refs.dawnLabel, '守夜终止');
       } else {
         setText(refs.dawnLabel, `天亮还剩 ${fmtSpan(dawnRemaining(s))}`);
       }

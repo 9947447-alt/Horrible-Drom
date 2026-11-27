@@ -73,14 +73,6 @@ export function saveSave({ settings, records }) {
   }
 }
 
-export function resetSave() {
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    // ignore
-  }
-}
-
 export function recordRun(records, { difficulty, result, nightElapsed, grade }) {
   const next = clone(records || DEFAULT_RECORDS);
   next.runs += 1;
@@ -96,15 +88,6 @@ export function recordRun(records, { difficulty, result, nightElapsed, grade }) 
   }
   return next;
 }
-
-export function formatNight(seconds) {
-  const s = Math.max(0, Math.round(seconds || 0));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-}
-
 
 // 把新成就写入 records，返回真正新增的 id。
 export function mergeAchievements(records, ids = [], at = Date.now()) {
