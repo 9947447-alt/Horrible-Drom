@@ -17,6 +17,7 @@ import { tickSocial } from './social.js';
 import { tickPressure } from './pressure.js';
 import { finishRun } from './result.js';
 import { getAvailableAcidStages, getBuildLimit } from './build.js';
+import { tickMovement } from './movement.js';
 
 const SUBSTEP = 1 / 60;
 // 极端 dt（例如切后台回来）保护：最多补算 300 秒，其余丢弃。
@@ -38,10 +39,18 @@ export function step(state, dt) {
 function enterNight(state) {
   state.phase = 'night';
   state.prepRemaining = 0;
-  pushEvent(state, '熄灯了。梦魇正在走廊里醒来，守住气密门。', 'warning');
+  if (state.player && !state.player.inBed) {
+    pushEvent(state, '熄灯了！梦魇正从楼梯间上来，快找空宿舍上床！', 'warning');
+  } else {
+    pushEvent(state, '熄灯了。梦魇正在走廊里醒来，守住气密门。', 'warning');
+  }
 }
 
 function updatePlayerThreat(state) {
+  if (!state.player || !state.player.inBed) {
+    state.player.threat = 1;
+    return;
+  }
   const towerCount = state.buildings.filter(
     (building) => building.type === 'acid' || building.type === 'chlorate' || building.type === 'benzene',
   ).length;
@@ -72,10 +81,14 @@ function checkVictory(state) {
 function tick(state, dt) {
   state.now += dt;
 
-  // ---------- 准备阶段：只走经济与倒计时 ----------
+  // ---------- 准备阶段：角色走位抢房；上床后立即产梦能 ----------
   if (state.phase === 'prep') {
     state.prepRemaining = Math.max(0, state.prepRemaining - dt);
-    tickEconomy(state, dt);
+    tickMovement(state, dt);
+    if (state.player && state.player.inBed) {
+      tickEconomy(state, dt);
+    }
+    tickRoommates(state, dt);
     if (state.prepRemaining <= 1e-9) enterNight(state);
     pruneFx(state);
     return;
@@ -85,11 +98,18 @@ function tick(state, dt) {
   state.nightElapsed += dt;
   state.clock = Math.min(360, (state.nightElapsed / state.dawnAt) * 360);
 
-  tickEconomy(state, dt);
+  tickMovement(state, dt);
+  if (state.player && state.player.inBed) {
+    tickEconomy(state, dt);
+  }
   updatePlayerThreat(state);
   tickDevices(state, dt);
   tickSpawns(state);
   tickNightmares(state, dt);
+  if (state.result) {
+    pruneFx(state);
+    return;
+  }
   tickMinions(state, dt);
   tickTowers(state, dt);
   tickRoommates(state, dt);
@@ -101,10 +121,15 @@ function tick(state, dt) {
   cleanupEntities(state);
   pruneFx(state);
 
-  // 门破优先于天亮结算
-  if (state.player.doorHp <= 0) {
-    finishRun(state, 'defeat', '气密门被梦魇击破');
-    return;
+  // 门破判定：autoBed 兼容模式直接门破失败；自由走位模式破门后转入梦魇入房追击
+  if (state.player && state.player.inBed && state.player.doorHp <= 0) {
+    if (state.autoBed) {
+      finishRun(state, 'defeat', '气密门被梦魇击破');
+      return;
+    }
+    if (state.rooms && state.player.roomId && state.rooms[state.player.roomId]) {
+      state.rooms[state.player.roomId].breached = true;
+    }
   }
   checkVictory(state);
 }

@@ -11,6 +11,25 @@ export function ensurePlayable(state) {
   return { ok: true };
 }
 
+export function ensureInBed(state) {
+  if (!state || !state.player || !state.player.inBed || !state.roomId) {
+    return { ok: false, error: '请先进入空宿舍并躺上冷凝床' };
+  }
+  return { ok: true };
+}
+
+export function syncRoomDoor(state, roomId, doorHp, doorMaxHp) {
+  if (!state || !state.rooms || !roomId || !state.rooms[roomId]) return;
+  const entry = state.rooms[roomId];
+  entry.doorHp = Math.max(0, Number(doorHp) || 0);
+  if (doorMaxHp !== undefined) {
+    entry.doorMaxHp = Math.max(1, Number(doorMaxHp) || entry.doorMaxHp || 1);
+  }
+  if (entry.doorHp <= 0 && entry.locked) {
+    entry.breached = true;
+  }
+}
+
 export function canPayCost(state, cost) {
   if (!cost) return { ok: true };
   const dream = Number(cost.dream) || 0;
@@ -55,6 +74,9 @@ export function getDreamMultiplier(state) {
 
 // UI / getPreviewStats 用的当前收入（每秒）
 export function getIncomeRates(state) {
+  if (!state || !state.player || !state.player.inBed) {
+    return { dreamPerSec: 0, reagentPerSec: 0 };
+  }
   const difficulty = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
   // v2.1 每日修饰词：economyMult 只影响收入，不影响价格（classic 恒为 1）
   const dailyEconomyMult =
@@ -101,6 +123,8 @@ export function isRepairLocked(state) {
 export function upgradeBed(state) {
   const playable = ensurePlayable(state);
   if (!playable.ok) return playable;
+  const inBed = ensureInBed(state);
+  if (!inBed.ok) return inBed;
   const nextLevel = state.player.bedLevel + 1;
   if (nextLevel > CONFIG.bed.maxLevel) return { ok: false, error: '冷凝床已达到最高等级' };
   const gate = CONFIG.bed.doorGate[nextLevel];
@@ -128,6 +152,8 @@ export function upgradeBed(state) {
 export function upgradeDoor(state) {
   const playable = ensurePlayable(state);
   if (!playable.ok) return playable;
+  const inBed = ensureInBed(state);
+  if (!inBed.ok) return inBed;
   if (isRepairLocked(state)) return { ok: false, error: '门被臭气锁住，暂时无法维修或升级' };
   const nextLevel = state.player.doorLevel + 1;
   if (nextLevel > CONFIG.door.maxLevel) return { ok: false, error: '气密门已达到最高等级' };
@@ -138,6 +164,7 @@ export function upgradeDoor(state) {
   state.player.doorLevel = nextLevel;
   state.player.doorMaxHp = CONFIG.door.hp[nextLevel];
   state.player.doorHp = state.player.doorMaxHp;
+  syncRoomDoor(state, state.player.roomId, state.player.doorHp, state.player.doorMaxHp);
   pushEvent(state, `气密门升级到 ${nextLevel} 级，门体恢复完整。`, 'upgrade');
   pushFx(state, {
     kind: 'text',
@@ -154,6 +181,8 @@ export function upgradeDoor(state) {
 export function repairDoor(state) {
   const playable = ensurePlayable(state);
   if (!playable.ok) return playable;
+  const inBed = ensureInBed(state);
+  if (!inBed.ok) return inBed;
   if (isRepairLocked(state)) return { ok: false, error: '门被臭气锁住，暂时无法维修' };
   const missing = state.player.doorMaxHp - state.player.doorHp;
   if (missing <= 0) return { ok: false, error: '气密门状态良好，无需维修' };
@@ -165,6 +194,7 @@ export function repairDoor(state) {
   if (!afford.ok) return afford;
   payCost(state, cost);
   state.player.doorHp = state.player.doorMaxHp;
+  syncRoomDoor(state, state.player.roomId, state.player.doorHp, state.player.doorMaxHp);
   state.stats.repairs += 1;
   pushEvent(state, `维修气密门（${Math.round(missing)} 点）。`, 'repair');
   pushFx(state, { kind: 'text', space: 'door', x: 0, y: 0, text: '维修', color: '#7ed9a7', ttl: 1 });
@@ -174,6 +204,8 @@ export function repairDoor(state) {
 export function useShower(state) {
   const playable = ensurePlayable(state);
   if (!playable.ok) return playable;
+  const inBed = ensureInBed(state);
+  if (!inBed.ok) return inBed;
   if (state.now < state.player.showerReadyAt) {
     return { ok: false, error: `淋浴冷却中（${Math.ceil(state.player.showerReadyAt - state.now)} 秒）` };
   }
@@ -181,6 +213,7 @@ export function useShower(state) {
   if (missing <= 0) return { ok: false, error: '气密门状态良好，不需要淋浴' };
   const heal = Math.round(state.player.doorMaxHp * CONFIG.shower.healPct);
   state.player.doorHp = Math.min(state.player.doorMaxHp, state.player.doorHp + heal);
+  syncRoomDoor(state, state.player.roomId, state.player.doorHp, state.player.doorMaxHp);
   state.player.showerReadyAt = state.now + CONFIG.shower.cooldown;
   const internals = getInternals(state);
   internals.player.purifyUntil = state.now + CONFIG.shower.purifySeconds;

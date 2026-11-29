@@ -1,11 +1,13 @@
-// 梦魇：生成、等级/属性缩放、目标切换、回巢、30 个技能效果、小怪。
+// 梦魇：生成、2D 走廊/室内 A* 寻路、门前攻门、破门追击、回巢、30 个技能效果、小怪。
 
 import {
   CONFIG,
   DIFFICULTIES,
+  FLOORPLAN,
   NIGHTMARES,
   getBuildingLabel,
   getNightmare,
+  getRoomFloorMeta,
 } from '../content/index.js';
 import {
   getInternals,
@@ -20,6 +22,9 @@ import {
 import { pushEvent, pushFx } from './fx.js';
 import { applyDamageToNightmare, damageDoor } from './damage.js';
 import { getPlayerDoorSlow } from './devices.js';
+import { finishRun } from './result.js';
+import { findPath } from './pathfinding.js';
+import { moveEntityAlongPath } from './movement.js';
 
 const TOWER_TYPES = new Set(['acid', 'chlorate', 'benzene']);
 
@@ -58,9 +63,9 @@ export function recomputeNightmareStats(state, nightmare) {
   nightmare.maxHp = Math.round(maxHp);
   nightmare.hp = Math.round(maxHp * ratio);
   nightmare.damage = Math.round(damage * 10) / 10;
-  // speed 在这里解释为整体节奏：越快的梦魇攻击间隔越短。
   nightmare.attackInterval =
     CONFIG.nightmare.baseInterval / (def.speed || 1);
+  nightmare.moveSpeed = CONFIG.nightmare.moveSpeed * (def.speed || 1);
   return nightmare;
 }
 
@@ -72,7 +77,7 @@ export function tickSpawns(state) {
 
   if (!internals.mainAnnounced && state.now >= state.spawnAt - 5) {
     internals.mainAnnounced = true;
-    pushEvent(state, '走廊尽头传来湿漉漉的脚步声……', 'warning');
+    pushEvent(state, '楼梯间传来湿漉漉的脚步声……', 'warning');
   }
   if (!internals.mainSpawned && state.now >= state.spawnAt) {
     internals.mainSpawned = true;
@@ -91,7 +96,6 @@ export function tickSpawns(state) {
 }
 
 export function spawnNightmare(state, options = {}) {
-  const internals = getInternals(state);
   const secondary = Boolean(options.secondary);
   const preview = state.nightmarePreview || {};
   const mainId = preview.mainId;
@@ -107,6 +111,7 @@ export function spawnNightmare(state, options = {}) {
     }
   }
   const def = getNightmare(type);
+  const inBed = Boolean(state.player && state.player.inBed && state.player.roomId);
   const nightmare = {
     id: nextNightmareId(state),
     type: def.id,
@@ -117,8 +122,13 @@ export function spawnNightmare(state, options = {}) {
     damage: 0,
     attackInterval: CONFIG.nightmare.baseInterval,
     attackTimer: 0,
-    state: 'roam',
-    targetRoomId: state.player.roomId,
+    state: inBed ? 'move' : 'chase',
+    targetType: inBed ? 'room' : 'player_roaming',
+    targetRoomId: inBed ? state.player.roomId : null,
+    pos: { ...FLOORPLAN.stairs.spawn },
+    facing: { x: 0, y: -1 },
+    moveSpeed: CONFIG.nightmare.moveSpeed * (def.speed || 1),
+    path: [],
     spawnAt: state.now,
     announceAt: state.now,
     disabledUntil: 0,
@@ -136,10 +146,10 @@ export function spawnNightmare(state, options = {}) {
   recomputeNightmareStats(state, nightmare);
   nightmare.hp = nightmare.maxHp;
   const ns = monsterState(state, nightmare.id);
-  ns.attackAt = secondary
-    ? state.now + 8
-    : CONFIG.prepDuration + CONFIG.firstAttackDelay;
-  ns.nextSwitchAt = ns.attackAt + getSwitchInterval(state, nightmare);
+  ns.attackAt = state.now;
+  ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
+  ns.lastState = nightmare.state;
+  ns.repathAt = 0;
   state.activeNightmares.push(nightmare);
 
   // 已经达到的等级技能在现身时立即结算一次（周期性技能由每帧逻辑接管）。
@@ -154,7 +164,7 @@ export function spawnNightmare(state, options = {}) {
     state,
     secondary
       ? `第二只梦魇现身：${def.name}（Lv.${nightmare.level}）`
-      : `梦魇苏醒了：${def.name}（Lv.${nightmare.level}）`,
+      : `梦魇从楼梯间上来了：${def.name}（Lv.${nightmare.level}）`,
     'warning',
   );
   pushFx(state, {
@@ -209,16 +219,35 @@ function getSwitchInterval(state, nightmare) {
 }
 
 function switchTarget(state, nightmare, ns) {
-  const candidates = [
-    { roomId: state.player.roomId, weight: Math.max(0.6, state.player.threat || 1) },
-  ];
+  const candidates = [];
+  if (state.player && state.player.inBed && state.player.roomId) {
+    candidates.push({ roomId: state.player.roomId, weight: Math.max(0.6, state.player.threat || 1) });
+  }
   for (const roommate of state.roommates) {
-    if (roommate.alive) candidates.push({ roomId: roommate.roomId, weight: Math.max(0.05, roommate.threat || 0.6) });
+    if (roommate.alive && roommate.inBed && roommate.roomId) {
+      candidates.push({ roomId: roommate.roomId, weight: Math.max(0.05, roommate.threat || 0.6) });
+    }
+  }
+  if (candidates.length === 0) {
+    nightmare.targetRoomId = null;
+    nightmare.targetType = 'player_roaming';
+    nightmare.state = 'chase';
+    nightmare.path = [];
+    ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
+    return;
   }
   const others = candidates.filter((item) => item.roomId !== nightmare.targetRoomId);
   const pool = others.length > 0 ? others : candidates;
-  nightmare.targetRoomId = weightedPick(state, pool);
+  const nextRoomId = weightedPick(state, pool);
+  const changed = nextRoomId !== nightmare.targetRoomId;
+  nightmare.targetRoomId = nextRoomId;
+  nightmare.targetType = 'room';
   ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
+  if (changed) {
+    nightmare.state = 'move';
+    nightmare.path = [];
+    ns.repathAt = 0;
+  }
   const def = getNightmare(nightmare.type);
   if (nightmare.targetRoomId === state.player.roomId) {
     pushEvent(state, `${def.name} 转向你的房间。`, 'attack');
@@ -229,19 +258,36 @@ function switchTarget(state, nightmare, ns) {
 }
 
 function ensureTarget(state, nightmare, ns) {
-  if (nightmare.targetRoomId === state.player.roomId) return true;
+  if (state.player && state.player.inBed && state.player.roomId) {
+    if (nightmare.targetRoomId === state.player.roomId) return true;
+  }
   const roommate = state.roommates.find(
-    (rm) => rm.roomId === nightmare.targetRoomId && rm.alive,
+    (rm) => rm.roomId === nightmare.targetRoomId && rm.alive && rm.inBed,
   );
   if (roommate) return true;
-  nightmare.targetRoomId = state.player.roomId;
-  ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
-  return true;
+  if (state.player && state.player.inBed && state.player.roomId) {
+    nightmare.targetRoomId = state.player.roomId;
+    nightmare.targetType = 'room';
+    ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
+    return true;
+  }
+  const aliveRoommate = state.roommates.find((rm) => rm.alive && rm.inBed);
+  if (aliveRoommate) {
+    nightmare.targetRoomId = aliveRoommate.roomId;
+    nightmare.targetType = 'room';
+    ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
+    return true;
+  }
+  nightmare.targetRoomId = null;
+  nightmare.targetType = 'player_roaming';
+  return false;
 }
 
 function enterRetreat(state, nightmare, ns) {
   const def = getNightmare(nightmare.type);
   nightmare.state = 'retreat';
+  nightmare.path = [];
+  ns.repathAt = 0;
   ns.retreatUntil = state.now + CONFIG.nightmare.retreatDuration;
   pushEvent(state, `${def.name} 血量见底，缩回黑暗里舔伤口。`, 'warning');
   pushFx(state, {
@@ -308,11 +354,13 @@ function applyPassives(state, nightmare, ns, def, dt) {
   }
 
   // 终焉形态：持续门伤
-  if (def.id === 'phosphorus' && level >= 14) {
-    damageDoor(state, 10 * dt, { roomId: nightmare.targetRoomId, nightmare, kind: 'dot' });
-  }
-  if (def.id === 'hydrogen_sulfide' && level >= 14) {
-    damageDoor(state, 2 * dt, { roomId: nightmare.targetRoomId, nightmare, kind: 'dot' });
+  if (nightmare.targetRoomId) {
+    if (def.id === 'phosphorus' && level >= 14) {
+      damageDoor(state, 10 * dt, { roomId: nightmare.targetRoomId, nightmare, kind: 'dot' });
+    }
+    if (def.id === 'hydrogen_sulfide' && level >= 14) {
+      damageDoor(state, 2 * dt, { roomId: nightmare.targetRoomId, nightmare, kind: 'dot' });
+    }
   }
 }
 
@@ -369,6 +417,71 @@ function runPeriodicSkills(state, nightmare, ns, def, dt) {
   }
 }
 
+function getNightmareMoveRate(state, nightmare, ns) {
+  if (nightmare.statuses.stunUntil > state.now) return 0;
+  let slow = 0;
+  if (nightmare.statuses.slowUntil > state.now) slow = Math.max(slow, ns.slowPct || 0);
+  if (nightmare.state === 'attack' && nightmare.targetRoomId === state.player.roomId) {
+    slow = Math.max(slow, getPlayerDoorSlow(state));
+  }
+  return Math.max(0.2, 1 - Math.min(0.8, slow));
+}
+
+function checkNightmarePlayerCollision(state, nightmare) {
+  if (!nightmare || nightmare.state === 'dead' || !nightmare.pos) return false;
+  if (!state || !state.player || !state.player.pos || state.result) return false;
+  const hitRadius =
+    CONFIG.boarding.playerCollisionRadius + CONFIG.boarding.nightmareCollisionRadius;
+  const dist = Math.hypot(
+    nightmare.pos.x - state.player.pos.x,
+    nightmare.pos.y - state.player.pos.y,
+  );
+  if (dist > hitRadius) return false;
+
+  if (!state.player.inBed) {
+    finishRun(state, 'defeat', '未上床时被梦魇捕获', { phase: 'result' });
+    return true;
+  }
+
+  const playerRoomState = state.player.roomId && state.rooms?.[state.player.roomId];
+  if (!state.autoBed && playerRoomState && playerRoomState.breached) {
+    finishRun(state, 'defeat', '气密门被击破，梦魇闯入房间捕获了你', { phase: 'result' });
+    return true;
+  }
+  return false;
+}
+
+function stepChaseToward(state, nightmare, ns, goalPos, goalTile, pathOptions, dt) {
+  const rate = getNightmareMoveRate(state, nightmare, ns);
+  if (rate <= 0) return;
+  const speed =
+    (nightmare.moveSpeed || CONFIG.nightmare.moveSpeed) *
+    CONFIG.nightmare.chaseSpeedMult *
+    rate;
+  if (!Array.isArray(nightmare.path) || nightmare.path.length === 0 || state.now >= ns.repathAt) {
+    const path = findPath(state, nightmare.pos, goalTile, {
+      role: 'nightmare',
+      allowUnwalkableStart: true,
+      ...pathOptions,
+    });
+    nightmare.path = path ? path.slice(1) : [];
+    ns.repathAt = state.now + CONFIG.nightmare.repathInterval;
+  }
+  if (nightmare.path.length > 0) {
+    moveEntityAlongPath(state, nightmare, speed, dt);
+    return;
+  }
+  const dx = goalPos.x - nightmare.pos.x;
+  const dy = goalPos.y - nightmare.pos.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > 1e-6) {
+    const step = Math.min(dist, speed * dt);
+    nightmare.pos.x += (dx / dist) * step;
+    nightmare.pos.y += (dy / dist) * step;
+    nightmare.facing = { x: dx / dist, y: dy / dist };
+  }
+}
+
 export function tickNightmares(state, dt) {
   if (!state.activeNightmares.length) return;
   const playerRoomId = state.player.roomId;
@@ -378,6 +491,16 @@ export function tickNightmares(state, dt) {
     if (!nightmare || nightmare.state === 'dead') continue;
     const def = getNightmare(nightmare.type);
     const ns = monsterState(state, nightmare.id);
+
+    // 兼容旧单测：若外部直接把 state 置为 'attack'，将位置同步到目标门外
+    if (nightmare.state === 'attack' && ns.lastState !== 'attack') {
+      const targetMeta = getRoomFloorMeta(nightmare.targetRoomId || playerRoomId);
+      if (targetMeta) {
+        nightmare.pos = { ...targetMeta.doorOutsideWorld };
+        nightmare.path = [];
+      }
+      ns.lastState = 'attack';
+    }
 
     // 压力等级同步（技能由 applyPressureLevels 统一结算）
     if (nightmare.level !== state.pressure.level) {
@@ -397,38 +520,126 @@ export function tickNightmares(state, dt) {
 
     // 回巢判定
     if (
-      nightmare.state === 'attack' &&
+      (nightmare.state === 'attack' || (nightmare.state === 'chase' && state.player.inBed)) &&
       nightmare.maxHp > 0 &&
       nightmare.hp / nightmare.maxHp <= CONFIG.nightmare.retreatHpPct &&
       state.now >= ns.nextRetreatAt
     ) {
-      // 回巢有冷却：持续输出高的玩家可以在它下次逃回前把血磨光
       ns.nextRetreatAt = state.now + 45;
       enterRetreat(state, nightmare, ns);
     }
+
     if (nightmare.state === 'retreat') {
       healPercent(state, nightmare, CONFIG.nightmare.healPerSecondPct, dt);
-      if (state.now >= ns.retreatUntil) {
-        nightmare.state = 'attack';
-        ns.attackTimer = Math.max(0.4, nightmare.attackInterval * 0.6);
-        ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
-        pushEvent(state, `${def.name} 又回到了门外。`, 'attack');
+      const stairPos = FLOORPLAN.stairs.spawn;
+      if (Math.hypot(nightmare.pos.x - stairPos.x, nightmare.pos.y - stairPos.y) > 0.4) {
+        if (!Array.isArray(nightmare.path) || nightmare.path.length === 0 || state.now >= ns.repathAt) {
+          const path = findPath(state, nightmare.pos, stairPos, {
+            role: 'nightmare',
+            allowUnwalkableStart: true,
+          });
+          nightmare.path = path ? path.slice(1) : [];
+          ns.repathAt = state.now + CONFIG.nightmare.repathInterval;
+        }
+        moveEntityAlongPath(state, nightmare, (nightmare.moveSpeed || CONFIG.nightmare.moveSpeed) * 1.1, dt);
       }
+      if (state.now >= ns.retreatUntil) {
+        nightmare.state = state.player.inBed ? 'move' : 'chase';
+        nightmare.path = [];
+        ns.repathAt = 0;
+        nightmare.attackTimer = Math.max(0.4, nightmare.attackInterval * 0.6);
+        ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
+        pushEvent(state, `${def.name} 又回到了走廊。`, 'attack');
+      }
+      ns.lastState = nightmare.state;
       continue;
     }
 
-    // 游荡 → 开始挠门
-    if (nightmare.state === 'roam') {
-      if (state.now >= ns.attackAt) {
-        nightmare.state = 'attack';
-        ns.attackTimer = Math.max(0.4, nightmare.attackInterval * 0.6);
-        ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
-        pushEvent(state, `${def.name} 开始挠门。`, 'attack');
-      }
+    // 未上床玩家：梦魇从楼梯间沿走廊/未锁房间实时寻路追击，实体碰撞才判负
+    if (!state.player.inBed) {
+      nightmare.state = 'chase';
+      nightmare.targetType = 'player_roaming';
+      nightmare.targetRoomId = state.player.currentRoomId || null;
+      stepChaseToward(state, nightmare, ns, state.player.pos, state.player.pos, {}, dt);
+      ns.lastState = nightmare.state;
+      if (checkNightmarePlayerCollision(state, nightmare)) return;
       continue;
     }
 
     ensureTarget(state, nightmare, ns);
+    const targetMeta = getRoomFloorMeta(nightmare.targetRoomId);
+    const targetRoomState = nightmare.targetRoomId ? state.rooms?.[nightmare.targetRoomId] : null;
+
+    // 玩家房门已破（v3 自由模式）：梦魇穿门进入房间绕过隔断直扑床位
+    if (
+      !state.autoBed &&
+      nightmare.targetRoomId === playerRoomId &&
+      targetRoomState &&
+      targetRoomState.breached &&
+      targetMeta
+    ) {
+      nightmare.state = 'chase';
+      nightmare.targetType = 'room_breach';
+      stepChaseToward(
+        state,
+        nightmare,
+        ns,
+        state.player.pos || targetMeta.bedCenterWorld,
+        targetMeta.bedAccessWorld,
+        { allowRoomId: playerRoomId },
+        dt,
+      );
+      ns.lastState = nightmare.state;
+      if (checkNightmarePlayerCollision(state, nightmare)) return;
+      continue;
+    }
+
+    if (nightmare.state === 'chase') {
+      nightmare.state = 'move';
+      nightmare.targetType = 'room';
+      nightmare.path = [];
+      ns.repathAt = 0;
+    }
+
+    // 游荡 / 移动 → 沿走廊寻路至目标门外再开始攻门
+    if (nightmare.state === 'roam' || nightmare.state === 'move') {
+      nightmare.state = 'move';
+      const goal = targetMeta ? targetMeta.doorOutsideWorld : FLOORPLAN.stairs.spawn;
+      if (Math.hypot(nightmare.pos.x - goal.x, nightmare.pos.y - goal.y) <= CONFIG.nightmare.attackRange) {
+        nightmare.pos = { x: goal.x, y: goal.y };
+        nightmare.state = 'attack';
+        nightmare.path = [];
+        nightmare.attackTimer = Math.max(0.4, nightmare.attackInterval * 0.6);
+        ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
+        pushEvent(state, `${def.name} 开始挠门。`, 'attack');
+        ns.lastState = nightmare.state;
+        continue;
+      }
+      const rate = getNightmareMoveRate(state, nightmare, ns);
+      if (rate > 0) {
+        const speed = (nightmare.moveSpeed || CONFIG.nightmare.moveSpeed) * rate;
+        if (!Array.isArray(nightmare.path) || nightmare.path.length === 0 || state.now >= ns.repathAt) {
+          const path = findPath(state, nightmare.pos, goal, {
+            role: 'nightmare',
+            allowUnwalkableStart: true,
+          });
+          nightmare.path = path ? path.slice(1) : [];
+          ns.repathAt = state.now + CONFIG.nightmare.repathInterval;
+        }
+        moveEntityAlongPath(state, nightmare, speed, dt);
+        if (Math.hypot(nightmare.pos.x - goal.x, nightmare.pos.y - goal.y) <= CONFIG.nightmare.attackRange) {
+          nightmare.pos = { x: goal.x, y: goal.y };
+          nightmare.state = 'attack';
+          nightmare.path = [];
+          nightmare.attackTimer = Math.max(0.4, nightmare.attackInterval * 0.6);
+          ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
+          pushEvent(state, `${def.name} 开始挠门。`, 'attack');
+        }
+      }
+      ns.lastState = nightmare.state;
+      continue;
+    }
+
     runPeriodicSkills(state, nightmare, ns, def, dt);
     tickDots(state, nightmare, ns, dt);
 
@@ -465,7 +676,23 @@ export function tickNightmares(state, dt) {
       }
     }
 
-    if (state.now >= ns.nextSwitchAt) switchTarget(state, nightmare, ns);
+    if (
+      !state.autoBed &&
+      nightmare.targetRoomId === playerRoomId &&
+      state.player.doorHp <= 0 &&
+      targetRoomState &&
+      targetRoomState.breached
+    ) {
+      nightmare.state = 'chase';
+      nightmare.targetType = 'room_breach';
+      nightmare.path = [];
+      ns.repathAt = 0;
+      pushEvent(state, `${def.name} 撞破了气密门，冲进了宿舍！`, 'warning');
+    } else if (state.now >= ns.nextSwitchAt) {
+      switchTarget(state, nightmare, ns);
+    }
+
+    ns.lastState = nightmare.state;
   }
 }
 
@@ -507,8 +734,8 @@ export function tickMinions(state, dt) {
   for (const minion of state.minions) {
     if (!minion.alive) continue;
     const roomAlive =
-      minion.targetRoomId === state.player.roomId ||
-      state.roommates.some((rm) => rm.roomId === minion.targetRoomId && rm.alive);
+      (state.player.inBed && minion.targetRoomId === state.player.roomId) ||
+      state.roommates.some((rm) => rm.roomId === minion.targetRoomId && rm.alive && rm.inBed);
     if (!roomAlive) {
       minion.alive = false;
       continue;
@@ -671,4 +898,3 @@ export function hasPendingNightmare(state) {
   if (difficulty.secondary && !internals.secondarySpawned) return true;
   return false;
 }
-

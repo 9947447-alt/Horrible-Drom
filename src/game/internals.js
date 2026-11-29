@@ -9,8 +9,9 @@ function createInternals(state) {
   const buildingCount = Array.isArray(state.buildings) ? state.buildings.length : 0;
   return {
     rng: createRng(normalizeSeed(state.seed)),
-    // 室友网络使用独立随机流，避免改变 v1 战斗的随机序列（v1 行为不回归）
+    // 室友网络与 AI 决策使用独立随机流，避免改变 v1 战斗的随机序列（v1 行为不回归）
     socialRng: createRng(normalizeSeed(`${state.seed}:social`)),
+    roommateRng: createRng(normalizeSeed(`${state.seed}:roommates`)),
     // 自增 id 计数器
     buildingSeq: Math.max(1, buildingCount),
     nightmareSeq: 0,
@@ -61,6 +62,10 @@ export function getInternals(state) {
 
 export function random(state) {
   return getInternals(state).rng();
+}
+
+export function roommateRandom(state) {
+  return getInternals(state).roommateRng();
 }
 
 // 闭区间随机整数
@@ -146,6 +151,8 @@ export function monsterState(state, nightmareId) {
       splitCount: 0,
       dots: [],
       pendingExplosion: null,
+      lastState: 'roam',
+      repathAt: 0,
     };
     internals.monsters.set(nightmareId, entry);
   }
@@ -166,7 +173,14 @@ export function roommateState(state, roommateId) {
   const internals = getInternals(state);
   let entry = internals.roommateStates.get(roommateId);
   if (!entry) {
-    entry = { timer: 0 };
+    entry = {
+      timer: 0,
+      aiTimer: 0.6,
+      buildingSeq: 1,
+      offenseBonus: 0,
+      towers: new Map(),
+      atm: new Map(),
+    };
     internals.roommateStates.set(roommateId, entry);
   }
   return entry;

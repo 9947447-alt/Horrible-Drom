@@ -2,6 +2,17 @@
 
 const KEY = 'horrible-dorm-reaction-v1';
 
+const GRADE_RANK = { S: 5, A: 4, B: 3, C: 2, D: 1 };
+
+export function pickBetterGrade(current, candidate) {
+  const cur = typeof current === 'string' ? current.trim().toUpperCase() : '';
+  const next = typeof candidate === 'string' ? candidate.trim().toUpperCase() : '';
+  const nextRank = GRADE_RANK[next] || 0;
+  if (!nextRank) return cur;
+  const curRank = GRADE_RANK[cur] || 0;
+  return nextRank > curRank ? next : cur;
+}
+
 export const DEFAULT_SETTINGS = {
   volume: 0.55,
   muted: false,
@@ -62,14 +73,6 @@ export function saveSave({ settings, records }) {
   }
 }
 
-export function resetSave() {
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    // ignore
-  }
-}
-
 export function recordRun(records, { difficulty, result, nightElapsed, grade }) {
   const next = clone(records || DEFAULT_RECORDS);
   next.runs += 1;
@@ -81,19 +84,10 @@ export function recordRun(records, { difficulty, result, nightElapsed, grade }) 
     const night = Math.round(nightElapsed || 0);
     if (night > bucket.bestNight) bucket.bestNight = night;
     if (night > next.bestNight) next.bestNight = night;
-    if (result.grade && (!next.bestGrade || result.grade < next.bestGrade)) next.bestGrade = result.grade;
+    next.bestGrade = pickBetterGrade(next.bestGrade, grade || result.grade);
   }
   return next;
 }
-
-export function formatNight(seconds) {
-  const s = Math.max(0, Math.round(seconds || 0));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-}
-
 
 // 把新成就写入 records，返回真正新增的 id。
 export function mergeAchievements(records, ids = [], at = Date.now()) {
@@ -119,7 +113,7 @@ export function recordDaily(records, key, { result, nightElapsed, grade }) {
     bucket.wins += 1;
     const night = Math.round(nightElapsed || 0);
     if (night > bucket.bestNight) bucket.bestNight = night;
-    if (grade && (!bucket.bestGrade || grade < bucket.bestGrade)) bucket.bestGrade = grade;
+    bucket.bestGrade = pickBetterGrade(bucket.bestGrade, grade || result?.grade);
   }
   next.daily[key] = bucket;
   return next;

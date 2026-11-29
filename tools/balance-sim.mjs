@@ -8,7 +8,7 @@ import {
 import {
   CONFIG, DIFFICULTIES, ROOMS, getRoom, isBuildableTile,
   getBuildCost, getUpgradeCost, getAcidBuildCost, getAcidStats, getBuildingStats,
-  getSpecialStats,
+  getSpecialStats, getBedUpgradeCost, getDoorUpgradeCost,
 } from '../src/content/index.js';
 
 const argv = process.argv.slice(2);
@@ -20,6 +20,7 @@ const RUNS = Number(arg('runs', '20'));
 const DIFFICULTY = arg('difficulty', 'normal');
 const STRATEGY = arg('strategy', 'mixed');
 const ROOM_ID = arg('room', 'room-301');
+const CORRIDOR = argv.includes('--corridor');
 
 // 调参覆盖（仅模拟进程内，不写文件）：--base-hp 2200 --base-dmg 16 --interval 1.8 --normal-hp 1.2 等
 for (const [key, value] of Object.entries({
@@ -27,7 +28,7 @@ for (const [key, value] of Object.entries({
 })) {
   if (value !== undefined && value !== '') CONFIG.nightmare[key] = Number(value);
 }
-for (const diff of ['easy', 'normal', 'nightmare']) {
+for (const diff of ['easy', 'normal', 'nightmare', 'abyss']) {
   const hp = arg(`${diff}-hp`); const dmg = arg(`${diff}-dmg`);
   if (hp) DIFFICULTIES[diff].hpMult = Number(hp);
   if (dmg) DIFFICULTIES[diff].dmgMult = Number(dmg);
@@ -138,16 +139,16 @@ function act(state, strategy) {
   }
 
   // 2) 门 / 床
-  const doorCost = { dream: CONFIG.door.upgradeCost[p.doorLevel] || 0, reagent: CONFIG.door.upgradeReagent[p.doorLevel] || 0 };
-  const bedCost = { dream: CONFIG.bed.upgradeCost[p.bedLevel] || 0, reagent: 0 };
+  const doorCost = getDoorUpgradeCost(p.doorLevel);
+  const bedCost = getBedUpgradeCost(p.bedLevel);
   const gate = CONFIG.bed.doorGate[p.bedLevel + 1];
-  if (p.doorLevel < 8 && doorCost.dream > 0 && canAfford(state, doorCost)) {
+  if (doorCost && canAfford(state, doorCost)) {
     if (doorRatio < 0.75 || p.doorLevel < (gate || 99) - 1 || p.dream > doorCost.dream * 2.1) {
       const r = upgradeDoor(state);
       if (r.ok) return;
     }
   }
-  if (p.bedLevel < CONFIG.bed.maxLevel && canAfford(state, bedCost)) {
+  if (bedCost && canAfford(state, bedCost)) {
     const nextGate = CONFIG.bed.doorGate[p.bedLevel + 1];
     if (!nextGate || p.doorLevel >= nextGate) {
       const r = upgradeBed(state);
@@ -246,7 +247,7 @@ function act(state, strategy) {
 }
 
 function runSeed(seed) {
-  const state = createRun({ roomId: ROOM_ID, difficulty: DIFFICULTY, seed });
+  const state = createRun({ roomId: ROOM_ID, difficulty: DIFFICULTY, seed, autoBed: !CORRIDOR });
   let actionClock = 0;
   let lastAction = -1;
   const dt = 0.2;

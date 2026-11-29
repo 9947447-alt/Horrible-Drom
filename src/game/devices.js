@@ -8,7 +8,9 @@ import { hasReaction } from './reactions.js';
 
 // 冷凝器 + 低温凝析对玩家门口梦魇的总减速（取最强值，不叠加）。
 export function getPlayerDoorSlow(state) {
+  if (!state || !state.player || !state.player.inBed || !state.roomId) return 0;
   const point = doorPoint(state);
+  if (!point) return 0;
   const bonus = hasReaction(state, 'low_temp_condensation') ? 0.12 : 0;
   let slow = 0;
   for (const building of state.buildings) {
@@ -22,7 +24,9 @@ export function getPlayerDoorSlow(state) {
 
 // 通风柜对玩家威胁的削减（降低梦魇切换目标时选中玩家的权重）。
 export function getVentThreatReduction(state) {
+  if (!state || !state.player || !state.player.inBed || !state.roomId) return 0;
   const point = doorPoint(state);
+  if (!point) return 0;
   let reduction = 0;
   for (const building of state.buildings) {
     if (building.type !== 'vent' || building.disabledUntil > state.now) continue;
@@ -34,8 +38,9 @@ export function getVentThreatReduction(state) {
 }
 
 export function tickDevices(state, dt) {
-  if (!state.buildings.length) return;
+  if (!state || !state.player || !state.player.inBed || !state.roomId || !state.buildings.length) return;
   const point = doorPoint(state);
+  if (!point) return;
   const barrier = hasReaction(state, 'neutralization_barrier');
   const condensation = hasReaction(state, 'low_temp_condensation');
 

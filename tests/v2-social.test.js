@@ -26,7 +26,7 @@ import {
 // ------------------------------ 测试辅助 ------------------------------
 
 function makeRun(overrides = {}) {
-  return createRun({ roomId: 'room-301', difficulty: 'normal', seed: 7, ...overrides });
+  return createRun({ roomId: 'room-301', difficulty: 'normal', seed: 7, autoBed: true, ...overrides });
 }
 
 function protectDoor(state, hp = 1e9) {
@@ -118,6 +118,7 @@ test('每日 createRun：使用 daily.seed、固定普通难度、应用修饰�
     seed: 999,
     mode: 'daily',
     daily: plan,
+    autoBed: true,
   });
 
   assert.equal(state.mode, 'daily');
@@ -136,7 +137,7 @@ test('每日 createRun：使用 daily.seed、固定普通难度、应用修饰�
   assert.equal(state.player.doorHp, state.player.doorMaxHp);
 
   // 同一天：不管传入什么 seed，实际 seed / 梦魇预览都由 daily 决定
-  const other = createRun({ roomId: 'room-301', seed: 1, mode: 'daily', daily: plan });
+  const other = createRun({ roomId: 'room-301', seed: 1, mode: 'daily', daily: plan, autoBed: true });
   assert.equal(other.seed, state.seed);
   assert.deepEqual(other.nightmarePreview, state.nightmarePreview);
 });
@@ -154,7 +155,7 @@ test('每日固定日期 plan 稳定：同日期同 seed，不同日期不同 se
   assert.equal(planA.modifierIds.length, 2);
 
   function play(seed) {
-    const state = createRun({ roomId: 'room-301', seed, mode: 'daily', daily: planA });
+    const state = createRun({ roomId: 'room-301', seed, mode: 'daily', daily: planA, autoBed: true });
     protectDoor(state, 1e9);
     state.player.dream = 500;
     advance(state, CONFIG.prepDuration + 100, 0.5); // 夜晚约 100 秒：求援生成/过期都在内
@@ -173,6 +174,7 @@ test('每日修饰词对接经济 / 门耐久 / 天亮时间 / 梦魇 HP，且�
     seed: 7,
     mode: 'daily',
     daily: { key: 't', seed: 7, modifierIds: ['thin_air'] },
+    autoBed: true,
   });
   advance(classic, 10);
   advance(thinAir, 10);
@@ -185,6 +187,7 @@ test('每日修饰词对接经济 / 门耐久 / 天亮时间 / 梦魇 HP，且�
     roomId: 'room-301',
     mode: 'daily',
     daily: { key: 't', seed: 7, modifierIds: ['brittle'] },
+    autoBed: true,
   });
   assert.equal(brittle.player.doorMaxHp, Math.round(CONFIG.door.hp[1] * 0.85));
   assert.equal(brittle.player.doorHp, brittle.player.doorMaxHp);
@@ -194,6 +197,7 @@ test('每日修饰词对接经济 / 门耐久 / 天亮时间 / 梦魇 HP，且�
     roomId: 'room-301',
     mode: 'daily',
     daily: { key: 't', seed: 7, modifierIds: ['long_night'] },
+    autoBed: true,
   });
   assert.equal(longNight.dawnAt, DIFFICULTIES.normal.dawnSeconds + 45);
 
@@ -208,6 +212,7 @@ test('每日修饰词对接经济 / 门耐久 / 天亮时间 / 梦魇 HP，且�
     mode: 'daily',
     nightmareId,
     daily: { key: 't', seed: 9, modifierIds: ['high_pressure'] },
+    autoBed: true,
   });
   protectDoor(boosted);
   advance(boosted, boosted.spawnAt + 2);
@@ -552,7 +557,7 @@ test('求援/遗物所有无效操作返回 {ok:false,error} 且不抛异常', (
 test('每日 + 社交全流程同 seed 可复现（求援生成、过期、遗物）', () => {
   const plan = getDailyPlan(new Date(2026, 9, 25));
   function play() {
-    const state = createRun({ roomId: 'room-301', seed: 424242, mode: 'daily', daily: plan });
+    const state = createRun({ roomId: 'room-301', seed: 424242, mode: 'daily', daily: plan, autoBed: true });
     protectDoor(state, 1e9);
     state.player.dream = 1000;
     state.player.reagent = 100;

@@ -1,7 +1,7 @@
-// 程序化“纸雕 + 墨线”绘制工具：软光、阴影、纸纹、笔触、火焰、裂纹、标牌。
+// 程序化“暗纸 + 惊悚手绘线稿”绘制工具：软光、阴影、纸纹、抖动笔触、火焰、裂纹、标牌。
 // 这里不保存画面状态，全部函数只依赖传入的 ctx 与参数；精灵缓存是只读的。
 
-import { TAU, clamp, lerp, hash01, rgba, mixColor, darken, lighten, rngFrom } from './util.js';
+import { TAU, clamp, lerp, hash01, rgba, darken, lighten, rngFrom } from './util.js';
 import { FONT_SANS, FONT_SERIF } from './themes.js';
 import { tracePolygon } from './layout.js';
 
@@ -31,7 +31,7 @@ export function getGlowSprite(color, size = 96) {
   const hit = glowCache.get(key);
   if (hit) return hit;
   const c = makeCanvas(size, size);
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   if (ctx) {
     const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
     g.addColorStop(0, rgba(color, 0.95));
@@ -61,7 +61,7 @@ export function getShadowSprite() {
   if (shadowSprite) return shadowSprite;
   const size = 128;
   const c = makeCanvas(size, size);
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   if (ctx) {
     const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
     g.addColorStop(0, 'rgba(0,0,0,0.62)');
@@ -88,7 +88,7 @@ export function getGrainTile(seed = 7, size = 128) {
   const hit = GRAIN_CACHE.get(key);
   if (hit) return hit;
   const c = makeCanvas(size, size);
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   if (ctx && typeof ctx.createImageData === 'function') {
     const img = ctx.createImageData(size, size);
     const rand = rngFrom(seed);
@@ -108,6 +108,291 @@ export function getGrainTile(seed = 7, size = 128) {
   return c;
 }
 
+// ---------------- 惊悚手绘线稿图元（2D 俯视统一风格） ----------------
+
+function resolveSketchFrame(now, reducedMotion) {
+  if (reducedMotion) return 0;
+  const t = Number(now);
+  if (!Number.isFinite(t) || t <= 0) return 0;
+  // 低帧率（约 6fps）手绘铅笔线抖动感
+  return Math.floor(t * 6);
+}
+
+function buildSketchSegmentPoints(x1, y1, x2, y2, seed, amp, frame, segments) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  const segs = segments ?? clamp(Math.round(len / 18), 2, 12);
+  if (len < 1e-3) return [{ x: x1, y: y1 }, { x: x2, y: y2 }];
+  const nx = -dy / len;
+  const ny = dx / len;
+  const pts = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const endFade = i === 0 || i === segs ? 0.35 : 1;
+    const perp = (hash01(seed, frame, i, 1) - 0.5) * 2 * amp * endFade;
+    const along = (hash01(seed, frame, i, 2) - 0.5) * amp * 0.45 * endFade;
+    pts.push({
+      x: lerp(x1, x2, t) + nx * perp + (dx / len) * along,
+      y: lerp(y1, y2, t) + ny * perp + (dy / len) * along,
+    });
+  }
+  return pts;
+}
+
+function strokePointChain(ctx, pts) {
+  if (!pts || pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) {
+    ctx.lineTo(pts[i].x, pts[i].y);
+  }
+  ctx.stroke();
+}
+
+/**
+ * 惊悚手绘抖动线段。
+ * opts: { seed, amp, now, reducedMotion, doublePass, color, lineWidth, dash, alpha, segments }
+ */
+export function sketchLine(ctx, x1, y1, x2, y2, opts = {}) {
+  const seed = opts.seed ?? 1;
+  const amp = opts.amp ?? 1.1;
+  const frame = resolveSketchFrame(opts.now, opts.reducedMotion);
+  const doublePass = opts.doublePass ?? true;
+  const color = opts.color || '#ebe2cc';
+  const lineWidth = opts.lineWidth ?? 1.25;
+  const alpha = opts.alpha ?? 1;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = color;
+  if (Array.isArray(opts.dash)) ctx.setLineDash(opts.dash);
+
+  const pts1 = buildSketchSegmentPoints(x1, y1, x2, y2, seed, amp, frame, opts.segments);
+  ctx.globalAlpha *= clamp(alpha, 0, 1);
+  ctx.lineWidth = lineWidth;
+  strokePointChain(ctx, pts1);
+
+  if (doublePass) {
+    const pts2 = buildSketchSegmentPoints(x1, y1, x2, y2, seed + 37, amp * 1.3, frame, opts.segments);
+    ctx.globalAlpha *= 0.48;
+    ctx.lineWidth = Math.max(0.5, lineWidth * 0.72);
+    strokePointChain(ctx, pts2);
+  }
+  ctx.restore();
+}
+
+/**
+ * 惊悚手绘抖动矩形。
+ * opts: { fill, fillAlpha, color, lineWidth, seed, amp, now, reducedMotion, doublePass, dash, alpha }
+ */
+export function sketchRect(ctx, x, y, w, h, opts = {}) {
+  const seed = opts.seed ?? 11;
+  const amp = opts.amp ?? 1.1;
+  const frame = resolveSketchFrame(opts.now, opts.reducedMotion);
+  const alpha = opts.alpha ?? 1;
+
+  if (opts.fill) {
+    ctx.save();
+    ctx.globalAlpha *= clamp(opts.fillAlpha ?? alpha, 0, 1);
+    ctx.fillStyle = opts.fill;
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+  }
+
+  if (opts.lineWidth === 0 || opts.color === 'none') return;
+
+  const corners = [
+    {
+      x: x + (hash01(seed, frame, 1, 1) - 0.5) * amp * 0.9,
+      y: y + (hash01(seed, frame, 1, 2) - 0.5) * amp * 0.9,
+    },
+    {
+      x: x + w + (hash01(seed, frame, 2, 1) - 0.5) * amp * 0.9,
+      y: y + (hash01(seed, frame, 2, 2) - 0.5) * amp * 0.9,
+    },
+    {
+      x: x + w + (hash01(seed, frame, 3, 1) - 0.5) * amp * 0.9,
+      y: y + h + (hash01(seed, frame, 3, 2) - 0.5) * amp * 0.9,
+    },
+    {
+      x: x + (hash01(seed, frame, 4, 1) - 0.5) * amp * 0.9,
+      y: y + h + (hash01(seed, frame, 4, 2) - 0.5) * amp * 0.9,
+    },
+  ];
+  for (let i = 0; i < 4; i++) {
+    const a = corners[i];
+    const b = corners[(i + 1) % 4];
+    sketchLine(ctx, a.x, a.y, b.x, b.y, {
+      ...opts,
+      seed: seed + i * 19,
+      alpha,
+    });
+  }
+}
+
+/**
+ * 惊悚手绘抖动多边形。
+ * opts: { fill, fillAlpha, close, color, lineWidth, seed, amp, now, reducedMotion, doublePass, dash, alpha }
+ */
+export function sketchPoly(ctx, points, opts = {}) {
+  if (!points || points.length < 2) return;
+  const close = opts.close ?? true;
+  const seed = opts.seed ?? 23;
+  const alpha = opts.alpha ?? 1;
+
+  if (opts.fill && points.length >= 3) {
+    ctx.save();
+    ctx.globalAlpha *= clamp(opts.fillAlpha ?? alpha, 0, 1);
+    fillPoly(ctx, points, opts.fill);
+    ctx.restore();
+  }
+
+  if (opts.lineWidth === 0 || opts.color === 'none') return;
+
+  const count = close ? points.length : points.length - 1;
+  for (let i = 0; i < count; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    sketchLine(ctx, a.x, a.y, b.x, b.y, {
+      ...opts,
+      seed: seed + i * 17,
+      alpha,
+    });
+  }
+}
+
+/**
+ * 惊悚手绘圆。
+ * opts: { fill, fillAlpha, color, lineWidth, seed, amp, now, reducedMotion, doublePass, dash, alpha, segments }
+ */
+export function sketchCircle(ctx, cx, cy, r, opts = {}) {
+  const radius = Math.max(0.5, Number(r) || 0.5);
+  const seed = opts.seed ?? 31;
+  const amp = opts.amp ?? clamp(radius * 0.08, 0.5, 1.8);
+  const frame = resolveSketchFrame(opts.now, opts.reducedMotion);
+  const segs = opts.segments ?? clamp(Math.round(radius * 0.9), 10, 28);
+  const doublePass = opts.doublePass ?? true;
+  const color = opts.color || '#ebe2cc';
+  const lineWidth = opts.lineWidth ?? 1.25;
+  const alpha = opts.alpha ?? 1;
+
+  const makeRing = (passSeed, passAmp) => {
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * TAU;
+      const dr = (hash01(passSeed, frame, i, 3) - 0.5) * 2 * passAmp;
+      pts.push({
+        x: cx + Math.cos(a) * (radius + dr),
+        y: cy + Math.sin(a) * (radius + dr),
+      });
+    }
+    return pts;
+  };
+
+  const traceSmoothRing = (pts) => {
+    const n = pts.length;
+    ctx.beginPath();
+    const firstMidX = (pts[n - 1].x + pts[0].x) * 0.5;
+    const firstMidY = (pts[n - 1].y + pts[0].y) * 0.5;
+    ctx.moveTo(firstMidX, firstMidY);
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      const next = pts[(i + 1) % n];
+      ctx.quadraticCurveTo(p.x, p.y, (p.x + next.x) * 0.5, (p.y + next.y) * 0.5);
+    }
+    ctx.closePath();
+  };
+
+  const ring1 = makeRing(seed, amp);
+
+  if (opts.fill) {
+    ctx.save();
+    ctx.globalAlpha *= clamp(opts.fillAlpha ?? alpha, 0, 1);
+    traceSmoothRing(ring1);
+    ctx.fillStyle = opts.fill;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  if (opts.lineWidth === 0 || opts.color === 'none') return;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = color;
+  if (Array.isArray(opts.dash)) ctx.setLineDash(opts.dash);
+
+  ctx.globalAlpha *= clamp(alpha, 0, 1);
+  ctx.lineWidth = lineWidth;
+  traceSmoothRing(ring1);
+  ctx.stroke();
+
+  if (doublePass) {
+    const ring2 = makeRing(seed + 43, amp * 1.25);
+    ctx.globalAlpha *= 0.45;
+    ctx.lineWidth = Math.max(0.5, lineWidth * 0.72);
+    traceSmoothRing(ring2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * 斜线排线阴影矩形（墙体/隔断/暗区）。
+ * opts: { color, spacing, lineWidth, angle, cross, seed, amp, now, reducedMotion, alpha }
+ */
+export function sketchHatchRect(ctx, x, y, w, h, opts = {}) {
+  if (w <= 0 || h <= 0) return;
+  const color = opts.color || 'rgba(220,208,184,0.22)';
+  const spacing = Math.max(2.5, opts.spacing ?? 6);
+  const lineWidth = opts.lineWidth ?? 0.9;
+  const angle = opts.angle ?? Math.PI / 4;
+  const cross = Boolean(opts.cross);
+  const seed = opts.seed ?? 41;
+  const amp = opts.amp ?? 0.65;
+  const frame = resolveSketchFrame(opts.now, opts.reducedMotion);
+  const alpha = opts.alpha ?? 1;
+
+  const drawPass = (passAngle, passSeed) => {
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    const diag = Math.hypot(w, h) * 0.65;
+    const cos = Math.cos(passAngle);
+    const sin = Math.sin(passAngle);
+    const nx = -sin;
+    const ny = cos;
+    const steps = Math.ceil((diag * 2) / spacing);
+
+    for (let i = -steps; i <= steps; i++) {
+      const offset = i * spacing;
+      const ox = cx + nx * offset;
+      const oy = cy + ny * offset;
+      const j1 = (hash01(passSeed, frame, i, 1) - 0.5) * amp;
+      const j2 = (hash01(passSeed, frame, i, 2) - 0.5) * amp;
+      ctx.beginPath();
+      ctx.moveTo(ox - cos * diag + nx * j1, oy - sin * diag + ny * j1);
+      ctx.lineTo(ox + cos * diag + nx * j2, oy + sin * diag + ny * j2);
+      ctx.globalAlpha = alpha * (0.55 + 0.45 * hash01(passSeed, i, 7));
+      ctx.stroke();
+    }
+  };
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth;
+  ctx.lineCap = 'round';
+  drawPass(angle, seed);
+  if (cross) {
+    drawPass(angle + Math.PI * 0.5, seed + 97);
+  }
+  ctx.restore();
+}
+
 // ---------------- 基础形状 ----------------
 
 export { tracePolygon };
@@ -119,14 +404,6 @@ export function fillPoly(ctx, points, fill) {
   ctx.fill();
 }
 
-export function strokePoly(ctx, points, color, width = 1, close = true) {
-  if (!points || points.length < 2) return;
-  tracePolygon(ctx, points, close);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.stroke();
-}
-
 export function line(ctx, x1, y1, x2, y2, color, width = 1) {
   ctx.beginPath();
   ctx.moveTo(x1, y1);
@@ -134,18 +411,6 @@ export function line(ctx, x1, y1, x2, y2, color, width = 1) {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
   ctx.stroke();
-}
-
-export function dashedLine(ctx, x1, y1, x2, y2, color, width = 1, dash = [4, 4]) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.setLineDash(dash);
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.stroke();
-  ctx.restore();
 }
 
 export function roundRectPath(ctx, x, y, w, h, r = 3) {
@@ -202,25 +467,6 @@ export function roughPolyPath(ctx, points, seed = 1, wobble = 1.2, close = true)
     else ctx.lineTo(p.x + jx, p.y + jy);
   }
   if (close) ctx.closePath();
-}
-
-/** 两遍轻微错位的描边，模拟铅笔/墨线的手感。 */
-export function roughStroke(ctx, points, seed, opts = {}) {
-  const width = opts.width ?? 1.4;
-  const color = opts.color ?? 'rgba(10,8,6,0.55)';
-  const wobble = opts.wobble ?? 1.6;
-  const passes = opts.passes ?? 2;
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (let p = 0; p < passes; p++) {
-    ctx.globalAlpha = (opts.alpha ?? 0.7) * (p === 0 ? 1 : 0.5);
-    roughPolyPath(ctx, points, seed + p * 17, wobble * (p ? 1.5 : 1), opts.close ?? true);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width * (p ? 0.7 : 1);
-    ctx.stroke();
-  }
-  ctx.restore();
 }
 
 /** 斜线阴影填充（静态层用）。 */
@@ -305,7 +551,7 @@ export function crackLine(ctx, x, y, angle, length, color, width = 1, seed = 1, 
 /** 火焰：多层舌状路径，供鬼火/燃烧器使用。 */
 export function flameShape(ctx, x, baseY, w, h, t, seed = 1, colors = {}) {
   const hot = colors.hot || '#f3ffe0';
-  const mid = colors.mid || '#a8ff9e';
+  const mid = colors.mid || '#9eff6a';
   const low = colors.low || '#3f9a50';
   const layers = [
     { k: 1, color: low, alpha: 0.85 },
@@ -384,28 +630,10 @@ export function cobweb(ctx, x, y, radius, color, alpha = 0.18, seed = 1) {
   ctx.restore();
 }
 
-/** 墙纸剥落/石膏斑块。 */
-export function plasterPatch(ctx, cx, cy, rx, ry, color, alpha, seed = 1, points = 14) {
-  ctx.save();
-  ctx.beginPath();
-  for (let i = 0; i < points; i++) {
-    const a = (i / points) * TAU;
-    const k = 0.62 + hash01(seed, i, 1) * 0.5;
-    const x = cx + Math.cos(a) * rx * k;
-    const y = cy + Math.sin(a) * ry * k;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.fillStyle = rgba(color, alpha);
-  ctx.fill();
-  ctx.restore();
-}
-
 /** 纸片/胶带/标签：带一点撕裂与折痕。 */
 export function paperTag(ctx, x, y, w, h, angle, opts = {}) {
-  const fill = opts.fill || '#e8dcc0';
-  const edge = opts.edge || 'rgba(84,64,40,0.5)';
+  const fill = opts.fill || '#e4d8ba';
+  const edge = opts.edge || 'rgba(40,32,22,0.7)';
   const fold = opts.fold || 'rgba(60,44,26,0.18)';
   const tear = opts.tear ?? 1.2;
   ctx.save();
@@ -418,7 +646,7 @@ export function paperTag(ctx, x, y, w, h, angle, opts = {}) {
   ctx.lineTo(-w / 2 + (hash01(w, h, 3) - 0.5) * tear * 2, h / 2 - (hash01(w, h, 4) - 0.5) * tear);
   ctx.closePath();
   ctx.fillStyle = fill;
-  ctx.shadowColor = opts.shadow || 'rgba(0,0,0,0.32)';
+  ctx.shadowColor = opts.shadow || 'rgba(0,0,0,0.38)';
   ctx.shadowBlur = opts.shadowBlur ?? 3;
   ctx.shadowOffsetY = opts.shadowOffsetY ?? 1.5;
   ctx.fill();
@@ -434,19 +662,6 @@ export function paperTag(ctx, x, y, w, h, angle, opts = {}) {
   ctx.lineTo(w / 2 - 2, -h / 2 + 2);
   ctx.strokeStyle = fold;
   ctx.stroke();
-  ctx.restore();
-}
-
-/** 胶带。 */
-export function tapeStrip(ctx, x, y, w, h, angle, color = 'rgba(232,220,188,0.5)') {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle || 0);
-  ctx.fillStyle = color;
-  ctx.fillRect(-w / 2, -h / 2, w, h);
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = 0.7;
-  ctx.strokeRect(-w / 2, -h / 2, w, h);
   ctx.restore();
 }
 
@@ -466,24 +681,16 @@ export function drawText(ctx, str, x, y, opts = {}) {
     ctx.lineWidth = opts.strokeWidth ?? Math.max(2, size * 0.22);
     ctx.strokeText(str, x, y);
   }
-  ctx.fillStyle = opts.color || '#f3e7cf';
+  ctx.fillStyle = opts.color || '#ebe2cc';
   ctx.fillText(str, x, y);
   ctx.restore();
-}
-
-/** 中文竖排（用于门牌/告示）。 */
-export function drawVerticalText(ctx, chars, x, y, size, opts = {}) {
-  const step = opts.step ?? size * 1.15;
-  for (let i = 0; i < chars.length; i++) {
-    drawText(ctx, chars[i], x, y + i * step, { ...opts, size });
-  }
 }
 
 /** 一张小纸牌（等级标签、门牌等）。 */
 export function drawTag(ctx, x, y, width, height, text, opts = {}) {
   const angle = opts.angle || 0;
   paperTag(ctx, x, y, width, height, angle, {
-    fill: opts.fill || '#e8dcc0',
+    fill: opts.fill || '#e4d8ba',
     tear: 0.8,
     shadowBlur: 2,
   });
@@ -496,33 +703,10 @@ export function drawTag(ctx, x, y, width, height, text, opts = {}) {
   }
   drawText(ctx, text, opts.bar ? 1.5 : 0, 0.5, {
     size: opts.size ?? Math.max(9, height * 0.56),
-    color: opts.color || '#3a2c1c',
+    color: opts.color || '#221a12',
     weight: opts.weight ?? 700,
     font: opts.font || FONT_SANS,
   });
-  ctx.restore();
-}
-
-/** 水平纸带横幅（技能名/反应名）。 */
-export function drawBanner(ctx, x, y, text, color, opts = {}) {
-  ctx.save();
-  const size = opts.size ?? 12;
-  ctx.font = `700 ${size}px ${FONT_SANS}`;
-  const tw = ctx.measureText(text).width;
-  const padX = size * 0.7;
-  const w = tw + padX * 2;
-  const h = size * 1.9;
-  ctx.globalAlpha *= opts.alpha ?? 1;
-  ctx.fillStyle = 'rgba(11,17,27,0.82)';
-  roundRect(ctx, x - w / 2, y - h / 2, w, h, h / 2, 'rgba(11,17,27,0.82)');
-  ctx.strokeStyle = rgba(color, 0.65);
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(x - w / 2 + h * 0.45, y, h * 0.18, 0, TAU);
-  ctx.fillStyle = color;
-  ctx.fill();
-  drawText(ctx, text, x + h * 0.12, y + 0.5, { size, color, weight: 700 });
   ctx.restore();
 }
 
@@ -533,7 +717,7 @@ export function dashedEllipse(ctx, cx, cy, rx, ry, opts = {}) {
   ctx.ellipse(cx, cy, Math.max(1, rx), Math.max(1, ry), 0, 0, TAU);
   ctx.setLineDash(opts.dash || [5, 6]);
   ctx.lineDashOffset = opts.offset || 0;
-  ctx.strokeStyle = opts.color || 'rgba(244,234,212,0.4)';
+  ctx.strokeStyle = opts.color || 'rgba(235,226,204,0.42)';
   ctx.lineWidth = opts.width ?? 1.2;
   ctx.globalAlpha *= opts.alpha ?? 1;
   ctx.stroke();
@@ -556,23 +740,7 @@ export function lightPool(ctx, cx, cy, rx, ry, color, alpha = 0.25) {
   ctx.restore();
 }
 
-/** 竖直线性渐变填充（墙面）。 */
-export function verticalGradient(ctx, x, y, w, h, stops) {
-  const g = ctx.createLinearGradient(x, y, x, y + h);
-  for (const [pos, color] of stops) g.addColorStop(pos, color);
-  ctx.fillStyle = g;
-  ctx.fillRect(x, y, w, h);
-}
-
-export function lerpColor(a, b, t) {
-  return mixColor(a, b, t);
-}
-
 export { darken, lighten };
-
-export function tintShape(ctx, points, color, alpha) {
-  fillPoly(ctx, points, rgba(color, alpha));
-}
 
 /** 小圆点（铆钉/尘埃）。 */
 export function dot(ctx, x, y, r, color) {

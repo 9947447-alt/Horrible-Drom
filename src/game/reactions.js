@@ -26,6 +26,38 @@ function makePair(reactionId, aId, bId) {
 }
 
 /**
+ * 纯计算：根据指定房间建筑列表与门口位置，计算激活中的反应链集合。
+ */
+export function computeReactionPairs(buildings, point) {
+  if (!point || !Array.isArray(buildings) || buildings.length === 0) return [];
+  const allPairs = [];
+
+  for (const rule of PAIR_RULES) {
+    const listA = buildings.filter((building) => building.type === rule.a);
+    const listB = buildings.filter((building) => building.type === rule.b);
+    for (const a of listA) {
+      for (const b of listB) {
+        if (!isNear(null, a, b)) continue;
+        allPairs.push(makePair(rule.id, a.id, b.id));
+      }
+    }
+  }
+
+  for (const neutralizer of buildings.filter((building) => building.type === 'neutralizer')) {
+    const stats = getDeviceStats('neutralizer', neutralizer.level);
+    if (tileDistance(neutralizer.tile, point) <= stats.range + 1e-9) {
+      allPairs.push(makePair('neutralization_barrier', neutralizer.id, 'door'));
+    }
+  }
+
+  const byId = new Map();
+  for (const pair of allPairs) {
+    if (!byId.has(pair.id)) byId.set(pair.id, pair);
+  }
+  return [...byId.values()];
+}
+
+/**
  * 重新计算激活中的反应链。
  * state.reactions 每种反应只保留一条（与 UI / mock 一致），返回同一数组。
  * 返回 [{ id, name, aId, bId }]。
@@ -33,33 +65,13 @@ function makePair(reactionId, aId, bId) {
 export function recomputeReactions(state) {
   const internals = getInternals(state);
   const point = doorPoint(state);
-  const allPairs = [];
-
-  for (const rule of PAIR_RULES) {
-    const listA = state.buildings.filter((building) => building.type === rule.a);
-    const listB = state.buildings.filter((building) => building.type === rule.b);
-    for (const a of listA) {
-      for (const b of listB) {
-        if (!isNear(state, a, b)) continue;
-        allPairs.push(makePair(rule.id, a.id, b.id));
-      }
-    }
+  if (!point) {
+    internals.activePairs = new Set();
+    internals.reactionIds = new Set();
+    state.reactions = [];
+    return [];
   }
-
-  // 中和屏障：中和池靠近气密门即可（门以 'door' 作为虚拟建筑 id）。
-  for (const neutralizer of state.buildings.filter((building) => building.type === 'neutralizer')) {
-    const stats = getDeviceStats('neutralizer', neutralizer.level);
-    if (tileDistance(neutralizer.tile, point) <= stats.range + 1e-9) {
-      allPairs.push(makePair('neutralization_barrier', neutralizer.id, 'door'));
-    }
-  }
-
-  // 同一反应链只保留一个代表实例（渲染只画一条连线；UI 计数 0..6）
-  const byId = new Map();
-  for (const pair of allPairs) {
-    if (!byId.has(pair.id)) byId.set(pair.id, pair);
-  }
-  const next = [...byId.values()];
+  const next = computeReactionPairs(state.buildings, point);
   const previousIds = internals.reactionIds || new Set();
 
   // 新激活的反应链：记统计 + 事件 + 特效

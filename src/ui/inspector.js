@@ -1,50 +1,83 @@
-// 建筑检查面板：选中建筑后的属性 / 升级 / 研究 / 拆除。
-// 悬浮于建造栏上方，高度受控，不遮住房间中心。
+// 实验装置档案卡（建筑检查面板）：展示选中装置的属性、反应链激活状态、升级/研究费用与拆除返还。
+// 悬浮于建造抽屉上方，高度受控，不遮住屏幕中央 25%–75% × 30%–70%。
 
 import { getUpgradeCost } from '../content/index.js';
 import { icon } from './icons.js';
 import {
-  esc, fmtNum, num, buildingName, buildingLevelLabel, buildingIconName, buildingAccent,
-  buildingStatParts, upgradeSummary, refundEstimate, disabledReasonForResource, pips, roman,
+  esc, num, buildingName, buildingLevelLabel, buildingIconName, buildingAccent,
+  buildingStatParts, upgradeSummary, refundEstimate, disabledReasonForResource,
+  pips, roman, activeReactionsForBuilding, reactionsForBuildingType, reactionRequiresText,
 } from './kit.js';
+
+export function buildInspectorViewModel(building, state) {
+  if (!building) return null;
+  const now = num(state && state.now, 0);
+  const disruptedLeft = Math.max(0, num(building.disabledUntil, 0) - now);
+  const disrupted = disruptedLeft > 0;
+  const cost = getUpgradeCost(building);
+  const isMax = !cost;
+  const isEvolve = Boolean(cost && cost.kind === 'evolve');
+  const activeReactions = activeReactionsForBuilding(state, building);
+  const activeIds = new Set(activeReactions.map((r) => r.id));
+  const potentialReactions = reactionsForBuildingType(building.type).filter((r) => !activeIds.has(r.id));
+  return {
+    name: buildingName(building),
+    levelLabel: buildingLevelLabel(building),
+    iconName: buildingIconName(building),
+    accent: buildingAccent(building),
+    stats: buildingStatParts(building),
+    next: upgradeSummary(building),
+    cost,
+    isMax,
+    isEvolve,
+    refund: refundEstimate(building),
+    disrupted,
+    disruptedLeft,
+    overheat: Boolean(building.overheat),
+    isStarter: Boolean(building.isStarter),
+    activeReactions,
+    potentialReactions,
+  };
+}
 
 export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notify }) {
   const el = document.createElement('div');
   el.className = 'inspector';
   el.hidden = true;
   el.setAttribute('role', 'region');
-  el.setAttribute('aria-label', '建筑检查面板');
+  el.setAttribute('aria-label', '实验装置档案卡');
   let currentKey = '';
   let state = null;
   let refs = {};
   let building = null;
 
+  function costChip(cost) {
+    const parts = [];
+    if (cost.dream) parts.push(`<span class="cost cost--dream">${icon('dream', 'cost__ico', 12)}${cost.dream}</span>`);
+    if (cost.reagent) parts.push(`<span class="cost cost--reagent">${icon('reagent', 'cost__ico', 12)}${cost.reagent}</span>`);
+    return parts.join('');
+  }
+
   function paintButtons() {
     if (!building) return;
-    const player = (state && state.player) || {};
-    const now = num(state && state.now, 0);
-    const disabled = num(building.disabledUntil, 0) > now;
-    const cost = getUpgradeCost(building);
-    const isMax = !cost;
-    const isEvolve = Boolean(cost && cost.kind === 'evolve');
+    const vm = buildInspectorViewModel(building, state);
+    if (!vm) return;
+    const { cost, isMax, isEvolve, disrupted, refund } = vm;
 
     if (refs.upBtn) {
       refs.upBtn.hidden = isEvolve;
       if (!isEvolve) {
         let reason = '';
         if (isMax) reason = '已达最高等级';
-        else if (disabled) reason = '装置被干扰，暂时无法升级';
+        else if (disrupted) reason = '装置被干扰，暂时无法升级';
         else reason = disabledReasonForResource(state, cost);
         refs.upBtn.classList.toggle('is-disabled', Boolean(reason));
         refs.upBtn.setAttribute('aria-disabled', reason ? 'true' : 'false');
         const tip = reason || `升级到 ${cost ? roman(cost.nextLevel) : ''}：${cost ? `梦能 ${cost.dream}${cost.reagent ? ` · 试剂 ${cost.reagent}` : ''}` : '已满级'}`;
         refs.upBtn.setAttribute('data-tip', tip);
         refs.upBtn.setAttribute('title', tip);
-        if (reason) {
-          refs.upBtn.setAttribute('data-reason', reason);
-        } else {
-          refs.upBtn.removeAttribute('data-reason');
-        }
+        if (reason) refs.upBtn.setAttribute('data-reason', reason);
+        else refs.upBtn.removeAttribute('data-reason');
         const label = refs.upBtn.querySelector('[data-label]');
         if (label) label.textContent = isMax ? '已满级' : `升级 ${cost && cost.nextLevel ? roman(cost.nextLevel) : ''}`;
         const costEl = refs.upBtn.querySelector('[data-cost]');
@@ -55,7 +88,7 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
     if (refs.evoBtn) {
       refs.evoBtn.hidden = !isEvolve;
       if (isEvolve) {
-        const reason = disabledReasonForResource(state, cost);
+        const reason = disrupted ? '装置被干扰，暂时无法研究' : disabledReasonForResource(state, cost);
         refs.evoBtn.classList.toggle('is-disabled', Boolean(reason));
         refs.evoBtn.setAttribute('aria-disabled', reason ? 'true' : 'false');
         const tip = reason || `研究进入 ${cost.nextName}（阶段 ${building.stage + 1}）`;
@@ -69,52 +102,61 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
     }
 
     if (refs.sellBtn) {
-      const refund = refundEstimate(building);
-      const tip = `拆除返还约 ${refund} 梦能（50%）`;
+      const tip = `拆除返还 ${refund} 梦能（50%）`;
       refs.sellBtn.setAttribute('data-tip', tip);
       refs.sellBtn.setAttribute('title', tip);
-      const label = refs.sellBtn.querySelector('[data-label]');
-      if (label && !label.textContent.includes('拆除')) label.textContent = '拆除';
+      const refundEl = refs.sellBtn.querySelector('[data-refund]');
+      if (refundEl) refundEl.textContent = `+${refund}`;
     }
-    void player;
-    void isMax;
-  }
-
-  function costChip(cost) {
-    const parts = [];
-    if (cost.dream) parts.push(`<span class="cost cost--dream">${icon('dream', 'cost__ico', 12)}${cost.dream}</span>`);
-    if (cost.reagent) parts.push(`<span class="cost cost--reagent">${icon('reagent', 'cost__ico', 12)}${cost.reagent}</span>`);
-    return parts.join('');
   }
 
   function rebuild() {
     const b = building;
+    const vm = buildInspectorViewModel(b, state);
+    if (!vm) return;
     el.hidden = false;
-    const stats = buildingStatParts(b);
-    const next = upgradeSummary(b);
-    const maxLevel = b.type === 'acid' ? 3 : 0;
+    el.style.setProperty('--insp-accent', vm.accent);
     const isEvolved = b.type === 'acid' && b.level >= 3 && b.stage < 6;
-    el.style.setProperty('--insp-accent', buildingAccent(b));
-    const now = num(state && state.now, 0);
-    const disrupted = num(b.disabledUntil, 0) > now;
+
     const statusChips = [
-      disrupted ? `<span class="mini-chip mini-chip--warn" data-tip="被梦魇技能干扰">${icon('alert', '', 12)} 干扰 ${(num(b.disabledUntil) - now).toFixed(1)}s</span>` : '',
-      b.isStarter ? '<span class="mini-chip" data-tip="房间自带装置">起始</span>' : '',
-      b.overheat ? '<span class="mini-chip mini-chip--warn" data-tip="连续射击过热">过热</span>' : '',
+      vm.disrupted ? `<span class="mini-chip mini-chip--warn" data-tip="被梦魇技能干扰">${icon('alert', '', 12)} 干扰 ${vm.disruptedLeft.toFixed(1)}s</span>` : '',
+      vm.isStarter ? '<span class="mini-chip" data-tip="房间自带装置">起始</span>' : '',
+      vm.overheat ? '<span class="mini-chip mini-chip--warn" data-tip="连续射击过热">过热</span>' : '',
     ].join('');
+
+    const tileBadge = b.tile && Number.isInteger(b.tile.x) && Number.isInteger(b.tile.y)
+      ? `<span class="inspector__coord">(${b.tile.x},${b.tile.y})</span>`
+      : '';
+
+    const activeHtml = vm.activeReactions.map((r) => `
+      <span class="insp-rxn is-on" style="--rxn-accent:${esc(r.accent || '#5ef2d6')}" data-tip="${esc(r.desc)}">
+        ${icon(r.icon || 'spark', '', 12)}<b>${esc(r.name)}</b><em>生效</em>
+      </span>`).join('');
+    const potentialHtml = !vm.activeReactions.length && vm.potentialReactions.length
+      ? vm.potentialReactions.slice(0, 2).map((r) => `
+        <span class="insp-rxn" style="--rxn-accent:${esc(r.accent || '#b8ad96')}" data-tip="${esc(r.desc)}">
+          ${icon('bond', '', 12)}<span>可配 ${esc(r.name)}（${esc(reactionRequiresText(r))}）</span>
+        </span>`).join('')
+      : '';
+    const reactionBar = (activeHtml || potentialHtml)
+      ? `<div class="inspector__reactions">${activeHtml}${potentialHtml}</div>`
+      : '';
+
     el.innerHTML = `
       <span class="inspector__accent" aria-hidden="true"></span>
       <div class="inspector__main">
         <div class="inspector__titleline">
-          <span class="inspector__icon">${icon(buildingIconName(b), '', 20)}</span>
-          <b class="inspector__name">${esc(buildingName(b))}</b>
-          <span class="inspector__level">${esc(buildingLevelLabel(b))}</span>
+          <span class="inspector__icon">${icon(vm.iconName, '', 19)}</span>
+          <b class="inspector__name">${esc(vm.name)}</b>
+          <span class="inspector__level">${esc(vm.levelLabel)}</span>
           ${b.type === 'acid' ? pips(b.level, 3, 'pips--sm') : ''}
+          ${tileBadge}
           ${statusChips}
         </div>
-        <div class="inspector__stats">${stats.map((part) => `<span>${esc(part)}</span>`).join('')}</div>
+        ${reactionBar}
+        <div class="inspector__stats">${vm.stats.map((part) => `<span>${esc(part)}</span>`).join('')}</div>
         <div class="inspector__next">
-          ${next.detail ? `${icon('upgrade', '', 12)}<span>${esc(next.detail)}</span>` : ''}
+          ${vm.next.detail ? `${icon('upgrade', '', 12)}<span>${esc(vm.next.detail)}</span>` : ''}
           ${isEvolved ? `<span class="inspector__hint">${icon('spark', '', 12)}研究后本塔进入下一阶段 I 级</span>` : ''}
         </div>
       </div>
@@ -126,9 +168,9 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
           ${icon('spark', 'btn__ico', 14)}<span class="btn__label" data-label>研究下一阶段</span><span class="btn__cost" data-cost></span>
         </button>
         <button type="button" class="btn btn--coral btn--sm" data-insp="sell">
-          ${icon('trash', 'btn__ico', 14)}<span class="btn__label">拆除</span>
+          ${icon('trash', 'btn__ico', 14)}<span class="btn__label">拆除</span><span class="btn__cost inspector__refund" data-refund>+${vm.refund}</span>
         </button>
-        <button type="button" class="iconbtn iconbtn--xs inspector__close" data-insp="deselect" aria-label="关闭检查面板" data-tip="关闭（Esc）">
+        <button type="button" class="iconbtn iconbtn--xs inspector__close" data-insp="deselect" aria-label="关闭档案卡" data-tip="关闭（Esc）">
           ${icon('close', '', 14)}
         </button>
       </div>`;
@@ -138,9 +180,7 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
       sellBtn: el.querySelector('[data-insp="sell"]'),
       closeBtn: el.querySelector('[data-insp="deselect"]'),
     };
-    if (refs.upBtn) refs.upBtn.classList.toggle('inspector__hidden-upgrade', isEvolved);
     paintButtons();
-    void maxLevel;
   }
 
   el.addEventListener('click', (event) => {
@@ -182,7 +222,10 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
       currentKey = '';
       return;
     }
-    const key = `${building.id}|${building.type}|${building.level}|${building.stage}`;
+    const now = num(state && state.now, 0);
+    const disruptedFlag = num(building.disabledUntil, 0) > now ? Math.ceil(num(building.disabledUntil, 0) - now) : 0;
+    const activeIds = activeReactionsForBuilding(state, building).map((r) => r.id).join(',');
+    const key = `${building.id}|${building.type}|${building.level}|${building.stage}|${activeIds}|${disruptedFlag}|${building.overheat ? 1 : 0}`;
     if (key !== currentKey) {
       currentKey = key;
       rebuild();

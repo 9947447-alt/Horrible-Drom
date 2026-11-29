@@ -7,6 +7,10 @@
   "scripts": {
     "start": "node tools/serve.mjs",
     "test": "node --test",
-    "check": "node --check src/main.js"
+    "test:unit": "node --test 'tests/*.test.js'",
+    "test:e2e": "node --test 'tests/e2e/*.test.js'",
+    "test:regress": "node tools/qa/regress.mjs",
+    "check": "node --check src/main.js",
+    "check:production": "node tools/check-production.mjs"
   }
 }

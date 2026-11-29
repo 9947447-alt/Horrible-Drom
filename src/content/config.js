@@ -2,12 +2,21 @@
 
 export const CONFIG = {
   version: 1,
-  prepDuration: 25,
-  spawnDelay: 65,
-  firstAttackDelay: 50,
+  prepDuration: 30,
+  spawnDelay: 30,
+  firstAttackDelay: 0,
   startingDream: 100,
   startingReagent: 0,
   sellRefund: 0.5,
+
+  boarding: {
+    duration: 30,
+    playerSpeed: 4.2,
+    roommateSpeed: 3.6,
+    bedInteractRadius: 1.85,
+    playerCollisionRadius: 0.42,
+    nightmareCollisionRadius: 0.50,
+  },
 
   map: {
     width: 6,
@@ -78,6 +87,11 @@ export const CONFIG = {
     maxLevel: 14,
     // 梦魇攻击对 AI 舍友的换算压力（避免 AI 太容易/太难死）
     roommateAggroWeight: 0.9,
+    // v3.0 2D 大地图移动与寻路参数
+    moveSpeed: 3.1,
+    chaseSpeedMult: 1.15,
+    attackRange: 1.15,
+    repathInterval: 0.35,
   },
 
   pressure: {
@@ -92,6 +106,10 @@ export const CONFIG = {
     offenseGrowthPerMinute: 2.4,
     firstEliminationMinTime: 150,
     eliminationCooldown: 55,
+    economyMult: 0.65,
+    damageMult: 0.32,
+    decisionIntervalMin: 1.2,
+    decisionIntervalMax: 2.0,
   },
 
   fx: {
