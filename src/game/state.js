@@ -19,6 +19,7 @@ import { doorInfo } from './geometry.js';
 import { normalizeSeed } from './rng.js';
 import { getNextLevelXp } from './pressure.js';
 import { buildStarterBuilding } from './build.js';
+import { createRoommateStarterBuilding } from './roommates.js';
 import { assignRoommateTargets, createRoomStates } from './movement.js';
 
 export const DEFAULT_SETTINGS = {
@@ -31,14 +32,20 @@ export const DEFAULT_SETTINGS = {
 // 室友性格（trait）与内容 ROOMMATE_NAMES 一一对应，缺失时按顺序回退。
 const TRAIT_FALLBACK = ['economist', 'gunner', 'turtle', 'chemist', 'lucky'];
 
-function buildRoommates(playerRoomId, autoBed) {
+function buildRoommates(playerRoomId, autoBed, dailyEffects) {
   const otherRooms = ROOMS.filter((room) => room.id !== playerRoomId);
+  const initialDoorMaxHp = Math.max(
+    1,
+    Math.round((CONFIG.door.hp[1] || CONFIG.roommates.baseDoorHp) * (dailyEffects?.doorHpMult || 1)),
+  );
   return ROOMMATE_NAMES.map((entry, index) => {
+    const id = `r-${index + 1}`;
     const spawn = FLOORPLAN.roommateSpawns[index] || FLOORPLAN.playerSpawn;
     const room = autoBed ? (otherRooms[index] || ROOMS[index] || ROOMS[0]) : null;
     const meta = room ? getRoomFloorMeta(room.id) : null;
+    const starter = autoBed && room ? createRoommateStarterBuilding(room, id) : null;
     return {
-      id: `r-${index + 1}`,
+      id,
       roomId: room ? room.id : null,
       targetRoomId: room ? room.id : null,
       inBed: Boolean(autoBed && room),
@@ -48,8 +55,14 @@ function buildRoommates(playerRoomId, autoBed) {
       name: entry.name,
       color: entry.color,
       alive: true,
-      doorHp: CONFIG.roommates.baseDoorHp,
-      maxDoorHp: CONFIG.roommates.baseDoorHp,
+      bedLevel: 1,
+      doorLevel: 1,
+      dream: CONFIG.startingDream,
+      reagent: CONFIG.startingReagent,
+      acidUnlocked: 1,
+      buildings: starter ? [starter] : [],
+      doorHp: initialDoorMaxHp,
+      maxDoorHp: initialDoorMaxHp,
       offense: CONFIG.roommates.baseOffense,
       threat: 0.6,
       // v2.1 室友网络
@@ -127,7 +140,7 @@ export function createRun({
   const door = room ? doorInfo(room) : null;
   const baseDoorHp = CONFIG.door.hp[1] || 1;
   const initialDoorMaxHp = Math.max(1, Math.round(baseDoorHp * dailyEffects.doorHpMult));
-  const roommates = buildRoommates(room ? room.id : null, immediateBed);
+  const roommates = buildRoommates(room ? room.id : null, immediateBed, dailyEffects);
   const rooms = createRoomStates(room ? room.id : null, immediateBed, initialDoorMaxHp);
 
   if (immediateBed) {

@@ -88,6 +88,7 @@ function tick(state, dt) {
     if (state.player && state.player.inBed) {
       tickEconomy(state, dt);
     }
+    tickRoommates(state, dt);
     if (state.prepRemaining <= 1e-9) enterNight(state);
     pruneFx(state);
     return;

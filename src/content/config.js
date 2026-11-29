@@ -106,6 +106,10 @@ export const CONFIG = {
     offenseGrowthPerMinute: 2.4,
     firstEliminationMinTime: 150,
     eliminationCooldown: 55,
+    economyMult: 0.65,
+    damageMult: 0.32,
+    decisionIntervalMin: 1.2,
+    decisionIntervalMax: 2.0,
   },
 
   fx: {

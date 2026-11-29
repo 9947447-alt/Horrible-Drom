@@ -12,14 +12,14 @@ import {
 import { getBuildingMuzzle } from './buildings.js';
 import { nightmareBodyCenter } from './nightmares.js';
 import {
-  getAcidStage, getBuildingStats, getNightmare, getRoom, getRoomFloorMeta, localToWorld,
+  CONFIG, getAcidStage, getBuildingStats, getNightmare, getRoom, getRoomFloorMeta, getTargetWorldPos, isPointInTowerRange, localToWorld,
 } from '../content/index.js';
 import { FX_STYLE, getNightmareLook } from './themes.js';
 
 const MAX_PARTICLES = 300;
-const MAX_PROJECTILES = 48;
+const MAX_PROJECTILES = 72;
 const MAX_RINGS = 28;
-const MAX_BEAMS = 20;
+const MAX_BEAMS = 32;
 
 function getView(env) {
   return env?.view || env?.layout || { cssW: 1280, cssH: 720, camX: 18, camY: 12, zoom: 1, tilePx: 48 };
@@ -363,15 +363,29 @@ export function createFxSystem() {
 
   // ---------------- 装饰性弹道发射 ----------------
 
-  function pickTarget(env, fromScreen, rangePx) {
+  function pickTarget(env, room, b, fromScreen, rangeTiles) {
     const visuals = env?.nightmareVisuals || [];
     let best = null;
+    let bestPriority = Infinity;
     let bestD = Infinity;
     for (const v of visuals) {
       if (!v || v.hidden) continue;
+      const inRange = isPointInTowerRange(
+        room,
+        b.tile,
+        rangeTiles || 4,
+        getTargetWorldPos(v.n),
+        {
+          isOwnDoorAttack: v.n?.state === 'attack' && v.n?.targetRoomId === room.id,
+          targetRadius: CONFIG.boarding.nightmareCollisionRadius,
+        },
+      );
+      if (!inRange) continue;
       const c = nightmareBodyCenter(v);
       const d = Math.hypot(c.x - fromScreen.x, c.y - fromScreen.y);
-      if (d < bestD && d <= rangePx) {
+      const priority = v.n?.targetRoomId === room.id ? 0 : 1;
+      if (priority < bestPriority || (priority === bestPriority && d < bestD)) {
+        bestPriority = priority;
         bestD = d;
         best = { v, c };
       }
@@ -389,91 +403,104 @@ export function createFxSystem() {
 
   function updateCosmeticFire(env, dt) {
     const state = env?.state;
-    if (!state || state.screen !== 'game' || !state.player?.inBed || !state.player?.roomId) return;
+    if (!state || state.screen !== 'game') return;
     if (state.phase !== 'night' && state.phase !== 'victory') return;
 
+    const groups = [];
+    if (state.player?.inBed && state.player?.roomId && Array.isArray(state.buildings) && state.buildings.length) {
+      groups.push({ room: getRoom(state.player.roomId), buildings: state.buildings });
+    }
+    for (const rm of state.roommates || []) {
+      if (!rm || !rm.alive || !rm.inBed || !rm.roomId) continue;
+      if (!Array.isArray(rm.buildings) || !rm.buildings.length) continue;
+      groups.push({ room: getRoom(rm.roomId), buildings: rm.buildings });
+    }
+    if (!groups.length) return;
+
     const simNow = env.simNow ?? env.now ?? 0;
-    const room = getRoom(state.player.roomId);
     const view = getView(env);
     const tilePx = view.tilePx || 48;
     const s = tilePx / 48;
-    const buildings = state.buildings || [];
     let fired = 0;
 
-    for (const b of buildings) {
-      if (!b || !b.tile) continue;
-      if (b.type !== 'acid' && b.type !== 'chlorate' && b.type !== 'benzene') continue;
-      if (typeof b.disabledUntil === 'number' && b.disabledUntil > simNow) continue;
-      if (typeof b.overheat === 'number' && b.overheat > 0) continue;
+    for (const group of groups) {
+      const { room, buildings } = group;
+      if (!room) continue;
+      for (const b of buildings) {
+        if (!b || !b.tile) continue;
+        if (b.type !== 'acid' && b.type !== 'chlorate' && b.type !== 'benzene') continue;
+        if (typeof b.disabledUntil === 'number' && b.disabledUntil > simNow) continue;
+        if (typeof b.overheat === 'number' && b.overheat > 0) continue;
 
-      let entry = fireTimers.get(b.id);
-      if (!entry) {
-        entry = { next: simNow + hash01(b.tile.x, b.tile.y, 7) * 0.7 };
-        fireTimers.set(b.id, entry);
-      }
-      if (simNow < entry.next) continue;
-      if (fired >= 5) break;
-
-      const wp = localToWorld(room, b.tile);
-      const from = worldToScreen(view, wp.x, wp.y);
-      const st = (() => {
-        try { return getBuildingStats(b); } catch { return null; }
-      })();
-      const rangePx = ((st?.range || 4) + 1.5) * tilePx;
-      const target = pickTarget(env, from, rangePx);
-      if (!target) {
-        entry.next = simNow + 0.35;
-        continue;
-      }
-
-      if (b.type === 'benzene') {
-        const muzzle = getBuildingMuzzle(view, b, target.c, room);
-        spawnBeam(muzzle.x, muzzle.y, target.c.x, target.c.y, {
-          color: '#ff9ab5',
-          width: 2 * s,
-          life: 0.15,
-          seed: Math.floor(simNow * 30) % 9999,
-          jagged: 5,
-        });
-        pulseBoss(target.v.n?.id, 0.3);
-        const others = (env.nightmareVisuals || []).filter((v) => v !== target.v && !v.hidden);
-        if (others.length) {
-          const c2 = nightmareBodyCenter(others[0]);
-          spawnBeam(target.c.x, target.c.y, c2.x, c2.y, {
-            color: '#ff9ab5',
-            width: 1.5 * s,
-            life: 0.17,
-            seed: (Math.floor(simNow * 30) + 7) % 9999,
-            jagged: 6,
-          });
-          pulseBoss(others[0].n?.id, 0.2);
+        let entry = fireTimers.get(b.id);
+        if (!entry) {
+          entry = { next: simNow + hash01(b.tile.x, b.tile.y, 7) * 0.7 };
+          fireTimers.set(b.id, entry);
         }
-      } else {
-        const proj = projectiles.find((p) => !p.active);
-        if (proj) {
+        if (simNow < entry.next) continue;
+        if (fired >= 12) break;
+
+        const wp = localToWorld(room, b.tile);
+        const from = worldToScreen(view, wp.x, wp.y);
+        const st = (() => {
+          try { return getBuildingStats(b); } catch { return null; }
+        })();
+        const target = pickTarget(env, room, b, from, st?.range || 4);
+        if (!target) {
+          entry.next = simNow + 0.25;
+          continue;
+        }
+
+        if (b.type === 'benzene') {
           const muzzle = getBuildingMuzzle(view, b, target.c, room);
-          const stage = b.stage || 1;
-          const color = b.type === 'chlorate' ? '#ffe27a' : getAcidStage(stage).accent;
-          const distPx = Math.hypot(target.c.x - muzzle.x, target.c.y - muzzle.y);
-          proj.active = true;
-          proj.x = proj.sx = muzzle.x;
-          proj.y = proj.sy = muzzle.y;
-          proj.tx = target.c.x;
-          proj.ty = target.c.y;
-          proj.t = 0;
-          proj.dur = clamp(distPx / (380 * s), 0.14, 0.42);
-          proj.color = color;
-          proj.size = (b.type === 'chlorate' ? 5 : 3.4 + stage * 0.25) * s;
-          proj.kind = b.type === 'chlorate' ? 'fireball' : stage === 2 ? 'bubble' : stage >= 5 ? 'spray' : 'droplet';
-          proj.trail = 0;
-          proj.seed = Math.floor(simNow * 100);
-          proj.targetId = target.v.n?.id || null;
-          proj.spin = 0;
+          spawnBeam(muzzle.x, muzzle.y, target.c.x, target.c.y, {
+            color: '#ff9ab5',
+            width: 2 * s,
+            life: 0.15,
+            seed: Math.floor(simNow * 30) % 9999,
+            jagged: 5,
+          });
+          pulseBoss(target.v.n?.id, 0.3);
+          const others = (env.nightmareVisuals || []).filter((v) => v !== target.v && !v.hidden);
+          if (others.length) {
+            const c2 = nightmareBodyCenter(others[0]);
+            spawnBeam(target.c.x, target.c.y, c2.x, c2.y, {
+              color: '#ff9ab5',
+              width: 1.5 * s,
+              life: 0.17,
+              seed: (Math.floor(simNow * 30) + 7) % 9999,
+              jagged: 6,
+            });
+            pulseBoss(others[0].n?.id, 0.2);
+          }
+        } else {
+          const proj = projectiles.find((p) => !p.active);
+          if (proj) {
+            const muzzle = getBuildingMuzzle(view, b, target.c, room);
+            const stage = b.stage || 1;
+            const color = b.type === 'chlorate' ? '#ffe27a' : getAcidStage(stage).accent;
+            const distPx = Math.hypot(target.c.x - muzzle.x, target.c.y - muzzle.y);
+            proj.active = true;
+            proj.x = proj.sx = muzzle.x;
+            proj.y = proj.sy = muzzle.y;
+            proj.tx = target.c.x;
+            proj.ty = target.c.y;
+            proj.t = 0;
+            proj.dur = clamp(distPx / (380 * s), 0.14, 0.42);
+            proj.color = color;
+            proj.size = (b.type === 'chlorate' ? 5 : 3.4 + stage * 0.25) * s;
+            proj.kind = b.type === 'chlorate' ? 'fireball' : stage === 2 ? 'bubble' : stage >= 5 ? 'spray' : 'droplet';
+            proj.trail = 0;
+            proj.seed = Math.floor(simNow * 100);
+            proj.targetId = target.v.n?.id || null;
+            proj.spin = 0;
+          }
         }
-      }
 
-      entry.next = simNow + fireInterval(b) * (0.9 + hash01(Math.floor(simNow * 10), fired) * 0.2);
-      fired++;
+        entry.next = simNow + fireInterval(b) * (0.9 + hash01(Math.floor(simNow * 10), fired) * 0.2);
+        fired++;
+      }
+      if (fired >= 12) break;
     }
   }
 

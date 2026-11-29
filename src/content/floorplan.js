@@ -249,3 +249,47 @@ export function isNearRoomBed(roomOrId, worldPos, maxDist) {
     (bt) => Math.hypot(px - bt.x, py - bt.y) <= limit + 1e-9,
   );
 }
+
+/**
+ * 解析梦魇/爪牙的当前世界坐标。
+ */
+export function getTargetWorldPos(target) {
+  if (!target) return { ...FLOORPLAN.stairs.spawn };
+  if (target.pos && Number.isFinite(target.pos.x) && Number.isFinite(target.pos.y)) {
+    return { x: target.pos.x, y: target.pos.y };
+  }
+  const meta = target.targetRoomId ? getRoomFloorMeta(target.targetRoomId) : null;
+  if (meta) return { ...meta.doorOutsideWorld };
+  return { ...FLOORPLAN.stairs.spawn };
+}
+
+/**
+ * 判断某房间内指定格子的炮台射程是否够得到世界坐标上的目标。
+ * 保留“攻击自己房门”时的局部门口距离兼容判定，同时允许炮台打击走廊或邻近房间门外处于世界射程内的所有目标。
+ */
+export function isPointInTowerRange(roomOrId, buildingTile, range, targetWorldPos, options = {}) {
+  const { isOwnDoorAttack = false, targetRadius = 0.5 } = options;
+  const room = resolveRoom(roomOrId);
+  const meta = room ? FLOORPLAN.rooms[room.id] : null;
+  const maxRange = Number(range);
+  if (!meta || !buildingTile || !(maxRange > 0)) return false;
+
+  if (isOwnDoorAttack) {
+    const doorDist = Math.hypot(
+      buildingTile.x - meta.doorPointLocal.x,
+      buildingTile.y - meta.doorPointLocal.y,
+    );
+    if (doorDist <= maxRange + 1e-9) return true;
+  }
+
+  if (targetWorldPos && Number.isFinite(targetWorldPos.x) && Number.isFinite(targetWorldPos.y)) {
+    const towerWorld = localToWorld(room, buildingTile);
+    const worldDist = Math.hypot(
+      towerWorld.x - targetWorldPos.x,
+      towerWorld.y - targetWorldPos.y,
+    );
+    return worldDist <= maxRange + (Number(targetRadius) || 0) + 1e-9;
+  }
+
+  return false;
+}

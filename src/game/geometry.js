@@ -2,6 +2,7 @@
 // v3.0：统一重导出大地图世界/局部坐标转换，并保留室内射程与反应链判定语义。
 
 import {
+  CONFIG,
   FLOORPLAN,
   TILE_TYPES,
   getBuildDef,
@@ -9,7 +10,9 @@ import {
   getRoom,
   getRoomAtWorld,
   getRoomFloorMeta,
+  getTargetWorldPos,
   isBuildableTile,
+  isPointInTowerRange,
   localToWorld,
   worldToLocal,
 } from '../content/index.js';
@@ -21,6 +24,8 @@ export {
   worldToLocal,
   getRoomFloorMeta,
   getRoomAtWorld,
+  getTargetWorldPos,
+  isPointInTowerRange,
 };
 
 const DEVICE_TYPES = new Set([
@@ -138,10 +143,33 @@ export function doorDistance(state, building) {
   return tileDistance(building.tile, point);
 }
 
+export function inDoorRangeForRoom(roomId, building) {
+  if (!roomId || !building || !building.tile) return false;
+  const stats = getBuildingStats(building);
+  if (!stats) return false;
+  const point = doorInfo(getRoom(roomId)).point;
+  return tileDistance(building.tile, point) <= (Number(stats.range) || 0) + 1e-9;
+}
+
 // 炮台射程是否够得到玩家门口。
 export function inDoorRange(state, building) {
   if (!state || !state.roomId) return false;
+  return inDoorRangeForRoom(state.roomId, building);
+}
+
+// 判断某房间内炮台的射程是否可命中目标（覆盖自己房门、走廊穿行与邻近目标）。
+export function isTargetInTowerRange(roomId, building, targetEntry, rangeOverride) {
+  if (!roomId || !building || !building.tile || !targetEntry || !targetEntry.ref) return false;
   const stats = getBuildingStats(building);
-  if (!stats) return false;
-  return doorDistance(state, building) <= (Number(stats.range) || 0) + 1e-9;
+  const range = Number(rangeOverride ?? stats?.range) || 0;
+  if (!(range > 0)) return false;
+  const ref = targetEntry.ref;
+  const isOwnDoorAttack =
+    targetEntry.kind === 'nightmare'
+      ? ref.state === 'attack' && ref.targetRoomId === roomId
+      : ref.targetRoomId === roomId;
+  return isPointInTowerRange(roomId, building.tile, range, getTargetWorldPos(ref), {
+    isOwnDoorAttack,
+    targetRadius: CONFIG.boarding.nightmareCollisionRadius,
+  });
 }

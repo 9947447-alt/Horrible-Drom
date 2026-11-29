@@ -24,6 +24,7 @@ import {
   getRoom,
   getRoomFloorMeta,
   isBuildableTile,
+  isPointInTowerRange,
   localToWorld,
 } from '../content/index.js';
 
@@ -95,14 +96,26 @@ function defaultDoorAngle(view, room, bPos) {
   return Math.atan2(dw.y - bPos.y, dw.x - bPos.x);
 }
 
-function pickupTarget(env, p, rangePx) {
+function pickupTarget(env, room, b, p, rangeTiles) {
   const targets = env?.targets || [];
+  const view = getView(env);
+  const rangePx = (rangeTiles || 4) * (view.tilePx || 48);
   let best = null;
+  let bestPriority = Infinity;
   let bestD = Infinity;
   for (const t of targets) {
     if (!t || t.dead || t.hidden) continue;
+    const inRange = t.worldPos && room && b && b.tile
+      ? isPointInTowerRange(room, b.tile, rangeTiles || 4, t.worldPos, {
+        isOwnDoorAttack: t.state === 'attack' && t.targetRoomId === room.id,
+        targetRadius: CONFIG.boarding.nightmareCollisionRadius,
+      })
+      : dist(p.x, p.y, t.x, t.y) <= rangePx;
+    if (!inRange) continue;
+    const priority = t.targetRoomId === room?.id ? 0 : 1;
     const d = dist(p.x, p.y, t.x, t.y);
-    if (d < bestD && d <= (rangePx || 1e9)) {
+    if (priority < bestPriority || (priority === bestPriority && d < bestD)) {
+      bestPriority = priority;
       bestD = d;
       best = t;
     }
@@ -472,22 +485,42 @@ export function drawReactionEmblems(ctx, env) {
 
 export function drawBuildings(ctx, env) {
   const state = env?.state;
-  const room = resolvePlayerRoom(state, env);
-  if (!room || !Array.isArray(state?.buildings) || !state.buildings.length) return;
+  const playerRoom = resolvePlayerRoom(state, env);
   const selectedId = state?.ui?.selectedBuildingId;
   const hover = state?.ui?.hoverTile;
 
-  const sorted = [...state.buildings].sort((a, b) => {
-    const da = (a.tile?.y || 0) - (b.tile?.y || 0);
-    return da !== 0 ? da : (a.tile?.x || 0) - (b.tile?.x || 0);
-  });
-
-  for (const b of sorted) {
-    if (!b || !b.tile) continue;
-    drawBuilding(ctx, b, env, room, {
-      selected: b.id === selectedId,
-      hover: !!hover && b.tile.x === hover.x && b.tile.y === hover.y,
+  if (playerRoom && Array.isArray(state?.buildings) && state.buildings.length) {
+    const sorted = [...state.buildings].sort((a, b) => {
+      const da = (a.tile?.y || 0) - (b.tile?.y || 0);
+      return da !== 0 ? da : (a.tile?.x || 0) - (b.tile?.x || 0);
     });
+    for (const b of sorted) {
+      if (!b || !b.tile) continue;
+      drawBuilding(ctx, b, env, playerRoom, {
+        selected: b.id === selectedId,
+        hover: !!hover && b.tile.x === hover.x && b.tile.y === hover.y,
+      });
+    }
+  }
+
+  const roommates = Array.isArray(state?.roommates) ? state.roommates : [];
+  for (const rm of roommates) {
+    if (!rm || !rm.roomId || !Array.isArray(rm.buildings) || !rm.buildings.length) continue;
+    if (!rm.inBed && rm.alive) continue;
+    const rmRoom = getRoom(rm.roomId);
+    if (!rmRoom) continue;
+    const sorted = [...rm.buildings].sort((a, b) => {
+      const da = (a.tile?.y || 0) - (b.tile?.y || 0);
+      return da !== 0 ? da : (a.tile?.x || 0) - (b.tile?.x || 0);
+    });
+    for (const b of sorted) {
+      if (!b || !b.tile) continue;
+      drawBuilding(ctx, b, env, rmRoom, {
+        selected: false,
+        hover: false,
+        ownerDead: !rm.alive,
+      });
+    }
   }
 }
 
@@ -506,6 +539,9 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
   const accent = stats?.accent || '#b8e37a';
 
   ctx.save();
+  if (opts.ownerDead) {
+    ctx.globalAlpha *= 0.45;
+  }
   if (!opts.ghost) {
     drawSoftShadow(ctx, p.x + 1.5 * s, p.y + 2.5 * s, 21 * s, 21 * s, 0.42);
   }
@@ -542,10 +578,10 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
   // 2. 具体化学装置俯视线稿
   switch (b.type) {
     case 'acid':
-      drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent);
+      drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, opts.ownerDead);
       break;
     case 'chlorate':
-      drawChlorateTopDown(ctx, b, env, room, p, s, seed, now, reduced, overheat);
+      drawChlorateTopDown(ctx, b, env, room, p, s, seed, now, reduced, overheat, opts.ownerDead);
       break;
     case 'benzene':
       drawBenzeneTopDown(ctx, b, env, room, p, s, seed, now, reduced);
@@ -608,18 +644,19 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
 
 // ---------------- 各建筑 2D 俯视线稿绘制 ----------------
 
-function resolveAimAngle(env, view, room, b, p, rangeTiles) {
-  const rangePx = (rangeTiles || 4) * (view.tilePx || 48);
-  const target = pickupTarget(env, p, rangePx);
-  if (target) return Math.atan2(target.y - p.y, target.x - p.x);
+function resolveAimAngle(env, view, room, b, p, rangeTiles, ownerDead = false) {
+  if (!ownerDead) {
+    const target = pickupTarget(env, room, b, p, rangeTiles);
+    if (target) return Math.atan2(target.y - p.y, target.x - p.x);
+  }
   return defaultDoorAngle(view, room, p);
 }
 
-function drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent) {
+function drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, ownerDead = false) {
   const stage = clamp(b.stage || 1, 1, 6);
   const stats = safeStats(b);
   const view = getView(env);
-  const aim = resolveAimAngle(env, view, room, b, p, stats?.range || 3.8);
+  const aim = resolveAimAngle(env, view, room, b, p, stats?.range || 3.8, ownerDead);
 
   // 烧瓶化学反应核心微光
   drawGlow(ctx, accent, p.x, p.y, (13 + stage) * s, reduced ? 0.25 : 0.34);
@@ -707,10 +744,10 @@ function drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent) {
   ctx.restore();
 }
 
-function drawChlorateTopDown(ctx, b, env, room, p, s, seed, now, reduced, overheat) {
+function drawChlorateTopDown(ctx, b, env, room, p, s, seed, now, reduced, overheat, ownerDead = false) {
   const view = getView(env);
   const stats = safeStats(b);
-  const aim = resolveAimAngle(env, view, room, b, p, stats?.range || 3.5);
+  const aim = resolveAimAngle(env, view, room, b, p, stats?.range || 3.5, ownerDead);
   const accent = overheat ? '#ff6b57' : '#ffe27a';
 
   drawGlow(ctx, accent, p.x, p.y, 15 * s, 0.3);

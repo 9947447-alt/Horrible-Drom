@@ -777,7 +777,7 @@ function drawRoomBedDynamic(ctx, view, state, room, meta, now, reducedMotion, ro
   }
 }
 
-function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedMotion, repairLockUntil) {
+function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedMotion, repairLockUntil, roommates = []) {
   const tilePx = view.tilePx || STATIC_TILE_PX;
   const s = tilePx / STATIC_TILE_PX;
   const roomState = state?.rooms?.[room.id];
@@ -786,6 +786,9 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
   const center = worldToScreen(view, dw.x, dw.y);
 
   const isPlayerRoom = state?.player?.roomId === room.id;
+  const roomOwnerMate = !isPlayerRoom
+    ? roommates.find((rm) => rm && rm.alive !== false && rm.inBed && rm.roomId === room.id)
+    : null;
   const locked = Boolean(roomState?.locked);
   const breached = Boolean(roomState?.breached);
   const hp =
@@ -797,7 +800,9 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
       ? state.player.doorMaxHp
       : (roomState?.doorMaxHp ?? 1);
   const hpPct = maxHp > 0 ? clamp(hp / maxHp, 0, 1) : 0;
-  const doorLevel = isPlayerRoom && state?.player?.inBed ? (state.player.doorLevel || 1) : null;
+  const doorLevel = isPlayerRoom && state?.player?.inBed
+    ? (state.player.doorLevel || 1)
+    : (roomOwnerMate ? (roomOwnerMate.doorLevel || 1) : null);
 
   const seed = hashString(`${room.id}|door`);
   const animNow = reducedMotion ? 0 : now;
@@ -1026,6 +1031,6 @@ export function drawRoomsDynamic(ctx, env) {
     const meta = FLOORPLAN.rooms?.[room.id];
     if (!meta) continue;
     drawRoomBedDynamic(ctx, view, state, room, meta, now, reducedMotion, roommates);
-    drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedMotion, repairLockUntil);
+    drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedMotion, repairLockUntil, roommates);
   }
 }

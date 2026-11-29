@@ -15,6 +15,7 @@ import { getInternals } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
 import { doorInfo } from './geometry.js';
 import { buildStarterBuilding } from './build.js';
+import { initRoommateRoom } from './roommates.js';
 import { ensurePlayable } from './economy.js';
 import { recomputeReactions } from './reactions.js';
 import { findPath, isTileWalkable } from './pathfinding.js';
@@ -47,8 +48,8 @@ export function createRoomStates(playerRoomId, autoBed, initialPlayerDoorMaxHp) 
       breached: false,
       ownerType: isPlayerRoom ? 'player' : 'none',
       ownerId: isPlayerRoom ? 'player' : null,
-      doorHp: isPlayerRoom ? initialPlayerDoorMaxHp : CONFIG.roommates.baseDoorHp,
-      doorMaxHp: isPlayerRoom ? initialPlayerDoorMaxHp : CONFIG.roommates.baseDoorHp,
+      doorHp: isPlayerRoom ? initialPlayerDoorMaxHp : initialPlayerDoorMaxHp,
+      doorMaxHp: isPlayerRoom ? initialPlayerDoorMaxHp : initialPlayerDoorMaxHp,
     };
   }
   return rooms;
@@ -380,6 +381,7 @@ function lockRoommateIntoBed(state, roommate, roomId) {
   roommate.targetRoomId = room.id;
   roommate.pos = { x: meta.bedCenterWorld.x, y: meta.bedCenterWorld.y };
   roommate.path = [];
+  initRoommateRoom(state, roommate, room.id);
   if (state.rooms) {
     state.rooms[room.id] = {
       roomId: room.id,

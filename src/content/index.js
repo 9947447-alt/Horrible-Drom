@@ -5,6 +5,7 @@ export {
 export {
   FLOORPLAN, TILE_TYPES, localToWorld, worldToLocal,
   getFloorTile, getRoomFloorMeta, getRoomAtWorld, isNearRoomBed,
+  getTargetWorldPos, isPointInTowerRange,
 } from './floorplan.js';
 export {
   DAMAGE_TYPES, ACID_STAGES, ACID_LOOKUP, ACID_DEF, SPECIAL_TOWERS,

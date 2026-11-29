@@ -27,7 +27,7 @@ import {
   isPointInMinimap,
   minimapPointToWorld,
 } from './layout.js';
-import { FLOORPLAN, getRoom } from '../content/index.js';
+import { FLOORPLAN, getRoom, getTargetWorldPos } from '../content/index.js';
 import { buildStaticFloorplanCanvas, drawRoomsDynamic } from './room.js';
 import {
   drawPlacementHints,
@@ -223,7 +223,16 @@ export function createRenderer(canvas, options = {}) {
     env.nightmareVisuals = safeCall(() => computeNightmareVisuals(env), []) || [];
     env.targets = env.nightmareVisuals.map((v) => {
       const c = nightmareBodyCenter(v);
-      return { x: c.x, y: c.y, hidden: v.hidden, dead: false, id: v.n && v.n.id };
+      return {
+        x: c.x,
+        y: c.y,
+        hidden: v.hidden,
+        dead: false,
+        id: v.n && v.n.id,
+        worldPos: getTargetWorldPos(v.n),
+        state: v.n && v.n.state,
+        targetRoomId: v.n && v.n.targetRoomId,
+      };
     });
 
     let lock = 0;

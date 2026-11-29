@@ -2,7 +2,12 @@
 
 import { getBuildingStats, getDeviceStats } from '../content/index.js';
 import { getInternals, monsterState, random, towerState } from './internals.js';
-import { inDoorRange } from './geometry.js';
+import {
+  getTargetWorldPos,
+  inDoorRangeForRoom,
+  isTargetInTowerRange,
+  localToWorld,
+} from './geometry.js';
 import { pushEvent, pushFx } from './fx.js';
 import { applyDamageToMinion, applyDamageToNightmare } from './damage.js';
 import { hasReaction } from './reactions.js';
@@ -32,23 +37,64 @@ export function collectDoorTargets(state) {
   return targets;
 }
 
-// 计算每座炮台的战斗上下文（每帧重建，房间内装置数量很小）
-export function getTowerContexts(state) {
-  const contexts = new Map();
-  const accelerators = state.buildings.filter((building) => building.type === 'accelerator');
-  const catalysts = state.buildings.filter((building) => building.type === 'catalyst');
-  const quench = hasReaction(state, 'electromagnetic_quench');
-  const catalytic = hasReaction(state, 'catalytic_oxidation');
-  const detonation = hasReaction(state, 'detonation_oxidation');
-  const aromatic = hasReaction(state, 'aromatic_resonance');
+// 收集全楼层当前可被任意炮台索敌的所有活跃目标（不限目标房间，含走廊移动、攻门、追击、回巢）。
+export function collectCombatTargets(state) {
+  if (!state) return [];
+  const targets = [];
+  for (const nightmare of state.activeNightmares || []) {
+    if (!nightmare || nightmare.state === 'dead') continue;
+    const stealthed =
+      nightmare.statuses && nightmare.statuses.stealthUntil > state.now;
+    if (stealthed && !(nightmare.revealUntil > state.now)) continue;
+    targets.push({ kind: 'nightmare', ref: nightmare });
+  }
+  for (const minion of state.minions || []) {
+    if (!minion || !minion.alive) continue;
+    targets.push({ kind: 'minion', ref: minion });
+  }
+  return targets;
+}
 
-  for (const building of state.buildings) {
+// 筛选某座炮台射程内可命中的目标，并按优先级排序（本房梦魇 > 其它梦魇 > 本房小怪 > 其它小怪，同优先级按距离最近）。
+export function filterAndSortTargetsForTower(roomId, building, range, allTargets) {
+  if (!roomId || !building || !building.tile || !Array.isArray(allTargets) || !allTargets.length) {
+    return [];
+  }
+  const towerWorld = localToWorld(roomId, building.tile);
+  const matched = [];
+  for (const entry of allTargets) {
+    if (!isTargetInTowerRange(roomId, building, entry, range)) continue;
+    const pos = getTargetWorldPos(entry.ref);
+    const dist = Math.hypot(towerWorld.x - pos.x, towerWorld.y - pos.y);
+    const sameRoom = entry.ref.targetRoomId === roomId;
+    const priority =
+      entry.kind === 'nightmare'
+        ? (sameRoom ? 0 : 1)
+        : (sameRoom ? 2 : 3);
+    matched.push({ entry, priority, dist });
+  }
+  matched.sort((a, b) => (a.priority !== b.priority ? a.priority - b.priority : a.dist - b.dist));
+  return matched.map((item) => item.entry);
+}
+
+// 计算指定房间内各炮台的战斗上下文（支持玩家与 AI 室友共用同一反应与光环规则）。
+export function computeTowerContextsForRoom(roomId, buildings, reactionFlags = {}) {
+  const contexts = new Map();
+  if (!Array.isArray(buildings) || !buildings.length) return contexts;
+  const accelerators = buildings.filter((building) => building.type === 'accelerator');
+  const catalysts = buildings.filter((building) => building.type === 'catalyst');
+  const quench = Boolean(reactionFlags.quench);
+  const catalytic = Boolean(reactionFlags.catalytic);
+  const detonation = Boolean(reactionFlags.detonation);
+  const aromatic = Boolean(reactionFlags.aromatic);
+
+  for (const building of buildings) {
     if (!TOWER_TYPES.has(building.type)) continue;
     const stats = getBuildingStats(building);
     if (!stats) continue;
     const context = {
       stats,
-      inRange: inDoorRange(state, building),
+      inRange: roomId ? inDoorRangeForRoom(roomId, building) : false,
       damageMult: 1,
       speedMult: 1,
       chains: stats.chains || 0,
@@ -124,11 +170,24 @@ export function getTowerContexts(state) {
   return contexts;
 }
 
-function convertDamageToDream(state, sourceBuilding, dealt) {
+// 计算每座炮台的战斗上下文（每帧重建，房间内装置数量很小）
+export function getTowerContexts(state) {
+  return computeTowerContextsForRoom(state.roomId || state.player?.roomId, state.buildings, {
+    quench: hasReaction(state, 'electromagnetic_quench'),
+    catalytic: hasReaction(state, 'catalytic_oxidation'),
+    detonation: hasReaction(state, 'detonation_oxidation'),
+    aromatic: hasReaction(state, 'aromatic_resonance'),
+  });
+}
+
+function convertDamageToDream(state, sourceBuilding, dealt, atmOptions = {}) {
   if (!(dealt > 0)) return;
   const internals = getInternals(state);
   const second = Math.floor(state.now);
-  for (const atm of state.buildings) {
+  const buildings = atmOptions.buildings || state.buildings;
+  const atmMap = atmOptions.atmMap || internals.atm;
+  const isPlayer = !atmOptions.onGain;
+  for (const atm of buildings) {
     if (atm.type !== 'atm' || atm.disabledUntil > state.now) continue;
     const stats = getDeviceStats('atm', atm.level);
     const distance = Math.hypot(
@@ -136,37 +195,41 @@ function convertDamageToDream(state, sourceBuilding, dealt) {
       sourceBuilding.tile.y - atm.tile.y,
     );
     if (distance > stats.range + 1e-9) continue;
-    let record = internals.atm.get(atm.id);
+    let record = atmMap.get(atm.id);
     if (!record || record.second !== second) {
       record = { second, earned: 0 };
-      internals.atm.set(atm.id, record);
+      atmMap.set(atm.id, record);
     }
     const remaining = Math.max(0, stats.capPerSec - record.earned);
     const gain = Math.min(remaining, dealt * stats.conversion);
     if (gain <= 0) continue;
     record.earned += gain;
-    state.player.dream += gain;
-    state.stats.dreamEarned += gain;
-    if (state.now - internals.lastCoinEventAt >= 3 && gain >= 1) {
-      internals.lastCoinEventAt = state.now;
-      pushEvent(state, `取款机结算 +${Math.round(gain)} 梦能。`, 'coin');
+    if (atmOptions.onGain) {
+      atmOptions.onGain(gain);
+    } else {
+      state.player.dream += gain;
+      state.stats.dreamEarned += gain;
+      if (state.now - internals.lastCoinEventAt >= 3 && gain >= 1) {
+        internals.lastCoinEventAt = state.now;
+        pushEvent(state, `取款机结算 +${Math.round(gain)} 梦能。`, 'coin');
+      }
     }
   }
 }
 
-function hitTarget(state, entry, amount, damageType, sourceBuilding, silent = false) {
+function hitTarget(state, entry, amount, damageType, sourceBuilding, silent = false, atmOptions = {}) {
   let dealt = 0;
   if (entry.kind === 'nightmare') {
     dealt = applyDamageToNightmare(state, entry.ref, amount, damageType, { silent });
   } else {
     dealt = applyDamageToMinion(state, entry.ref, amount, { silent });
   }
-  if (sourceBuilding) convertDamageToDream(state, sourceBuilding, dealt);
+  if (sourceBuilding) convertDamageToDream(state, sourceBuilding, dealt, atmOptions);
   return dealt;
 }
 
 // 酸炮命中后的附加效果（内容 effects 字段）
-function applyAcidHitEffects(state, building, context, nightmare, dealt) {
+export function applyAcidHitEffects(state, building, context, nightmare, dealt) {
   if (building.type !== 'acid') return;
   const now = state.now;
   const ns = monsterState(state, nightmare.id);
@@ -197,18 +260,33 @@ function applyAcidHitEffects(state, building, context, nightmare, dealt) {
   }
 }
 
-function fireTower(state, building, context, tower, targets) {
-  const primary = targets.find((entry) => entry.kind === 'nightmare') || targets[0];
+export function fireTowerShot(state, building, context, tower, targets, options = {}) {
+  const primary = targets[0];
   if (!primary) return;
+  const {
+    damageScale = 1,
+    flatBonus = 0,
+    silent = false,
+    suppressEvents = false,
+    atmOptions = {},
+  } = options;
   const sourceStats = context.stats;
   const damageType = sourceStats.damageType || 'physical';
-  const amount = sourceStats.damage * context.damageMult;
-  const dealt = hitTarget(state, primary, amount, damageType, building);
+  const amount = sourceStats.damage * context.damageMult * damageScale + flatBonus;
+  const dealt = hitTarget(state, primary, amount, damageType, building, silent, atmOptions);
   if (primary.kind === 'nightmare') applyAcidHitEffects(state, building, context, primary.ref, dealt);
 
   // 加速器 II 级附带的电属性
   if (context.electric && context.extraElectricDamage > 0) {
-    hitTarget(state, primary, context.extraElectricDamage, 'electric', building, true);
+    hitTarget(
+      state,
+      primary,
+      context.extraElectricDamage * damageScale,
+      'electric',
+      building,
+      true,
+      atmOptions,
+    );
   }
 
   // 连锁（苯炮台）
@@ -217,7 +295,7 @@ function fireTower(state, building, context, tower, targets) {
     for (const entry of targets) {
       if (entry === primary) continue;
       if (chained >= context.chains) break;
-      hitTarget(state, entry, amount * 0.7, damageType, building, true);
+      hitTarget(state, entry, amount * 0.7, damageType, building, true, atmOptions);
       chained += 1;
     }
   }
@@ -227,7 +305,7 @@ function fireTower(state, building, context, tower, targets) {
     const splash = Math.min(0.8, 0.35 + context.aoe * 0.2);
     for (const entry of targets) {
       if (entry === primary) continue;
-      hitTarget(state, entry, amount * splash, damageType, building, true);
+      hitTarget(state, entry, amount * splash, damageType, building, true, atmOptions);
     }
   }
 
@@ -235,7 +313,7 @@ function fireTower(state, building, context, tower, targets) {
   if (context.spread && context.aoe === 0 && building.type === 'acid') {
     for (const entry of targets) {
       if (entry === primary) continue;
-      const spreadDealt = hitTarget(state, entry, amount * 0.25, 'heat', building, true);
+      const spreadDealt = hitTarget(state, entry, amount * 0.25, 'heat', building, true, atmOptions);
       if (entry.kind === 'nightmare' && spreadDealt > 0) {
         const ns = monsterState(state, entry.ref.id);
         ns.burnUntil = Math.max(ns.burnUntil, state.now + 2);
@@ -251,17 +329,19 @@ function fireTower(state, building, context, tower, targets) {
     if (tower.burstTimer >= context.periodicBurst) {
       tower.burstTimer = 0;
       for (const entry of targets) {
-        hitTarget(state, entry, amount * 1.4, 'heat', building);
+        hitTarget(state, entry, amount * 1.4, 'heat', building, silent, atmOptions);
       }
-      pushFx(state, {
-        kind: 'reaction',
-        space: 'tile',
-        x: building.tile.x,
-        y: building.tile.y,
-        text: '爆鸣氧化',
-        color: '#ff8d6b',
-        ttl: 1.1,
-      });
+      if (!suppressEvents) {
+        pushFx(state, {
+          kind: 'reaction',
+          space: 'tile',
+          x: building.tile.x,
+          y: building.tile.y,
+          text: '爆鸣氧化',
+          color: '#ff8d6b',
+          ttl: 1.1,
+        });
+      }
     }
   }
 
@@ -271,16 +351,18 @@ function fireTower(state, building, context, tower, targets) {
     if (tower.shots >= sourceStats.overheatAfter) {
       tower.shots = 0;
       building.overheat = sourceStats.overheatDuration || 3.4;
-      pushEvent(state, '氯酸钾炮台过热，需要冷却。', 'warning');
-      pushFx(state, {
-        kind: 'text',
-        space: 'tile',
-        x: building.tile.x,
-        y: building.tile.y,
-        text: '过热',
-        color: '#ff8d6b',
-        ttl: 1.2,
-      });
+      if (!suppressEvents) {
+        pushEvent(state, '氯酸钾炮台过热，需要冷却。', 'warning');
+        pushFx(state, {
+          kind: 'text',
+          space: 'tile',
+          x: building.tile.x,
+          y: building.tile.y,
+          text: '过热',
+          color: '#ff8d6b',
+          ttl: 1.2,
+        });
+      }
     }
   }
 
@@ -292,19 +374,21 @@ function fireTower(state, building, context, tower, targets) {
     );
   }
 
-  // 受击事件（限频，避免刷屏）
-  const internals = getInternals(state);
-  if (state.now - internals.lastGhostHitEventAt >= 0.6) {
-    internals.lastGhostHitEventAt = state.now;
-    pushEvent(state, `炮台命中梦魇，造成 ${Math.round(dealt)} 点伤害。`, 'ghost_hit');
+  if (!suppressEvents) {
+    // 受击事件（限频，避免刷屏）
+    const internals = getInternals(state);
+    if (state.now - internals.lastGhostHitEventAt >= 0.6) {
+      internals.lastGhostHitEventAt = state.now;
+      pushEvent(state, `炮台命中梦魇，造成 ${Math.round(dealt)} 点伤害。`, 'ghost_hit');
+    }
   }
 }
 
 export function tickTowers(state, dt) {
-  if (!state || !state.player || !state.player.inBed || !state.buildings.length) return;
+  if (!state || !state.player || !state.player.inBed || !state.player.roomId || !state.buildings.length) return;
   const internals = getInternals(state);
   const contexts = getTowerContexts(state);
-  const targets = collectDoorTargets(state);
+  const allTargets = collectCombatTargets(state);
   for (const building of state.buildings) {
     const context = contexts.get(building.id);
     if (!context) continue;
@@ -322,17 +406,19 @@ export function tickTowers(state, dt) {
     if (tower.speedDebuffUntil > state.now) speed *= 1 - tower.speedDebuffPct;
     tower.cooldown = Math.max(0, tower.cooldown - dt * speed);
 
-    if (!context.inRange) {
-      tower.cooldown = 0;
-      continue;
-    }
-    if (targets.length === 0) {
+    const towerTargets = filterAndSortTargetsForTower(
+      state.player.roomId,
+      building,
+      context.stats.range,
+      allTargets,
+    );
+    if (towerTargets.length === 0) {
       tower.cooldown = 0;
       continue;
     }
     if (tower.cooldown > 0) continue;
     tower.cooldown = Math.max(0.15, context.stats.interval || 1);
-    fireTower(state, building, context, tower, targets);
+    fireTowerShot(state, building, context, tower, towerTargets);
   }
 }
 

@@ -10,10 +10,11 @@ import {
 } from '../content/index.js';
 import { getInternals, monsterState } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
-import { doorPoint, tileDistance } from './geometry.js';
+import { doorInfo, doorPoint, getTargetWorldPos, tileDistance } from './geometry.js';
 import { syncRoomDoor } from './economy.js';
 import { addPressureXp } from './pressure.js';
 import { hasReaction } from './reactions.js';
+import { getRoom } from '../content/index.js';
 
 /**
  * 伤害类型倍率：弱点 1.5×，抗性 0.5×。
@@ -60,11 +61,12 @@ export function applyDamageToNightmare(state, nightmare, amount, damageType = 'p
   state.stats.damageDealt += damage;
   if (!opts.silent) {
     const type = DAMAGE_TYPES[damageType] || DAMAGE_TYPES.physical;
+    const bossIndex = Math.max(0, (state.activeNightmares || []).indexOf(nightmare));
     pushFx(state, {
       kind: 'damage',
       space: 'boss',
       x: 0,
-      y: 0,
+      y: bossIndex,
       text: `${Math.max(1, Math.round(damage))}`,
       color: type.color,
       ttl: 0.65,
@@ -81,11 +83,13 @@ export function applyDamageToMinion(state, minion, amount, opts = {}) {
   minion.hp = Math.max(0, minion.hp - raw);
   state.stats.damageDealt += raw;
   if (!opts.silent) {
+    const isPlayerDoor = minion.targetRoomId && minion.targetRoomId === state.player?.roomId;
+    const wp = isPlayerDoor ? null : getTargetWorldPos(minion);
     pushFx(state, {
       kind: 'damage',
-      space: 'door',
-      x: 0,
-      y: 0,
+      space: isPlayerDoor ? 'door' : 'world',
+      x: wp ? wp.x : 0,
+      y: wp ? wp.y : 0,
       text: `${Math.max(1, Math.round(raw))}`,
       color: '#d9c9ad',
       ttl: 0.6,
@@ -153,7 +157,19 @@ export function damageDoor(state, amount, opts = {}) {
   } else {
     const roommate = state.roommates.find((rm) => rm.roomId === roomId && rm.alive);
     if (!roommate) return 0;
-    damage = Math.max(0, damage);
+    let reduction = 0;
+    if (Array.isArray(roommate.buildings) && roommate.buildings.length > 0) {
+      const rmDoor = doorInfo(getRoom(roomId)).point;
+      for (const b of roommate.buildings) {
+        if (!b || b.type !== 'neutralizer' || b.disabledUntil > state.now) continue;
+        const stats = getDeviceStats('neutralizer', b.level);
+        if (tileDistance(b.tile, rmDoor) <= (Number(stats?.range) || 0) + 1e-9) {
+          reduction += stats.doorDamageReduction || 0;
+        }
+      }
+      reduction = Math.min(0.5, reduction);
+    }
+    damage = Math.max(0, damage * (1 - reduction));
     roommate.doorHp = Math.max(0, roommate.doorHp - damage);
     syncRoomDoor(state, roomId, roommate.doorHp, roommate.maxDoorHp);
   }
