@@ -10,7 +10,7 @@ import {
 import { icon, nightmarePortrait } from './icons.js';
 import {
   esc, fmtInt, fmtNum, fmtRate, fmtDuration, fmtSpan, fmtClock, fmtPct, clamp, num,
-  difficultyOf, phaseLabel, costHtml, keycap, bedIncome, reagentIncome,
+  difficultyOf, phaseLabel, costHtml, keycap, bedIncome, totalDreamIncome, reagentIncome,
   doorRepairCost, showerCooldownLeft, dawnRemaining, bedUpgradeGate,
   disabledReasonForResource, eventIcon, damageTypeMeta,
   isPlayerBoarded, buildingTypeLabel, reactionRequiresText,
@@ -491,7 +491,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     const player = s.player || {};
     if (refs.dream) setText(refs.dream, fmtInt(player.dream));
     if (refs.reagent) setText(refs.reagent, fmtInt(player.reagent));
-    if (refs.dreamRate) setText(refs.dreamRate, stageInfo.boarded ? `${fmtRate(bedIncome(s))}/s` : '未上床');
+    if (refs.dreamRate) setText(refs.dreamRate, stageInfo.boarded ? `${fmtRate(totalDreamIncome(s))}/s` : '未上床');
     if (refs.reagentRate) setText(refs.reagentRate, `${fmtRate(reagentIncome(s))}/s`);
     const pressure = s.pressure || {};
     if (refs.pressureLevel) setText(refs.pressureLevel, String(num(pressure.level, 1)));
@@ -528,14 +528,18 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
         : '熄灯警报 · 梦魇正在上楼';
       setText(refs.corridorTimer, text);
     }
+    const emptyRooms = ROOMS.filter((r) => {
+      const entry = s.rooms && s.rooms[r.id];
+      return !entry || (!entry.locked && !entry.breached);
+    }).length;
     if (refs.corridorAlert) {
-      let alertMsg = '点击空宿舍地面或使用 WASD 跑向空床位。';
+      let alertMsg = `点击空宿舍地面或使用 WASD 跑向空床位（余 ${emptyRooms}/${ROOMS.length} 间空房）。`;
       if (stageInfo.nearBedRoomId) {
         alertMsg = `已靠近 ${getRoom(stageInfo.nearBedRoomId).number} 室冷凝床，按 E 或点击右侧按钮立即上床锁门！`;
       } else if (s.phase === 'night') {
-        alertMsg = '梦魇已从楼梯间上楼！请立刻冲进空宿舍上床，避免被正面撞上。';
+        alertMsg = `梦魇已从楼梯间上楼！请立刻冲进空宿舍上床（余 ${emptyRooms} 间），避免被正面撞上。`;
       } else if (stageInfo.prepRemain <= 5) {
-        alertMsg = `距离熄灯仅剩 ${Math.ceil(stageInfo.prepRemain)} 秒，尽快靠近床位！`;
+        alertMsg = `距离熄灯仅剩 ${Math.ceil(stageInfo.prepRemain)} 秒，尽快靠近床位（余 ${emptyRooms} 间）！`;
       }
       setText(refs.corridorAlert, alertMsg);
     }
@@ -871,7 +875,11 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       const hp = clamp(num(fresh && fresh.doorHp, 0) / max);
       if (row._bar) row._bar.style.width = `${(hp * 100).toFixed(1)}%`;
       if (row._state) {
-        let label = alive ? `门 ${Math.round(hp * 100)}%` : '已淘汰';
+        const bedLv = num(fresh && fresh.bedLevel, 1);
+        const doorLv = num(fresh && fresh.doorLevel, 1);
+        let label = alive
+          ? (hp < 0.995 ? `门 ${Math.round(hp * 100)}%` : `床${bedLv}·门${doorLv}`)
+          : '已淘汰';
         if (alive && targets.has(fresh && fresh.roomId)) label = '被追击';
         if (isCaller) label = '求援中';
         setText(row._state, label);
@@ -997,7 +1005,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     }
 
     if (refs.facMeta) {
-      setText(refs.facMeta, `${vm.roomNumber}室 · 梦 ${fmtRate(bed.income)}/s · 剂 ${fmtRate(reagentIncome(s))}/s`);
+      setText(refs.facMeta, `${vm.roomNumber}室 · 梦${fmtRate(totalDreamIncome(s))} 剂${fmtRate(reagentIncome(s))}`);
     }
   }
 

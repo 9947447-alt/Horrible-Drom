@@ -71,6 +71,8 @@
 }
 
 .hd-ui .hud-clock__tag {
+  flex: none;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: 0.08em;
@@ -1629,13 +1631,18 @@
   align-items: stretch;
   gap: 6px;
   min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
 }
 
 .hd-ui .build-card {
   position: relative;
-  flex: 1 1 0;
-  min-width: 56px;
-  max-width: 126px;
+  flex: 0 0 92px;
+  min-width: 92px;
+  max-width: 116px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 2px;

@@ -15,7 +15,7 @@ import {
   ROOMMATE_TRAITS, RELIC_REWARDS, ACHIEVEMENTS, DAILY_LOOKUP, dailyKey, getDailyPlan, getDailyEffects,
 } from '../content/index.js';
 
-const TRAIT_BY_INDEX = ['economist', 'gunner', 'turtle', 'chemist', 'lucky'];
+const TRAIT_BY_INDEX = ['economist', 'gunner', 'turtle', 'chemist', 'lucky', 'economist', 'gunner', 'turtle'];
 
 function makeRequest(traitId, now) {
   const trait = ROOMMATE_TRAITS[traitId];
@@ -146,7 +146,7 @@ function roommatesFor(now) {
 
 function eventsFor(now, room) {
   return [
-    { id: 'e-1', at: now - 62, text: '五间宿舍的灯依次亮起，对讲机里传来电流声。', kind: 'roommate' },
+    { id: 'e-1', at: now - 62, text: '各宿舍的灯依次亮起，对讲机里传来电流声。', kind: 'roommate' },
     { id: 'e-2', at: now - 51, text: '气密门密封条已检查，准备阶段结束。', kind: 'door' },
     { id: 'e-3', at: now - 40, text: '走廊尽头出现苯环状的轮廓。', kind: 'nightmare' },
     { id: 'e-4', at: now - 34, text: `${room.number} 室：冷凝床升至 Lv.2。`, kind: 'upgrade' },

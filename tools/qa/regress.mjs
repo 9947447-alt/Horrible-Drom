@@ -477,7 +477,7 @@ async function main() {
       await browser.clickSelector('[data-diff="normal"]');
       const selected = await page(`document.querySelector('[data-diff="normal"]').getAttribute('aria-pressed')`);
       check('选择普通难度后 aria-pressed 正确', selected === 'true', selected);
-      await browser.clickSelector('[data-diff-confirm]');
+      await browser.clickSelector('[data-diff-rooms]');
       await waitFor(`Boolean(document.querySelector('.screen--room'))`);
       const rooms = await page(`(() => {
         const cards = Array.from(document.querySelectorAll('[data-room-pick]'));
@@ -491,9 +491,9 @@ async function main() {
           selected: document.querySelector('.room-card.is-selected')?.getAttribute('data-room-pick'),
         };
       })()`);
-      check('选房页展示 6 间宿舍', rooms.count === 6 && rooms.ids.length === 6, rooms.ids);
+      check('选房页展示 12 间宿舍', rooms.count === 12 && rooms.ids.length === 12, rooms.ids);
       check('选房页难度为普通', rooms.diffLabel === '普通', rooms.diffLabel);
-      check('每间宿舍显示主魇预览（6/6 非空）', rooms.bosses.length === 6 && rooms.bosses.every((b) => b && b !== '—' && b !== '未知'), rooms.bosses);
+      check('每间宿舍显示主魇预览（12/12 非空）', rooms.bosses.length === 12 && rooms.bosses.every((b) => b && b !== '—' && b !== '未知'), rooms.bosses);
       check('选房页默认选中一间', Boolean(rooms.selected), rooms.selected);
       await shot('07-room-select-1440x900');
 
@@ -551,7 +551,7 @@ async function main() {
       const p1 = (await snap()).playerPos;
       check('WASD 键盘可在走廊自由移动', Boolean(p0 && p1 && Math.hypot(p1.x - p0.x, p1.y - p0.y) > 0.25), { p0, p1 });
 
-      const clickPt = await qa(`worldToScreen(15, 9)`);
+      const clickPt = await qa(`worldToScreen(31, 19)`);
       if (clickPt) await browser.click(clickPt.x, clickPt.y);
       await sleepMs(120);
       const movePath = await page(`({ target: window.__HORRIBLE_DORM.state.player.moveTarget, pathLen: (window.__HORRIBLE_DORM.state.player.path || []).length })`);
@@ -559,10 +559,11 @@ async function main() {
 
       await page(`(() => {
         const d = window.__HORRIBLE_DORM;
-        d.moveToWorld({ x: 3, y: 3 });
-        for (let i = 0; i < 40 && !d.state.player.inBed; i += 1) {
-          d.advance(0.25);
-          if (Math.hypot(d.state.player.pos.x - 3, d.state.player.pos.y - 3) <= 1.2) break;
+        const target = { x: 4, y: 5 };
+        d.moveToWorld(target);
+        for (let i = 0; i < 120 && !d.state.player.inBed; i += 1) {
+          d.advance(0.2);
+          if (Math.hypot(d.state.player.pos.x - target.x, d.state.player.pos.y - target.y) <= 0.45) break;
         }
         return d.state.player.pos;
       })()`);
@@ -572,7 +573,7 @@ async function main() {
       const sBoarded = await snap();
       const hBoarded = await hud();
       check('走进 room-301 按 E 上床锁门', sBoarded.inBed === true && sBoarded.roomId === 'room-301' && sBoarded.buildings.length === 1, sBoarded);
-      check('上床后 HUD 自动切换为房内防守态', hBoarded.corridorVisible === false && hBoarded.facilitiesVisible === true && hBoarded.dockCards === 3, hBoarded);
+      check('上床后 HUD 自动切换为房内防守态', hBoarded.corridorVisible === false && hBoarded.facilitiesVisible === true && hBoarded.dockCards === 5, hBoarded);
 
       // 相机拖拽 / 小地图点击 / 回本房聚焦
       await page(`window.__HORRIBLE_DORM.focusHome({ immediate: true }); true`);
@@ -598,9 +599,9 @@ async function main() {
       await page(`(() => {
         const d = window.__HORRIBLE_DORM;
         d.startRun(null, 'normal', { autoBed: false });
-        d.moveToWorld({ x: 4, y: 9 });
-        d.advance(4);
-        d.advance(26.2);
+        d.moveToWorld({ x: 3, y: 12 });
+        d.advance(10);
+        d.advance(20.2);
         return d.state.player.pos;
       })()`);
       const nm0 = (await snap()).nightmares[0]?.pos;
@@ -610,7 +611,7 @@ async function main() {
 
       await page(`(() => {
         const d = window.__HORRIBLE_DORM;
-        for (let i = 0; i < 40 && !d.state.result; i += 1) d.advance(1.5);
+        for (let i = 0; i < 80 && !d.state.result; i += 1) d.advance(1.5);
         return d.state.phase;
       })()`);
       const caught = await snap();

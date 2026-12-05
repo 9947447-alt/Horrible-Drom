@@ -9,6 +9,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { openBrowser, CHROME, sleepMs } from '../../tools/qa/browser.mjs';
+import { ROOMS, REACTIONS, SPECIAL_TOWERS, getRoomFloorMeta } from '../../src/content/index.js';
+
+const META_301 = getRoomFloorMeta('room-301');
 
 const BASE = process.env.QA_URL || 'http://127.0.0.1:8787';
 
@@ -92,13 +95,13 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
       }; true`);
     });
 
-    await t.test('主流程：菜单 → 难度 → 选房 → 对局 → 首次教程', async () => {
+    await t.test('主流程：菜单 → 难度 → 走廊抢房 + 宿舍档案选房 → 首次教程', async () => {
       await browser.evalJs(`window.__qaE2E.click('[data-menu="start"]')`);
       await browser.waitFor(`Boolean(document.querySelector('[data-diff="normal"]'))`, { timeout: 4000 });
       await browser.evalJs(`window.__qaE2E.click('[data-diff="normal"]')`);
-      await browser.evalJs(`window.__qaE2E.click('[data-diff-confirm]')`);
+      await browser.evalJs(`window.__qaE2E.click('[data-diff-rooms]')`);
       await browser.waitFor(`Boolean(document.querySelector('.screen--room'))`, { timeout: 4000 });
-      assert.equal(await browser.evalJs(`document.querySelectorAll('[data-room-pick]').length`), 6);
+      assert.equal(await browser.evalJs(`document.querySelectorAll('[data-room-pick]').length`), ROOMS.length);
       await browser.evalJs(`window.__qaE2E.click('[data-room-pick="room-301"]')`);
       await browser.evalJs(`window.__qaE2E.click('[data-room-confirm]')`);
       await browser.waitFor(`window.__HORRIBLE_DORM.state.screen === 'game'`, { timeout: 5000 });
@@ -107,10 +110,22 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
       await browser.evalJs(`window.__qaE2E.click('[data-tut-skip]')`);
       await browser.waitFor(`!document.querySelector('.panel--tutorial')`, { timeout: 3000 });
       const snap = await browser.evalJs('window.__qaE2E.snap()');
-      assert.equal(snap.roomId, 'room-301');
+      assert.equal(snap.inBed, false, '点击选房也应先进入走廊抢房，不直接躺床开局');
       assert.equal(snap.difficulty, 'normal');
       assert.equal(snap.phase, 'prep');
+      assert.ok(await browser.evalJs('Boolean(window.__HORRIBLE_DORM.state.player.moveTarget)'));
       assert.ok(await browser.evalJs('window.__HORRIBLE_DORM.state.prepRemaining > 20 && window.__HORRIBLE_DORM.state.prepRemaining <= 30'));
+
+      // 主 CTA 直接进入走廊抢房
+      await browser.evalJs(`window.__HORRIBLE_DORM.goMenu(); true`);
+      await browser.waitFor(`Boolean(document.querySelector('[data-menu="start"]'))`, { timeout: 4000 });
+      await browser.evalJs(`window.__qaE2E.click('[data-menu="start"]')`);
+      await browser.waitFor(`Boolean(document.querySelector('[data-diff-confirm]'))`, { timeout: 4000 });
+      await browser.evalJs(`window.__qaE2E.click('[data-diff-confirm]')`);
+      await browser.waitFor(`window.__HORRIBLE_DORM.state.screen === 'game'`, { timeout: 5000 });
+      const snapDirect = await browser.evalJs('window.__qaE2E.snap()');
+      assert.equal(snapDirect.inBed, false);
+      assert.equal(snapDirect.roomId, null);
     });
 
     await t.test('v3.0 走廊自由移动（WASD / 点击寻路）→ 走进空房上床锁门 → HUD 自动切换', async () => {
@@ -129,7 +144,7 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
       assert.ok(Math.hypot(p1.x - p0.x, p1.y - p0.y) > 0.25, 'WASD 应驱动玩家在走廊产生位移');
 
       // 2) Canvas 点击地面寻路（点击玩家西侧走廊格，屏幕中心附近可见且可走）
-      const clickPt = await browser.evalJs(`window.__qaE2E.worldToScreen(15, 9)`);
+      const clickPt = await browser.evalJs(`window.__qaE2E.worldToScreen(31, 19)`);
       assert.ok(clickPt && clickPt.x > 10 && clickPt.y > 10);
       await browser.click(clickPt.x, clickPt.y);
       await sleepMs(120);
@@ -140,12 +155,14 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
       assert.ok(targetAfterClick.target && targetAfterClick.pathLen >= 1, '点击走廊应生成寻路路径');
 
       // 3) 寻路走进 301 室并靠近冷凝床，按 E 上床锁门 -> HUD 自动切回防守态
+      const bedPosJson = JSON.stringify(META_301.bedAccessWorld);
       await browser.evalJs(`(() => {
         const d = window.__HORRIBLE_DORM;
-        d.moveToWorld({ x: 3, y: 3 });
-        for (let i = 0; i < 40 && !d.state.player.inBed; i += 1) {
-          d.advance(0.25);
-          if (Math.hypot(d.state.player.pos.x - 3, d.state.player.pos.y - 3) <= 1.2) break;
+        const target = ${bedPosJson};
+        d.moveToWorld(target);
+        for (let i = 0; i < 120 && !d.state.player.inBed; i += 1) {
+          d.advance(0.2);
+          if (Math.hypot(d.state.player.pos.x - target.x, d.state.player.pos.y - target.y) <= 0.45) break;
         }
         return d.state.player.pos;
       })()`);
@@ -165,7 +182,7 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
       assert.equal(boarded.locked, true);
       assert.equal(boarded.corridorHidden, true);
       assert.equal(boarded.isDefend, true);
-      assert.equal(boarded.buildCards, 3);
+      assert.equal(boarded.buildCards, 1 + SPECIAL_TOWERS.length);
     });
 
     await t.test('v3.0 画布拖拽 / 点击小地图 / 触发「回本房」聚焦', async () => {
@@ -245,7 +262,7 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
       await browser.evalJs(`window.__qaE2E.click('[data-act="hud.codex"]')`);
       await browser.waitFor(`document.querySelectorAll('[data-help-tab]').length === 4`, { timeout: 3000 });
       await browser.evalJs(`window.__qaE2E.click('[data-help-tab="reactions"]')`);
-      assert.equal(await browser.evalJs(`document.querySelectorAll('.reaction-card').length`), 6);
+      assert.equal(await browser.evalJs(`document.querySelectorAll('.reaction-card').length`), REACTIONS.length);
       await browser.key('Escape');
       await browser.waitFor(`document.querySelector('[data-hd-overlays]').hidden === true`, { timeout: 3000 });
     });
@@ -255,9 +272,9 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
         const d = window.__HORRIBLE_DORM;
         d.startRun(null, 'normal', { autoBed: false });
         // 先将玩家移动到西侧走廊，确保有充分走廊距离观测梦魇寻路移动，再追击碰撞
-        d.moveToWorld({ x: 4, y: 9 });
-        d.advance(4);
-        d.advance(26.2);
+        d.moveToWorld({ x: 3, y: 12 });
+        d.advance(10);
+        d.advance(20.2);
         return d.state.player.pos;
       })()`);
       const nm0 = await browser.evalJs(`(() => {
@@ -276,7 +293,7 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
       // 玩家停在走廊未上床，继续推进直至梦魇碰撞玩家判负
       await browser.evalJs(`(() => {
         const d = window.__HORRIBLE_DORM;
-        for (let i = 0; i < 40 && !d.state.result; i += 1) {
+        for (let i = 0; i < 80 && !d.state.result; i += 1) {
           d.advance(1.5);
         }
         return d.state.phase;

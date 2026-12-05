@@ -56,6 +56,42 @@ export const REACTIONS = [
     effect: { doorRegen: 2, damageReduction: 0.12 },
     icon: 'pool',
   },
+  {
+    id: 'cryo_brittle',
+    name: '冰酸脆裂',
+    desc: '液氮冻塔与酸系炮台相邻：冷脆削韧，双方伤害提高 25% 且命中附加破甲。',
+    requires: ['cryo_turret', 'acid'],
+    accent: '#84e8ff',
+    effect: { damageBonus: 0.25, sunder: 0.15 },
+    icon: 'snow',
+  },
+  {
+    id: 'piezo_mining',
+    name: '压电采矿',
+    desc: '电弧线圈与梦晶矿机相邻：矿机梦能产量 +35%，电弧线圈伤害 +15%。',
+    requires: ['tesla_coil', 'dream_mine'],
+    accent: '#ffe866',
+    effect: { mineYieldBonus: 0.35, teslaDamageBonus: 0.15 },
+    icon: 'bolt',
+  },
+  {
+    id: 'electrolytic_armor',
+    name: '电解自愈甲',
+    desc: '纳米焊门臂与荆棘电极网相邻：焊修效率 +30%，气密门额外获得 10% 减伤。',
+    requires: ['repair_bot', 'thorns_grid'],
+    accent: '#7ef0b8',
+    effect: { repairBoost: 0.3, doorReduction: 0.1 },
+    icon: 'shield',
+  },
+  {
+    id: 'overclock_lens',
+    name: '聚焦过载',
+    desc: '棱镜增程仪与震荡干扰塔相邻：脉冲频率 +20%，脉冲覆盖范围扩大 1.2 格。',
+    requires: ['prism_relay', 'emp_beacon'],
+    accent: '#d8b4ff',
+    effect: { pulseIntervalMult: 0.8, pulseRangeBonus: 1.2 },
+    icon: 'target',
+  },
 ];
 
 export const REACTION_LOOKUP = Object.fromEntries(REACTIONS.map((r) => [r.id, r]));

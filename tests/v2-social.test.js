@@ -17,6 +17,7 @@ import {
 import {
   CONFIG,
   DIFFICULTIES,
+  ROOMMATE_NAMES,
   ROOMMATE_TRAITS,
   RELIC_REWARDS,
   getDailyEffects,
@@ -83,7 +84,7 @@ test('经典模式保留 v1 状态，并新增 mode/daily/dailyEffects 与室友
   assert.equal(state.player.dream, CONFIG.startingDream);
   assert.equal(state.player.doorMaxHp, CONFIG.door.hp[1]);
   assert.equal(state.dawnAt, DIFFICULTIES.normal.dawnSeconds);
-  assert.equal(state.roommates.length, 5);
+  assert.equal(state.roommates.length, ROOMMATE_NAMES.length);
   assert.equal(state.buildings.length, 1);
   assert.equal(state.buildings[0].isStarter, true);
   assert.equal(state.stats.roommateSupports, 0);

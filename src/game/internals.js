@@ -23,7 +23,8 @@ function createInternals(state) {
     requestSeq: 0,
     relicSeq: 0,
     // 逐实体内部计时
-    towers: new Map(), // buildingId -> { cooldown, shots, burstTimer, speedDebuffUntil, speedDebuffPct }
+    towers: new Map(), // buildingId -> { cooldown, shots, burstTimer, hitCount, speedDebuffUntil, speedDebuffPct }
+    deviceTimers: new Map(), // buildingId -> cooldown
     monsters: new Map(), // nightmareId -> 见 monsterState()
     minionStates: new Map(),
     roommateStates: new Map(),
@@ -117,6 +118,7 @@ export function towerState(state, buildingId) {
       cooldown: 0,
       shots: 0,
       burstTimer: 0,
+      hitCount: 0,
       speedDebuffUntil: 0,
       speedDebuffPct: 0,
     };
@@ -175,10 +177,11 @@ export function roommateState(state, roommateId) {
   if (!entry) {
     entry = {
       timer: 0,
-      aiTimer: 0.6,
+      aiTimer: 0.45,
       buildingSeq: 1,
       offenseBonus: 0,
       towers: new Map(),
+      deviceTimers: new Map(),
       atm: new Map(),
     };
     internals.roommateStates.set(roommateId, entry);

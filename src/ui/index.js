@@ -495,7 +495,7 @@ export function createUI(options = {}) {
     renderOverlayNow(true);
   }
 
-  function pickDifficulty(id) {
+  function pickDifficulty(id, opts = {}) {
     if (id) call('setDifficulty', [id]);
     local.overlay = null;
     const state = local.state || {};
@@ -503,7 +503,16 @@ export function createUI(options = {}) {
       renderOverlayNow(true);
       return;
     }
-    call('goRoomSelect');
+    if (opts && opts.browseRooms) {
+      call('goRoomSelect');
+      renderOverlayNow(true);
+      return;
+    }
+    if (actions && typeof actions.startCorridorRun === 'function') {
+      call('startCorridorRun', [id || state.difficulty || 'normal']);
+    } else {
+      call('goRoomSelect');
+    }
     renderOverlayNow(true);
   }
 

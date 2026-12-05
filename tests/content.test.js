@@ -7,21 +7,22 @@ import {
   getBuildingLabel, DIFFICULTIES, CONFIG,
 } from '../src/content/index.js';
 
-test('六个房间尺寸与起始道具有效', () => {
+test('十二间宿舍尺寸与起始道具有效', () => {
   const ids = new Set();
   for (const room of ROOMS) {
     assert.ok(!ids.has(room.id), '房间 id 唯一');
     ids.add(room.id);
-    assert.ok(room.w >= 4 && room.h >= 4, `${room.id} 至少 4x4`);
+    assert.ok(room.w >= 8 && room.h >= 6, `${room.id} 至少 8x6 大空间`);
+    assert.ok(['north', 'south', 'east', 'west'].includes(room.doorSide), `${room.id} 门朝向有效`);
     assert.ok(room.starter && room.starter.type, `${room.id} 有起始道具`);
     assert.ok(isBuildableTile(room, room.starter.tile), `${room.id} 起始道具在可建造格`);
     assert.equal(room.bed.w, 2);
     assert.equal(room.bed.h, 2);
     let free = 0;
     for (let y = 0; y < room.h; y += 1) for (let x = 0; x < room.w; x += 1) if (isBuildableTile(room, { x, y })) free += 1;
-    assert.ok(free >= 8, `${room.id} 至少 8 个空位`);
+    assert.ok(free >= 38, `${room.id} 至少 38 个可建格（实际 ${free}）`);
   }
-  assert.equal(ROOMS.length, 6);
+  assert.equal(ROOMS.length, 12);
 });
 
 test('酸系六阶段与 I–III 成长', () => {
@@ -40,21 +41,23 @@ test('酸系六阶段与 I–III 成长', () => {
   assert.equal(evolve.nextStage, 2);
 });
 
-test('特化炮台 I–X 与设备 I–III', () => {
-  assert.equal(SPECIAL_TOWERS.length, 2);
+test('特化炮台 I–X 与 12 种设备等级上限', () => {
+  assert.equal(SPECIAL_TOWERS.length, 4);
   for (const t of SPECIAL_TOWERS) {
     assert.equal(t.maxLevel, 10);
     assert.ok(getSpecialStats(t.type, 10).damage > getSpecialStats(t.type, 1).damage);
     assert.equal(getSpecialUpgradeCost(t.type, 10), null);
   }
-  assert.ok(DEVICES.length >= 7);
+  assert.equal(DEVICES.length, 12);
   for (const d of DEVICES) {
-    assert.equal(d.maxLevel, 3);
-    assert.ok(getDeviceStats(d.type, 3));
-    assert.equal(getDeviceUpgradeCost(d.type, 3), null);
+    assert.ok(d.maxLevel >= 3 && d.maxLevel <= 8);
+    assert.ok(getDeviceStats(d.type, d.maxLevel));
+    assert.equal(getDeviceUpgradeCost(d.type, d.maxLevel), null);
   }
   const capped = DEVICES.filter((d) => d.maxCount);
-  assert.deepEqual(capped.map((d) => d.type).sort(), ['accelerator', 'atm']);
+  assert.ok(capped.some((d) => d.type === 'accelerator'));
+  assert.ok(capped.some((d) => d.type === 'atm'));
+  assert.ok(capped.some((d) => d.type === 'dream_mine' && d.maxCount === 4));
 });
 
 test('六种梦魇有差异弱点、抗性与 14 级技能', () => {
@@ -72,9 +75,9 @@ test('六种梦魇有差异弱点、抗性与 14 级技能', () => {
   assert.equal(new Set(NIGHTMARES.map((n) => n.weaknesses.join(','))).size, 6);
 });
 
-test('反应链包含六条且需求有效', () => {
-  assert.equal(REACTIONS.length, 6);
-  const known = new Set(['acid', 'chlorate', 'benzene', ...DEVICES.map((d) => d.type), 'door']);
+test('反应链包含十条且需求有效', () => {
+  assert.equal(REACTIONS.length, 10);
+  const known = new Set(['acid', ...SPECIAL_TOWERS.map((t) => t.type), ...DEVICES.map((d) => d.type), 'door']);
   for (const r of REACTIONS) {
     assert.ok(r.requires.length >= 2);
     for (const req of r.requires) assert.ok(known.has(req), `${r.id} 需求未知：${req}`);

@@ -107,15 +107,29 @@ function maybeUpgradeTowers(state, strategy) {
     }
   }
   if (strategy !== 'acid') {
+    const allowedSpecials = new Set(
+      strategy === 'mixed'
+        ? ['chlorate', 'benzene', 'cryo_turret', 'tesla_coil']
+        : [strategy],
+    );
     const specials = state.buildings
-      .filter((b) => strategy === 'mixed' ? (b.type === 'chlorate' || b.type === 'benzene') : b.type === strategy)
+      .filter((b) => allowedSpecials.has(b.type))
       .sort((a, b) => b.level - a.level);
     for (const s of specials) {
       const cost = getUpgradeCost(s);
       if (cost && canAfford(state, cost)) return upgradeBuilding(state, s.id);
     }
   }
-  const devices = state.buildings.filter((b) => b.type === 'accelerator' || b.type === 'catalyst');
+  const econDevices = state.buildings.filter((b) => b.type === 'dream_mine' && b.level < 6);
+  for (const d of econDevices) {
+    const cost = getUpgradeCost(d);
+    if (cost && canAfford(state, cost)) return upgradeBuilding(state, d.id);
+  }
+  const devices = state.buildings.filter((b) => (
+    b.type === 'accelerator' || b.type === 'catalyst'
+    || b.type === 'repair_bot' || b.type === 'thorns_grid'
+    || b.type === 'prism_relay' || b.type === 'emp_beacon'
+  ));
   for (const d of devices) {
     const cost = getUpgradeCost(d);
     if (cost && canAfford(state, cost)) return upgradeBuilding(state, d.id);
@@ -156,7 +170,7 @@ function act(state, strategy) {
     }
   }
 
-  // 3) 早期经济：层析仪
+  // 3) 早期经济：层析仪与造梦矿脉
   if (count(state, 'analyzer') < (state.nightElapsed > 90 ? 2 : 1)) {
     const cost = getBuildCost('analyzer');
     if (canAfford(state, cost)) {
@@ -164,10 +178,17 @@ function act(state, strategy) {
       if (id) return;
     }
   }
+  if (count(state, 'dream_mine') < (state.nightElapsed > 120 ? 3 : 2)) {
+    const cost = getBuildCost('dream_mine');
+    if (canAfford(state, cost)) {
+      const id = buildAt(state, 'dream_mine', pickTile(state, 'dream_mine', { awayFromDoor: true }));
+      if (id) return;
+    }
+  }
 
   // 4) 主炮：优先高阶段，数量受格子/资源约束
   const acidCount = count(state, 'acid');
-  if (acidCount < (strategy === 'acid' ? 8 : 5)) {
+  if (acidCount < (strategy === 'acid' ? 8 : 4)) {
     const stage = highestAcid(state);
     const cost = getAcidBuildCost(stage);
     if (canAfford(state, cost)) {
@@ -178,19 +199,55 @@ function act(state, strategy) {
     }
   }
 
-  // 5) 特化炮台
-  const wantsSpecial = strategy !== 'acid' && count(state, strategy === 'mixed' ? 'chlorate' : strategy) < (strategy === 'mixed' ? 1 : 3);
-  if (wantsSpecial) {
-    const type = strategy === 'mixed' ? 'chlorate' : strategy;
-    const cost = getBuildCost(type);
-    if (canAfford(state, cost)) {
-      const tile = pickTile(state, type, { maxDoor: (getSpecialStats(type, 1).range || 3) - 0.1 });
-      if (buildAt(state, type, tile)) return;
+  // 5) 特化炮台（混合构建急冻/电弧/氯酸）
+  if (strategy !== 'acid') {
+    const specialPlan = strategy === 'mixed'
+      ? [
+        { type: 'cryo_turret', limit: 1 },
+        { type: 'tesla_coil', limit: 1 },
+        { type: 'chlorate', limit: 1 },
+      ]
+      : [{ type: strategy, limit: 3 }];
+    for (const plan of specialPlan) {
+      if (count(state, plan.type) >= plan.limit) continue;
+      const cost = getBuildCost(plan.type);
+      if (canAfford(state, cost)) {
+        const tile = pickTile(state, plan.type, { maxDoor: (getSpecialStats(plan.type, 1).range || 3) - 0.1 });
+        if (buildAt(state, plan.type, tile)) return;
+      }
     }
   }
 
   // 6) 反应与功能设备
   const acidTower = state.buildings.find((b) => b.type === 'acid');
+  if (acidTower && count(state, 'prism_relay') < 1) {
+    const cost = getBuildCost('prism_relay');
+    if (canAfford(state, cost)) {
+      const tile = pickTile(state, 'prism_relay', { anchor: acidTower.tile });
+      if (tile && dist(tile, acidTower.tile) <= 1.55 && buildAt(state, 'prism_relay', tile)) return;
+    }
+  }
+  if (count(state, 'repair_bot') < 1) {
+    const cost = getBuildCost('repair_bot');
+    if (canAfford(state, cost)) {
+      const tile = pickTile(state, 'repair_bot', { maxDoor: 3.5 });
+      if (buildAt(state, 'repair_bot', tile)) return;
+    }
+  }
+  if (count(state, 'thorns_grid') < 1) {
+    const cost = getBuildCost('thorns_grid');
+    if (canAfford(state, cost)) {
+      const tile = pickTile(state, 'thorns_grid', { maxDoor: 3.0 });
+      if (buildAt(state, 'thorns_grid', tile)) return;
+    }
+  }
+  if (count(state, 'emp_beacon') < 1) {
+    const cost = getBuildCost('emp_beacon');
+    if (canAfford(state, cost)) {
+      const tile = pickTile(state, 'emp_beacon', { maxDoor: 4.0 });
+      if (buildAt(state, 'emp_beacon', tile)) return;
+    }
+  }
   const catalystCount = count(state, 'catalyst');
   if (acidTower && catalystCount < 2) {
     const cost = getBuildCost('catalyst');

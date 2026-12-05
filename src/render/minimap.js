@@ -9,13 +9,11 @@ import { FLOOR_BOUNDS, worldToMinimapPoint } from './layout.js';
 const FONT_MINI =
   '"PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif';
 
-const CORRIDOR_RECTS = [
-  { x: 1, y: 8, w: 34, h: 2 },
-  { x: 1, y: 13, w: 34, h: 2 },
-  { x: 1, y: 10, w: 3, h: 3 },
-  { x: 13, y: 10, w: 1, h: 3 },
-  { x: 21, y: 10, w: 1, h: 3 },
-  { x: 32, y: 10, w: 3, h: 3 },
+const DEFAULT_CORRIDOR_RECTS = [
+  { x: 1, y: 8, w: 66, h: 2 },
+  { x: 1, y: 17, w: 66, h: 2 },
+  { x: 1, y: 27, w: 66, h: 2 },
+  { x: 1, y: 36, w: 66, h: 2 },
 ];
 
 function traceSketchLine(ctx, x1, y1, x2, y2, seed, amp, reducedMotion, now) {
@@ -128,14 +126,15 @@ export function drawMinimap(ctx, env) {
   }
   ctx.stroke();
 
-  // 4. 36×24 双环走廊轮廓
-  ctx.fillStyle = 'rgba(54, 65, 80, 0.5)';
-  for (const seg of CORRIDOR_RECTS) {
+  // 4. 四翼多环走廊与立管通道轮廓
+  const corridorRects = FLOORPLAN.corridorRects || DEFAULT_CORRIDOR_RECTS;
+  ctx.fillStyle = 'rgba(54, 65, 80, 0.52)';
+  for (const seg of corridorRects) {
     const r = mapWorldRect(rect, seg.x - 0.5, seg.y - 0.5, seg.x + seg.w - 0.5, seg.y + seg.h - 0.5);
     ctx.fillRect(r.x, r.y, r.w, r.h);
   }
-  const outerCorridor = mapWorldRect(rect, 0.5, 7.5, 34.5, 14.5);
-  ctx.strokeStyle = 'rgba(182, 174, 158, 0.25)';
+  const outerCorridor = mapWorldRect(rect, 0.5, 0.5, FLOOR_BOUNDS.width - 1.5, FLOOR_BOUNDS.height - 1.5);
+  ctx.strokeStyle = 'rgba(182, 174, 158, 0.2)';
   ctx.lineWidth = 0.8;
   ctx.strokeRect(outerCorridor.x, outerCorridor.y, outerCorridor.w, outerCorridor.h);
 
@@ -155,7 +154,7 @@ export function drawMinimap(ctx, env) {
   }
   ctx.stroke();
 
-  // 6. 六间宿舍房间色块与编号（301–306）
+  // 6. 十二间宿舍房间色块与编号（301–312）
   const roomStates = state?.rooms || {};
   const playerRoomId = state?.player?.roomId || null;
 

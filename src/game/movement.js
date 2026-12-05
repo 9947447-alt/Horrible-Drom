@@ -140,17 +140,27 @@ export function setPlayerMoveTarget(state, worldPos) {
   }
   const goalTile = getFloorTile(goal.x, goal.y);
   const targetRoomState = goalTile.roomId ? state.rooms?.[goalTile.roomId] : null;
+  const isBedClick = goalTile.type === TILE_TYPES.BED && targetRoomState && !targetRoomState.locked;
+  let finalGoal = goal;
+  let finalPath = path;
+  if (isBedClick) {
+    const meta = getRoomFloorMeta(goalTile.roomId);
+    if (meta && meta.bedAccessWorld) {
+      const accessPath = findPath(state, state.player.pos, meta.bedAccessWorld, opts);
+      if (accessPath) {
+        finalGoal = { ...meta.bedAccessWorld };
+        finalPath = accessPath;
+      }
+    }
+  }
   state.player.moveInput = { x: 0, y: 0 };
-  state.player.moveTarget = goal;
-  state.player.path = path.slice(1);
-  state.player.targetBedRoomId =
-    goalTile.type === TILE_TYPES.BED && targetRoomState && !targetRoomState.locked
-      ? goalTile.roomId
-      : null;
+  state.player.moveTarget = finalGoal;
+  state.player.path = finalPath.slice(1);
+  state.player.targetBedRoomId = isBedClick ? goalTile.roomId : null;
 
   return {
     ok: true,
-    target: goal,
+    target: finalGoal,
     path: state.player.path.map((p) => ({ ...p })),
     targetBedRoomId: state.player.targetBedRoomId,
   };
@@ -223,9 +233,19 @@ export function assignRoommateTargets(state) {
           roommate.pos.x - meta.bedAccessWorld.x,
           roommate.pos.y - meta.bedAccessWorld.y,
         );
-        return { room, meta, dist };
+        // 高智商选房权重：综合距离与起始装置价值（矿机/炮台/经济装置加分）
+        const starterType = room.starter?.type;
+        let bonus = 0;
+        if (starterType === 'dream_mine') bonus = 8;
+        else if (starterType === 'tesla_coil' || starterType === 'cryo_turret' || starterType === 'chlorate' || starterType === 'acid') bonus = 5;
+        else if (starterType === 'analyzer' || starterType === 'repair_bot' || starterType === 'prism_relay') bonus = 4;
+        if (roommate.trait === 'economist' && (starterType === 'dream_mine' || starterType === 'atm')) bonus += 6;
+        if (roommate.trait === 'gunner' && (starterType === 'tesla_coil' || starterType === 'chlorate' || starterType === 'acid')) bonus += 6;
+        if (roommate.trait === 'turtle' && (starterType === 'repair_bot' || starterType === 'thorns_grid')) bonus += 6;
+        const score = dist - bonus;
+        return { room, meta, score, dist };
       })
-      .sort((a, b) => a.dist - b.dist || a.room.id.localeCompare(b.room.id));
+      .sort((a, b) => a.score - b.score || a.dist - b.dist || a.room.id.localeCompare(b.room.id));
 
     const choice = candidates[0];
     if (!choice) continue;

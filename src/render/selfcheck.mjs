@@ -1,6 +1,6 @@
 // 2D 俯视渲染坐标与双向投影自检（无需 DOM）：
 //   node src/render/selfcheck.mjs
-// 覆盖：worldToScreen/screenToWorld 往返、36×24 全格与 6 间房 pickTile 双向反算、
+// 覆盖：worldToScreen/screenToWorld 往返、68×46 全格与 12 间房 pickTile 双向反算、
 //       越界判空、DPR 无关性、锚点缩放不变性、平移动作、小地图安全区与坐标映射。
 
 import assert from 'node:assert/strict';
@@ -116,17 +116,24 @@ for (const room of ROOMS) {
 // 3) 越界返回 null；边界内侧贴边点命中
 {
   const view = createView({ cssW: 1280, cssH: 720, room: ROOMS[0], dpr: 1 });
+  const maxXEdge = FLOORPLAN.width - 0.49;
+  const maxYEdge = FLOORPLAN.height - 0.49;
   const outsideWorld = [
     worldToScreen(view, -0.51, 5),
-    worldToScreen(view, 35.5, 5),
+    worldToScreen(view, maxXEdge, 5),
     worldToScreen(view, 5, -0.51),
-    worldToScreen(view, 5, 23.5),
+    worldToScreen(view, 5, maxYEdge),
   ];
   for (const p of outsideWorld) {
     ok(screenToWorldTile(view, p.x, p.y) === null, `世界越界应返回 null: ${p.x},${p.y}`);
   }
 
-  for (const [gx, gy] of [[0, 0], [35, 0], [0, 23], [35, 23]]) {
+  for (const [gx, gy] of [
+    [0, 0],
+    [FLOORPLAN.width - 1, 0],
+    [0, FLOORPLAN.height - 1],
+    [FLOORPLAN.width - 1, FLOORPLAN.height - 1],
+  ]) {
     const insideCorner = worldToScreen(view, gx + (gx === 0 ? -0.49 : 0.49), gy + (gy === 0 ? -0.49 : 0.49));
     const hit = screenToWorldTile(view, insideCorner.x, insideCorner.y);
     ok(hit && hit.worldTile.x === gx && hit.worldTile.y === gy, `角格边界命中 ${gx},${gy}`);

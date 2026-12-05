@@ -213,13 +213,13 @@ export function createController(canvas, uiRoot) {
       dailyPlan = getDailyPlan(new Date());
       difficulty = 'normal';
       preview = pickNightmarePreview('normal');
-      state = makeMetaState('roomSelect', 'normal', settings, records, preview);
-      state.mode = 'daily';
-      state.daily = dailyPlan;
-      state.difficulty = 'normal';
-      audio.stopNight();
-      audio.play('click');
-      ui?.update(state, 0);
+      startRun(null, 'normal', { mode: 'daily', daily: dailyPlan, autoBed: false, keepPreview: true });
+    },
+    startCorridorRun(diff) {
+      const runDifficulty = DIFFICULTIES[diff] ? diff : difficulty;
+      difficulty = runDifficulty;
+      dailyPlan = null;
+      startRun(null, runDifficulty, { mode: 'classic', daily: null, autoBed: false });
     },
     setDifficulty(id) {
       if (!DIFFICULTIES[id]) return;
@@ -233,7 +233,14 @@ export function createController(canvas, uiRoot) {
       ui?.update(state, 0);
     },
     selectRoom(roomId) {
-      startRun(roomId, difficulty);
+      startRun(roomId, difficulty, { autoBed: false });
+      if (roomId && state?.player && !state.player.inBed) {
+        const meta = getRoomFloorMeta(roomId);
+        if (meta?.bedAccessWorld) {
+          engine.setPlayerMoveTarget?.(state, meta.bedAccessWorld);
+          ui?.update(state, 0);
+        }
+      }
     },
     pause() {
       if (state.screen !== 'game') return;
@@ -256,15 +263,16 @@ export function createController(canvas, uiRoot) {
       else actions.pause();
     },
     restart() {
-      if (!state.roomId && state.autoBed) {
+      const keepAutoBed = Boolean(state.autoBed);
+      if (!state.roomId && keepAutoBed) {
         actions.goRoomSelect();
         return;
       }
-      startRun(state.roomId, state.difficulty || difficulty, {
+      startRun(keepAutoBed ? state.roomId : null, state.difficulty || difficulty, {
         keepPreview: true,
         mode: state.mode,
         daily: state.daily,
-        autoBed: Boolean(state.autoBed),
+        autoBed: keepAutoBed,
       });
     },
     focusHome(opts) {
@@ -722,14 +730,16 @@ export function createController(canvas, uiRoot) {
       if (!state.player?.inBed) {
         if (hit.isBed && hit.roomId) {
           const entry = state.rooms?.[hit.roomId];
-          if (
-            entry &&
-            !entry.locked &&
-            !entry.breached &&
-            isNearRoomBed(hit.roomId, state.player.pos, CONFIG.boarding.bedInteractRadius)
-          ) {
-            actions.boardBed(hit.roomId);
-            return;
+          if (entry && !entry.locked && !entry.breached) {
+            if (isNearRoomBed(hit.roomId, state.player.pos, CONFIG.boarding.bedInteractRadius)) {
+              actions.boardBed(hit.roomId);
+              return;
+            }
+            const meta = getRoomFloorMeta(hit.roomId);
+            if (meta?.bedAccessWorld) {
+              actions.moveToWorld(meta.bedAccessWorld);
+              return;
+            }
           }
         }
         if (hit.worldTile) {

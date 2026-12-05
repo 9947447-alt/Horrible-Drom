@@ -2,7 +2,9 @@
 
 import { CONFIG, DIFFICULTIES, getBedUpgradeCost, getDoorUpgradeCost, getDeviceStats } from '../content/index.js';
 import { getInternals } from './internals.js';
+import { isNear } from './geometry.js';
 import { pushEvent, pushFx } from './fx.js';
+import { hasReaction } from './reactions.js';
 
 export function ensurePlayable(state) {
   if (!state || (state.phase !== 'prep' && state.phase !== 'night')) {
@@ -84,14 +86,24 @@ export function getIncomeRates(state) {
       ? Number(state.dailyEffects.economyMult)
       : 1;
   const bedIncome = CONFIG.bed.income[state.player.bedLevel] || 0;
+  let mineIncome = 0;
   let reagentPerSec = 0;
+  const piezo = hasReaction(state, 'piezo_mining');
+  const teslas = piezo ? state.buildings.filter((b) => b.type === 'tesla_coil' && b.disabledUntil <= state.now) : [];
   for (const building of state.buildings) {
-    if (building.type === 'analyzer' && building.disabledUntil <= state.now) {
+    if (building.disabledUntil > state.now) continue;
+    if (building.type === 'analyzer') {
       reagentPerSec += getDeviceStats('analyzer', building.level).reagentPerSec || 0;
+    } else if (building.type === 'dream_mine') {
+      let yieldPerSec = getDeviceStats('dream_mine', building.level).dreamPerSec || 0;
+      if (piezo && teslas.some((t) => isNear(state, building, t))) {
+        yieldPerSec *= 1.35;
+      }
+      mineIncome += yieldPerSec;
     }
   }
   return {
-    dreamPerSec: bedIncome * difficulty.economyMult * dailyEconomyMult * getDreamMultiplier(state),
+    dreamPerSec: (bedIncome * getDreamMultiplier(state) + mineIncome) * difficulty.economyMult * dailyEconomyMult,
     reagentPerSec: reagentPerSec * difficulty.economyMult * dailyEconomyMult,
   };
 }

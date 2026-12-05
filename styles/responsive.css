@@ -183,7 +183,7 @@
   .hd-ui .build-card__meta,
   .hd-ui .build-card__stage-btn { display: none; }
   .hd-ui .dock__cards { gap: 4px; }
-  .hd-ui .build-card { flex: 1 1 0; max-width: none; padding: 4px 5px; min-width: 50px; gap: 1px; }
+  .hd-ui .build-card { flex: 0 0 82px; max-width: 102px; overflow: hidden; padding: 4px 5px; min-width: 82px; gap: 1px; }
   .hd-ui .build-card__icon .ico { width: 16px; height: 16px; }
   .hd-ui .build-card__key { min-width: 14px; height: 14px; font-size: 12px; }
 

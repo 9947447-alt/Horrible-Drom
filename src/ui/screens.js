@@ -72,17 +72,17 @@ const MENU_SKETCH = `
     <path d="M188 103c6 5 18 5 24 0" opacity=".65"/>
   </g>
   <g class="record-anno" fill="currentColor" font-size="9" font-family="ui-monospace, Menlo, monospace" opacity=".82">
-    <text x="26" y="14">3F 平面测绘 · 熄灯后 23:00</text>
-    <text x="258" y="14">样本：苯 / 甲醛 / 酸雾</text>
-    <text x="28" y="79">301</text>
-    <text x="136" y="79">302</text>
-    <text x="258" y="79">303</text>
-    <text x="28" y="122">304</text>
-    <text x="136" y="122">305</text>
-    <text x="258" y="122">306</text>
+    <text x="26" y="14">3F 四翼测绘 · 12 间大宿舍</text>
+    <text x="252" y="14">样本：苯 / 甲醛 / 酸雾</text>
+    <text x="28" y="79">301–302</text>
+    <text x="136" y="79">303–304</text>
+    <text x="258" y="79">307–308</text>
+    <text x="28" y="122">305–306</text>
+    <text x="136" y="122">309–310</text>
+    <text x="258" y="122">311–312</text>
     <text x="179" y="138">楼梯间</text>
-    <text x="24" y="196">先抢宿舍上床锁门，再布置反应链</text>
-    <text x="312" y="196">档案 FD-031</text>
+    <text x="24" y="196">先抢宿舍上床锁门，再建矿机与反应链</text>
+    <text x="312" y="196">档案 FD-040</text>
   </g>
 </svg>`;
 
@@ -164,14 +164,14 @@ export function createMenuScreen() {
             <span class="tape tape--tr" aria-hidden="true"></span>
             <span class="tape tape--bl" aria-hidden="true"></span>
             <div class="record-card__head">
-              <span class="record-card__form">FD-031 / 3F 宿舍楼层档案</span>
+              <span class="record-card__form">FD-040 / 3F 四翼宿舍楼层档案</span>
               <span class="record-card__stamp">待命</span>
             </div>
             ${MENU_SKETCH}
             <dl class="record-list">
               <div><dt>熄灯</dt><dd>23:00</dd></div>
               <div><dt>天亮</dt><dd>06:00</dd></div>
-              <div><dt>宿舍</dt><dd>301–306 室</dd></div>
+              <div><dt>宿舍</dt><dd>301–312 室</dd></div>
               <div><dt>警报</dt><dd>30s 后上楼</dd></div>
             </dl>
             <p class="record-note">
@@ -182,7 +182,7 @@ export function createMenuScreen() {
           <div class="menu-log">
             <span class="menu-log__label">走廊观测</span>
             <ul>
-              <li><span>22:59</span> 六间宿舍钥匙尚未分发，门锁处于开启状态。</li>
+              <li><span>22:59</span> 十二间宿舍钥匙尚未分发，门锁处于开启状态。</li>
               <li><span>23:00</span> 走廊照明切断，楼梯间传来玻璃器皿刮擦声。</li>
               <li><span>04:00</span> 高危夜段：断电空房内可能出现第二只梦魇。</li>
             </ul>
@@ -191,7 +191,7 @@ export function createMenuScreen() {
       </main>
 
       <footer class="menu-foot">
-        <span>Horrible Dorm: Reaction · v3.0</span>
+        <span>Horrible Dorm: Reaction · v4.0</span>
         <span class="menu-foot__sep">/</span>
         <span>幻想化学塔防 · 惊悚手绘线稿档案</span>
         <span class="menu-foot__right">熄灯后请勿滞留走廊</span>
@@ -249,6 +249,7 @@ const PROP_LABELS = {
   fan: '老风扇', thermos: '暖水瓶', poster: '海报', pipes: '裸露管道', bookshelf: '旧书柜',
   plant: '绿植', balcony: '阳台门', laundry: '晾衣绳', slope: '斜屋顶', boxes: '纸箱',
   lamp: '台灯', desk: '书桌', mirror: '旧镜子',
+  vats: '标本缸', freezer: '超低温柜', dynamo: '稳压机组', enlarger: '显影放大机', planter: '水培槽', cabinet: '档案铁柜',
 };
 
 function hasCoord(list, x, y) {
@@ -291,8 +292,16 @@ export function roomMiniBlueprint(room) {
   const bh = bed.h * cell - 3;
 
   const door = room.doorLocal || { x: Math.floor(room.w / 2), y: room.doorSide === 'north' ? 0 : room.h - 1 };
-  const dx = pad + door.x * cell + 1.5;
-  const dy = room.doorSide === 'north' ? pad - 1.5 : pad + (door.y + 1) * cell - 1.5;
+  let doorRectHtml = '';
+  if (room.doorSide === 'west') {
+    doorRectHtml = `<rect x="${pad - 1.5}" y="${pad + door.y * cell + 1.5}" width="3" height="${cell - 3}" rx="1" fill="#5ef2d6"/>`;
+  } else if (room.doorSide === 'east') {
+    doorRectHtml = `<rect x="${pad + (door.x + 1) * cell - 1.5}" y="${pad + door.y * cell + 1.5}" width="3" height="${cell - 3}" rx="1" fill="#5ef2d6"/>`;
+  } else if (room.doorSide === 'north') {
+    doorRectHtml = `<rect x="${pad + door.x * cell + 1.5}" y="${pad - 1.5}" width="${cell - 3}" height="3" rx="1" fill="#5ef2d6"/>`;
+  } else {
+    doorRectHtml = `<rect x="${pad + door.x * cell + 1.5}" y="${pad + (door.y + 1) * cell - 1.5}" width="${cell - 3}" height="3" rx="1" fill="#5ef2d6"/>`;
+  }
 
   const st = room.starter && room.starter.tile;
   const sx = st ? pad + (st.x + 0.5) * cell : 0;
@@ -303,7 +312,7 @@ export function roomMiniBlueprint(room) {
       ${cells.join('')}
       <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="1.5" fill="var(--room-accent, #ffbe55)" fill-opacity="0.26" stroke="var(--room-accent, #ffbe55)" stroke-width="1.15"/>
       <path d="M${bx + 3} ${by + 4}h${Math.max(4, bw - 6)}" stroke="var(--room-accent, #ffbe55)" stroke-opacity="0.8" stroke-width="1"/>
-      <rect x="${dx}" y="${dy}" width="${cell - 3}" height="3" rx="1" fill="#5ef2d6"/>
+      ${doorRectHtml}
       ${st ? `<circle cx="${sx}" cy="${sy}" r="3.2" fill="#9eff6a" stroke="#0b0a0c" stroke-width="1"/>` : ''}
     </svg>`;
 }
@@ -366,7 +375,7 @@ export function createRoomScreen() {
 
       <div class="daily-bar" data-room-daily hidden></div>
 
-      <main class="room-grid" role="group" aria-label="六间宿舍">
+      <main class="room-grid" role="group" aria-label="${ROOMS.length} 间宿舍">
         ${ROOMS.map((room, i) => roomCard(room, i)).join('')}
       </main>
 
@@ -376,8 +385,8 @@ export function createRoomScreen() {
           <p data-room-selected>—</p>
         </div>
         <div class="room-foot__actions">
-          <span class="room-foot__hint">${keycap('←')} ${keycap('→')} 切换 · ${keycap('Enter')} 确认</span>
-          ${btn({ label: '开始守夜', iconName: 'play', cls: 'btn btn--primary btn--lg', extra: 'data-room-confirm="1"' })}
+          <span class="room-foot__hint">${keycap('←')} ${keycap('→')} 切换 · ${keycap('Enter')} 冲往抢房</span>
+          ${btn({ label: '进楼层抢房', iconName: 'play', cls: 'btn btn--primary btn--lg', extra: 'data-room-confirm="1"' })}
         </div>
       </footer>
     </div>`;
@@ -463,7 +472,7 @@ export function createRoomScreen() {
     }
     if (room && confirmBtn) {
       const label = confirmBtn.querySelector('.btn__label');
-      if (label) label.textContent = isDaily ? `进入 ${room.number} · 每日守夜` : `进入 ${room.number} · 开始守夜`;
+      if (label) label.textContent = isDaily ? `冲向 ${room.number} · 每日抢房` : `冲向 ${room.number} · 抢房`;
     }
   }
 

@@ -13,6 +13,10 @@ const PAIR_RULES = [
   { id: 'electromagnetic_quench', a: 'accelerator', b: 'condenser' },
   { id: 'detonation_oxidation', a: 'chlorate', b: 'catalyst' },
   { id: 'aromatic_resonance', a: 'benzene', b: 'accelerator' },
+  { id: 'cryo_brittle', a: 'cryo_turret', b: 'acid' },
+  { id: 'piezo_mining', a: 'tesla_coil', b: 'dream_mine' },
+  { id: 'electrolytic_armor', a: 'repair_bot', b: 'thorns_grid' },
+  { id: 'overclock_lens', a: 'prism_relay', b: 'emp_beacon' },
 ];
 
 function pairKey(pair) {

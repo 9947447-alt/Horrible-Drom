@@ -256,13 +256,15 @@ export function buildingName(building) {
 export function buildingLevelLabel(building) {
   if (!building) return '';
   if (building.type === 'acid') return `${roman(building.level)} 级 · 阶段 ${building.stage}/6`;
-  if (getBuildDef(building.type) && getBuildDef(building.type).maxLevel === 10) return roman(building.level);
-  return ['', 'I', 'II', 'III'][building.level] || String(building.level);
+  const def = getBuildDef(building.type);
+  if (def && (def.maxLevel || 3) >= 4) return roman(building.level);
+  return ['', 'I', 'II', 'III'][building.level] || roman(building.level || 1);
 }
 
 export function deviceEffectLine(type, stats) {
   if (!stats) return '';
   switch (type) {
+    case 'dream_mine': return `采梦 +${fmtNum(stats.dreamPerSec || 0, 1)}/s`;
     case 'analyzer': return `试剂 +${fmtNum(stats.reagentPerSec || 0, 1)}/s`;
     case 'condenser': return `减速 ${fmtPct(stats.slowPct)} · 冷伤 ${fmtNum(stats.coldDps || 0, 1)}/s · 范围 ${fmtNum(stats.range, 1)}`;
     case 'vent': return `反隐 ${fmtNum(stats.revealRange, 1)} · 风伤 ${fmtNum(stats.windDps || 0, 1)}/s · 威胁 -${fmtPct(stats.threatReduction)}`;
@@ -270,6 +272,10 @@ export function deviceEffectLine(type, stats) {
     case 'neutralizer': return `修门 ${fmtNum(stats.repairPerSec || 0, 0)}/s · 减伤 ${fmtPct(stats.doorDamageReduction)} · 范围 ${fmtNum(stats.range, 1)}`;
     case 'accelerator': return `相邻攻速 +${fmtPct(stats.attackSpeedBonus)} · 范围 ${fmtNum(stats.range, 1)}${stats.electric ? ' · 附电' : ''}`;
     case 'atm': return `伤害→梦能 ${fmtPct(stats.conversion)} · 上限 ${fmtNum(stats.capPerSec, 0)}/s · 范围 ${fmtNum(stats.range, 1)}`;
+    case 'repair_bot': return `焊修 ${fmtPct(stats.repairPctPerSec || 0.008)}/s（无视锁修）· 范围 ${fmtNum(stats.range, 1)}`;
+    case 'thorns_grid': return `门受击反伤 ${fmtPct(stats.reflectPct || 0)} + ${fmtNum(stats.flatReflect || 0, 0)} 电伤 · 范围 ${fmtNum(stats.range, 1)}`;
+    case 'emp_beacon': return `脉冲电伤 ${fmtNum(stats.pulseDamage || 0, 0)} · 晕 ${fmtNum(stats.stunDuration || 0, 1)}s / ${fmtNum(stats.pulseInterval || 8, 1)}s`;
+    case 'prism_relay': return `邻炮射程 +${fmtNum(stats.rangeBonus || 0, 1)} · 伤害 +${fmtPct(stats.damageBonus || 0)}`;
     default: return '';
   }
 }
@@ -362,6 +368,27 @@ export function bedIncome(state) {
   const diff = difficultyOf(state && state.difficulty);
   const base = (CONFIG.bed.income && CONFIG.bed.income[level]) || 0;
   return base * (diff.economyMult || 1);
+}
+
+export function dreamMineIncome(state) {
+  const diff = difficultyOf(state && state.difficulty);
+  const buildings = (state && state.buildings) || [];
+  const activeReactions = Array.isArray(state && state.reactions) ? state.reactions : [];
+  let total = 0;
+  for (const b of buildings) {
+    if (!b || b.type !== 'dream_mine') continue;
+    const stats = getDeviceStats('dream_mine', b.level || 1);
+    let rate = (stats.dreamPerSec || 0) * (diff.economyMult || 1);
+    if (activeReactions.some((r) => r && r.id === 'piezo_mining' && (r.aId === b.id || r.bId === b.id))) {
+      rate *= 1.35;
+    }
+    total += rate;
+  }
+  return total;
+}
+
+export function totalDreamIncome(state) {
+  return bedIncome(state) + dreamMineIncome(state);
 }
 
 export function reagentIncome(state) {
@@ -469,7 +496,8 @@ export function roomLayoutSummary(room) {
   const partitionCount = Array.isArray(room.partitions) ? room.partitions.length : 0;
   const cutoutCount = Array.isArray(room.cutouts) ? room.cutouts.length : 0;
   const blockedCount = Array.isArray(room.blocked) ? room.blocked.length : 0;
-  const doorSideLabel = room.doorSide === 'north' ? '北门' : '南门';
+  const doorSideMap = { north: '北门', south: '南门', east: '东门', west: '西门' };
+  const doorSideLabel = doorSideMap[room.doorSide] || '南门';
   const traits = [];
   if (cutoutCount > 0) traits.push('异形缺角');
   if (partitionCount > 0) traits.push(`内隔断×${partitionCount}`);

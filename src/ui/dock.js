@@ -2,7 +2,7 @@
 // 所有名称与数值均从 src/content/ 读取，不在 UI 中硬编码。
 
 import {
-  ACID_STAGES, SPECIAL_TOWERS, DEVICES,
+  ACID_STAGES, SPECIAL_TOWERS, DEVICES, REACTIONS,
   getBuildDef, getAcidStage, getAcidBuildCost, getAcidStats,
   getSpecialDef, getSpecialStats, getSpecialUpgradeCost,
   getDeviceDef, getDeviceStats, getDeviceUpgradeCost, roman,
@@ -38,6 +38,7 @@ export function getDockCatalog() {
       hotkey: HOTKEYS[1 + idx] || '',
     })),
   ];
+  const deviceHotkeyOffset = 1 + SPECIAL_TOWERS.length;
   const devices = DEVICES.map((def, idx) => ({
     type: def.type,
     category: 'device',
@@ -46,7 +47,7 @@ export function getDockCatalog() {
     icon: def.icon || 'flask',
     accent: def.accent,
     meta: `I–${roman(def.maxLevel || 3)}${def.maxCount ? ` · 限${def.maxCount}` : ''}`,
-    hotkey: HOTKEYS[3 + idx] || '',
+    hotkey: HOTKEYS[deviceHotkeyOffset + idx] || '',
   }));
   return towers.concat(devices);
 }
@@ -197,7 +198,7 @@ function previewHtml(item, state, selectedAcidStage) {
     return `
       <div class="dock__preview-head">
         <span class="dock__preview-kicker">实验台 · 建造抽屉</span>
-        <span class="dock__preview-badge">反应 ${reactions}/6</span>
+        <span class="dock__preview-badge">反应 ${reactions}/${REACTIONS.length}</span>
       </div>
       <p class="dock__preview-stats">酸系已解锁 I–${roman(unlocked)} · 已部署 ${count} 座装置</p>
       <p class="dock__preview-react">相邻装置自动触发反应链 · 悬停或按 1–0 预览参数</p>`;
@@ -220,17 +221,19 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   const el = document.createElement('footer');
   el.className = 'dock';
   el.setAttribute('aria-label', '实验台建造抽屉');
+  const towerCount = CATALOG.filter((item) => item.category === 'tower').length;
+  const deviceCount = CATALOG.filter((item) => item.category === 'device').length;
   el.innerHTML = `
     <div class="dock__tabs" role="tablist" aria-label="建造分类">
       <button type="button" class="dock-tab is-active" data-dock-tab="tower" role="tab" aria-selected="true">
         <span class="dock-tab__ico">${icon('burst', '', 15)}</span>
         <span class="dock-tab__label">炮台</span>
-        <span class="dock-tab__count">3</span>
+        <span class="dock-tab__count">${towerCount}</span>
       </button>
       <button type="button" class="dock-tab" data-dock-tab="device" role="tab" aria-selected="false">
         <span class="dock-tab__ico">${icon('flask', '', 15)}</span>
         <span class="dock-tab__label">设备</span>
-        <span class="dock-tab__count">7</span>
+        <span class="dock-tab__count">${deviceCount}</span>
       </button>
       <div class="dock__mode" hidden data-dock-mode>
         <span class="dock__mode-dot" aria-hidden="true"></span>

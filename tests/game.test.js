@@ -25,10 +25,12 @@ import {
   CONFIG,
   DIFFICULTIES,
   NIGHTMARES,
+  ROOMMATE_NAMES,
   getRoom,
   isBuildableTile,
   getAcidBuildCost,
   getBuildingStats,
+  getDeviceStats,
 } from '../src/content/index.js';
 
 // ------------------------------ 测试辅助 ------------------------------
@@ -158,8 +160,8 @@ test('createRun 返回契约形状，并完成房间/床/门/起始道具/舍友
   assert.deepEqual(starter.tile, room.starter.tile);
   assert.equal(isBuildableTile(room, starter.tile), true);
 
-  // 舍友：5 名，占其它房间，全部存活
-  assert.equal(state.roommates.length, 5);
+  // 舍友：按 ROOMMATE_NAMES（8 名），占其它房间，全部存活
+  assert.equal(state.roommates.length, ROOMMATE_NAMES.length);
   assert.ok(state.roommates.every((rm) => rm.alive));
   assert.ok(state.roommates.every((rm) => rm.roomId !== state.player.roomId));
   assert.ok(
@@ -188,7 +190,7 @@ test('createRun 返回契约形状，并完成房间/床/门/起始道具/舍友
   assert.equal(preview.activeNightmares, 0);
   assert.equal(preview.buildCount, 1);
   assert.equal(preview.acidUnlocked, 1);
-  assert.deepEqual(state.doorTile, { x: 3, y: 4 });
+  assert.deepEqual(state.doorTile, room.doorLocal);
 });
 
 // ------------------------------ 2. 经济 ------------------------------
@@ -246,7 +248,7 @@ test('建造扣费、占格校验、非法格子拒绝、失败返回中文原�
 
   // 床格 / 固定障碍 / 越界
   const room = getRoom('room-301');
-  for (const bad of [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 9, y: 9 }]) {
+  for (const bad of [{ x: 0, y: 0 }, room.blocked[0], { x: room.w + 1, y: room.h + 1 }]) {
     const check = build(state, 'acid', {}, bad);
     assert.equal(check.ok, false);
     assert.equal(typeof check.error, 'string');
@@ -680,9 +682,9 @@ test('梦能取款机把相邻炮台伤害转化为梦能，并有每秒上限',
   advance(state, 6, 0.1);
   const gained = state.stats.dreamEarned - earnedBefore;
   const bedIncome = CONFIG.bed.income[1] * DIFFICULTIES.normal.economyMult * 6;
-  // 有转化：明显高于纯床收入；有上限：不超过 床收入 + 2 座取款机上上限中的 1 座上限 * 6
+  const atmCap = getDeviceStats('atm', 1).capPerSec;
   assert.ok(gained > bedIncome + 5, `取款机应产生额外梦能，实际 ${gained}`);
-  assert.ok(gained <= bedIncome + 8 * 6 + 2, `取款机转化应有每秒上限，实际 ${gained}`);
+  assert.ok(gained <= bedIncome + atmCap * 6 + 2, `取款机转化应有每秒上限，实际 ${gained}`);
 });
 
 // ------------------------------ 17. 暂停 / 无效操作 ---------------

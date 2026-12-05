@@ -469,12 +469,14 @@
 .hd-ui .room-grid {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(158px, auto);
   gap: clamp(10px, 1.3vw, 16px);
-  align-content: stretch;
-  padding: 2px;
+  align-content: start;
+  padding: 6px 4px;
 }
 
 .hd-ui .room-card {
@@ -594,10 +596,9 @@
 .hd-ui .room-card__feature {
   font-family: var(--font-mono);
   font-size: 12px;
+  line-height: 1.35;
   color: #6b563c;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
 }
 
 .hd-ui .room-blueprint {

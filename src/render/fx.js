@@ -12,7 +12,7 @@ import {
 import { getBuildingMuzzle } from './buildings.js';
 import { nightmareBodyCenter } from './nightmares.js';
 import {
-  CONFIG, getAcidStage, getBuildingStats, getNightmare, getRoom, getRoomFloorMeta, getTargetWorldPos, isPointInTowerRange, localToWorld,
+  CONFIG, getAcidStage, getBuildingStats, getDeviceStats, getNightmare, getRoom, getRoomFloorMeta, getTargetWorldPos, isPointInTowerRange, localToWorld,
 } from '../content/index.js';
 import { FX_STYLE, getNightmareLook } from './themes.js';
 
@@ -428,7 +428,13 @@ export function createFxSystem() {
       if (!room) continue;
       for (const b of buildings) {
         if (!b || !b.tile) continue;
-        if (b.type !== 'acid' && b.type !== 'chlorate' && b.type !== 'benzene') continue;
+        if (
+          b.type !== 'acid'
+          && b.type !== 'chlorate'
+          && b.type !== 'benzene'
+          && b.type !== 'cryo_turret'
+          && b.type !== 'tesla_coil'
+        ) continue;
         if (typeof b.disabledUntil === 'number' && b.disabledUntil > simNow) continue;
         if (typeof b.overheat === 'number' && b.overheat > 0) continue;
 
@@ -438,47 +444,64 @@ export function createFxSystem() {
           fireTimers.set(b.id, entry);
         }
         if (simNow < entry.next) continue;
-        if (fired >= 12) break;
+        if (fired >= 16) break;
 
         const wp = localToWorld(room, b.tile);
         const from = worldToScreen(view, wp.x, wp.y);
         const st = (() => {
           try { return getBuildingStats(b); } catch { return null; }
         })();
-        const target = pickTarget(env, room, b, from, st?.range || 4);
+        let effectiveRange = st?.range || 4;
+        for (const other of buildings) {
+          if (other?.type === 'prism_relay' && other.tile) {
+            if (Math.hypot(other.tile.x - b.tile.x, other.tile.y - b.tile.y) <= 1.55) {
+              effectiveRange += getDeviceStats('prism_relay', other.level || 1).rangeBonus || 0;
+            }
+          }
+        }
+        const target = pickTarget(env, room, b, from, effectiveRange);
         if (!target) {
           entry.next = simNow + 0.25;
           continue;
         }
 
-        if (b.type === 'benzene') {
+        if (b.type === 'benzene' || b.type === 'tesla_coil') {
           const muzzle = getBuildingMuzzle(view, b, target.c, room);
+          const beamColor = b.type === 'tesla_coil' ? '#8ce8ff' : '#ff9ab5';
           spawnBeam(muzzle.x, muzzle.y, target.c.x, target.c.y, {
-            color: '#ff9ab5',
-            width: 2 * s,
-            life: 0.15,
+            color: beamColor,
+            width: (b.type === 'tesla_coil' ? 2.2 : 2) * s,
+            life: 0.16,
             seed: Math.floor(simNow * 30) % 9999,
-            jagged: 5,
+            jagged: b.type === 'tesla_coil' ? 7 : 5,
           });
           pulseBoss(target.v.n?.id, 0.3);
-          const others = (env.nightmareVisuals || []).filter((v) => v !== target.v && !v.hidden);
-          if (others.length) {
-            const c2 = nightmareBodyCenter(others[0]);
-            spawnBeam(target.c.x, target.c.y, c2.x, c2.y, {
-              color: '#ff9ab5',
+          const chainLimit = b.type === 'tesla_coil' ? Math.max(1, (st?.chainTargets || 2) - 1) : 1;
+          const others = (env.nightmareVisuals || []).filter((v) => v !== target.v && !v.hidden).slice(0, chainLimit);
+          let prevPos = target.c;
+          for (let ci = 0; ci < others.length; ci += 1) {
+            const ov = others[ci];
+            const c2 = nightmareBodyCenter(ov);
+            spawnBeam(prevPos.x, prevPos.y, c2.x, c2.y, {
+              color: beamColor,
               width: 1.5 * s,
               life: 0.17,
-              seed: (Math.floor(simNow * 30) + 7) % 9999,
+              seed: (Math.floor(simNow * 30) + 7 + ci * 13) % 9999,
               jagged: 6,
             });
-            pulseBoss(others[0].n?.id, 0.2);
+            pulseBoss(ov.n?.id, 0.2);
+            prevPos = c2;
           }
         } else {
           const proj = projectiles.find((p) => !p.active);
           if (proj) {
             const muzzle = getBuildingMuzzle(view, b, target.c, room);
             const stage = b.stage || 1;
-            const color = b.type === 'chlorate' ? '#ffe27a' : getAcidStage(stage).accent;
+            const color = b.type === 'chlorate'
+              ? '#ffe27a'
+              : b.type === 'cryo_turret'
+                ? '#7cd8ff'
+                : getAcidStage(stage).accent;
             const distPx = Math.hypot(target.c.x - muzzle.x, target.c.y - muzzle.y);
             proj.active = true;
             proj.x = proj.sx = muzzle.x;
@@ -488,8 +511,12 @@ export function createFxSystem() {
             proj.t = 0;
             proj.dur = clamp(distPx / (380 * s), 0.14, 0.42);
             proj.color = color;
-            proj.size = (b.type === 'chlorate' ? 5 : 3.4 + stage * 0.25) * s;
-            proj.kind = b.type === 'chlorate' ? 'fireball' : stage === 2 ? 'bubble' : stage >= 5 ? 'spray' : 'droplet';
+            proj.size = (b.type === 'chlorate' ? 5 : b.type === 'cryo_turret' ? 4.2 : 3.4 + stage * 0.25) * s;
+            proj.kind = b.type === 'chlorate'
+              ? 'fireball'
+              : b.type === 'cryo_turret'
+                ? 'frost'
+                : stage === 2 ? 'bubble' : stage >= 5 ? 'spray' : 'droplet';
             proj.trail = 0;
             proj.seed = Math.floor(simNow * 100);
             proj.targetId = target.v.n?.id || null;
@@ -500,7 +527,7 @@ export function createFxSystem() {
         entry.next = simNow + fireInterval(b) * (0.9 + hash01(Math.floor(simNow * 10), fired) * 0.2);
         fired++;
       }
-      if (fired >= 12) break;
+      if (fired >= 16) break;
     }
   }
 
@@ -559,7 +586,7 @@ export function createFxSystem() {
           size: p.size * 0.5,
           life: 0.36,
         });
-        if (p.kind === 'fireball' || p.kind === 'spray') {
+        if (p.kind === 'fireball' || p.kind === 'spray' || p.kind === 'frost') {
           spawnRing(p.tx, p.ty, {
             maxR: (p.kind === 'fireball' ? 28 : 18) * s,
             color: p.color,

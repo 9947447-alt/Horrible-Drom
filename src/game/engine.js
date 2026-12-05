@@ -1,10 +1,11 @@
 // 模拟主循环：60Hz 固定子步推进准备/夜晚、刷怪、战斗、压力、胜负。
 
+import { BUILD_DEFS } from '../content/index.js';
 import { getInternals } from './internals.js';
 import { pruneFx, pushEvent } from './fx.js';
 import { getIncomeRates, tickEconomy } from './economy.js';
 import { getVentThreatReduction, tickDevices } from './devices.js';
-import { tickTowers } from './combat.js';
+import { isTowerType, tickTowers } from './combat.js';
 import {
   applyPressureLevels,
   hasPendingNightmare,
@@ -51,9 +52,7 @@ function updatePlayerThreat(state) {
     state.player.threat = 1;
     return;
   }
-  const towerCount = state.buildings.filter(
-    (building) => building.type === 'acid' || building.type === 'chlorate' || building.type === 'benzene',
-  ).length;
+  const towerCount = state.buildings.filter((building) => isTowerType(building.type)).length;
   const ventReduction = getVentThreatReduction(state);
   const base = 2.4 + towerCount * 0.35 + state.player.bedLevel * 0.12;
   state.player.threat = Math.max(0.6, base * (1 - Math.min(0.5, ventReduction)));
@@ -142,19 +141,8 @@ export function getPreviewStats(state) {
   const internals = getInternals(state);
   const income = getIncomeRates(state);
   const buildLimits = {};
-  for (const type of [
-    'acid',
-    'chlorate',
-    'benzene',
-    'analyzer',
-    'condenser',
-    'vent',
-    'catalyst',
-    'neutralizer',
-    'accelerator',
-    'atm',
-  ]) {
-    buildLimits[type] = getBuildLimit(state, type);
+  for (const def of BUILD_DEFS) {
+    buildLimits[def.type] = getBuildLimit(state, def.type);
   }
   const pendingSpawn = !internals.mainSpawned && state.now < state.spawnAt;
   return {

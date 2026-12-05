@@ -87,8 +87,8 @@ test('建造抽屉目录与费用严格从 src/content/towers.js 读取，无硬
   const catalog = getDockCatalog();
   const towers = catalog.filter((item) => item.category === 'tower');
   const devices = catalog.filter((item) => item.category === 'device');
-  assert.equal(towers.length, 3);
-  assert.equal(devices.length, 7);
+  assert.equal(towers.length, 1 + SPECIAL_TOWERS.length);
+  assert.equal(devices.length, DEVICES.length);
 
   const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 22, autoBed: true });
   state.player.dream = 500;
@@ -151,8 +151,8 @@ test('实验装置档案卡能匹配相邻反应链、升级/进阶费用与返�
   state.player.reagent = 100;
 
   // 在 303 室放置 1 座酸塔与相邻催化台，触发催化氧化反应链
-  const b1 = build(state, 'acid', { stage: 1 }, { x: 4, y: 2 });
-  const b2 = build(state, 'catalyst', {}, { x: 4, y: 1 });
+  const b1 = build(state, 'acid', { stage: 1 }, { x: 5, y: 2 });
+  const b2 = build(state, 'catalyst', {}, { x: 5, y: 1 });
   assert.equal(b1.ok, true);
   assert.equal(b2.ok, true);
   step(state, 0.1);

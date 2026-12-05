@@ -1,4 +1,4 @@
-// 36×24 连通楼层平面图静态离屏层与动态房门/床位/走廊渲染（2D 俯视惊悚手绘线稿风）。
+// 68×46 连通楼层平面图静态离屏层与动态房门/床位/走廊渲染（2D 俯视惊悚手绘线稿风）。
 // 只读 state，绝不修改 state 任何字段；严格遵守 reducedMotion。
 
 import {
@@ -16,13 +16,13 @@ import { INK, CORRIDOR, getRoomTheme } from './themes.js';
 
 export const STATIC_TILE_PX = 48;
 
-const CORRIDOR_LIGHTS = [
-  { x: 8, y: 8.5, seed: 11 },
-  { x: 26, y: 8.5, seed: 23 },
-  { x: 8, y: 13.5, seed: 37 },
-  { x: 26, y: 13.5, seed: 43 },
-  { x: 2.5, y: 11, seed: 59 },
-  { x: 33.5, y: 11, seed: 71 },
+const DEFAULT_CORRIDOR_LIGHTS = [
+  { x: 14, y: 8.5, seed: 11 },
+  { x: 52, y: 8.5, seed: 23 },
+  { x: 14, y: 36.5, seed: 37 },
+  { x: 52, y: 36.5, seed: 43 },
+  { x: 3.5, y: 22.5, seed: 59 },
+  { x: 63.5, y: 22.5, seed: 71 },
 ];
 
 function isWallLike(tile) {
@@ -143,6 +143,43 @@ function drawCorridorTile(ctx, gx, gy, tilePx, grid) {
   }
 }
 
+function drawUtilityShafts(ctx, floorplan, tilePx) {
+  // 设备竖井与管线通道（管道间 / 水电竖井 / 新风井 / 强电竖井，叠于墙块之上）
+  const shafts = floorplan.utilityShafts || [];
+  for (let i = 0; i < shafts.length; i += 1) {
+    const sh = shafts[i];
+    const ux = sh.x * tilePx;
+    const uy = sh.y * tilePx;
+    const uw = sh.w * tilePx;
+    const uh = sh.h * tilePx;
+    ctx.save();
+    ctx.fillStyle = 'rgba(13, 16, 21, 0.9)';
+    ctx.fillRect(ux + 2, uy + 2, uw - 4, uh - 4);
+    ctx.strokeStyle = 'rgba(214, 174, 78, 0.38)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(ux + 2, uy + 2, uw - 4, uh - 4);
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(132, 168, 178, 0.3)';
+    ctx.lineWidth = 1.2;
+    for (let k = 1; k <= 3; k += 1) {
+      const lx = ux + (uw * k) / 4;
+      ctx.beginPath();
+      ctx.moveTo(lx, uy + 5);
+      ctx.lineTo(lx, uy + uh - 5);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (sh.label) {
+      drawText(ctx, sh.label, ux + uw * 0.5, uy + uh * 0.5, {
+        size: 9,
+        color: 'rgba(218, 206, 180, 0.44)',
+        weight: 700,
+      });
+    }
+  }
+}
+
 function drawCorridorMarkings(ctx, floorplan, tilePx) {
   // 化学实验警示边线（环绕楼梯间外圈通道）
   const st = floorplan.stairs;
@@ -160,18 +197,15 @@ function drawCorridorMarkings(ctx, floorplan, tilePx) {
   }
 
   // 走廊分区喷涂标记
-  const labels = [
-    { text: '北环廊 · A', x: 9.5, y: 8.5 },
-    { text: '北环廊 · B', x: 23.5, y: 8.5 },
-    { text: '南环廊 · A', x: 9.5, y: 13.5 },
-    { text: '南环廊 · B', x: 23.5, y: 13.5 },
-    { text: '西连廊', x: 2, y: 11 },
-    { text: '东连廊', x: 33, y: 11 },
+  const labels = floorplan.corridorLabels || [
+    { text: '北翼走廊', x: 18, y: 8.5 },
+    { text: '南翼走廊', x: 48, y: 36.5 },
+    { text: '中央大厅', x: 34, y: 17.5 },
   ];
   for (const lb of labels) {
     drawText(ctx, lb.text, (lb.x + 0.5) * tilePx, (lb.y + 0.5) * tilePx, {
       size: 10,
-      color: 'rgba(207, 197, 176, 0.22)',
+      color: 'rgba(207, 197, 176, 0.24)',
       weight: 700,
     });
   }
@@ -284,7 +318,59 @@ function drawObstacleProp(ctx, gx, gy, tilePx, room, propIndex) {
   // 底层投射阴影
   drawSoftShadow(ctx, x + tilePx * 0.5, y + tilePx * 0.54, tilePx * 0.42, tilePx * 0.42, 0.45);
 
-  if (propType === 'bookshelf' || propType === 'pipes') {
+  if (propType === 'vats' || propType === 'freezer') {
+    // 标本缸 / 低温罐俯视图（双圆缸与冷管接头）
+    sketchRect(ctx, x + pad, y + pad, tilePx - pad * 2, tilePx - pad * 2, {
+      fill: '#141d22',
+      color: INK.paperDim,
+      lineWidth: 1.2,
+      seed,
+      amp: 0.8,
+    });
+    sketchCircle(ctx, x + tilePx * 0.34, y + tilePx * 0.48, tilePx * 0.16, {
+      fill: rgba(theme.accent, 0.2), color: theme.accent, lineWidth: 1.1, seed: seed + 5,
+    });
+    sketchCircle(ctx, x + tilePx * 0.67, y + tilePx * 0.52, tilePx * 0.14, {
+      fill: 'rgba(124, 216, 255, 0.2)', color: '#7cd8ff', lineWidth: 1.1, seed: seed + 9,
+    });
+    return;
+  }
+
+  if (propType === 'dynamo' || propType === 'enlarger') {
+    // 电机/放大机光学底座
+    sketchRect(ctx, x + pad * 1.1, y + pad * 1.1, tilePx - pad * 2.2, tilePx - pad * 2.2, {
+      fill: '#1d1915',
+      color: INK.paperDim,
+      lineWidth: 1.25,
+      seed,
+      amp: 0.9,
+    });
+    sketchCircle(ctx, x + tilePx * 0.5, y + tilePx * 0.5, tilePx * 0.22, {
+      fill: rgba(theme.propTint, 0.28), color: theme.accent, lineWidth: 1.2, seed: seed + 15,
+    });
+    dot(ctx, x + tilePx * 0.5, y + tilePx * 0.5, 2.2, theme.accent);
+    return;
+  }
+
+  if (propType === 'planter') {
+    // 温室栽培槽俯视图
+    sketchRect(ctx, x + pad, y + pad * 1.1, tilePx - pad * 2, tilePx - pad * 2.2, {
+      fill: '#182115',
+      color: INK.paperDim,
+      lineWidth: 1.2,
+      seed,
+      amp: 0.9,
+    });
+    sketchCircle(ctx, x + tilePx * 0.36, y + tilePx * 0.44, tilePx * 0.13, {
+      fill: 'rgba(155, 216, 106, 0.28)', color: '#9bd86a', lineWidth: 1, seed: seed + 4,
+    });
+    sketchCircle(ctx, x + tilePx * 0.65, y + tilePx * 0.58, tilePx * 0.11, {
+      fill: 'rgba(155, 216, 106, 0.24)', color: '#bdf08c', lineWidth: 1, seed: seed + 8,
+    });
+    return;
+  }
+
+  if (propType === 'bookshelf' || propType === 'pipes' || propType === 'cabinet') {
     // 仪器柜 / 试剂架俯视图
     sketchRect(ctx, x + pad, y + pad * 1.1, tilePx - pad * 2, tilePx - pad * 2.2, {
       fill: '#1b1815',
@@ -414,24 +500,30 @@ function drawRoomStatic(ctx, room, meta, tilePx) {
     }
   }
 
-  // 门框格（门槛底板 + 门框立柱，中央通道留给动态门绘制）
+  // 门框格（门槛底板 + 门框立柱，兼容东西南北四向门，中央通道留给动态门绘制）
   const dx = doorWallWorld.x * tilePx;
   const dy = doorWallWorld.y * tilePx;
   ctx.fillStyle = theme.floor.base;
   ctx.fillRect(dx, dy, tilePx, tilePx);
+  const jambW = tilePx * 0.14;
+  const verticalDoor = meta.doorSide === 'east' || meta.doorSide === 'west';
+  ctx.save();
+  ctx.translate(dx + tilePx * 0.5, dy + tilePx * 0.5);
+  if (verticalDoor) ctx.rotate(Math.PI * 0.5);
+  const hx = -tilePx * 0.5;
+  const hy = -tilePx * 0.5;
   ctx.fillStyle = '#1b1e23';
-  ctx.fillRect(dx + tilePx * 0.1, dy + tilePx * 0.24, tilePx * 0.8, tilePx * 0.52);
+  ctx.fillRect(hx + tilePx * 0.1, hy + tilePx * 0.24, tilePx * 0.8, tilePx * 0.52);
 
   // 门框左右固定侧柱
-  const jambW = tilePx * 0.14;
-  sketchRect(ctx, dx, dy + tilePx * 0.12, jambW, tilePx * 0.76, {
+  sketchRect(ctx, hx, hy + tilePx * 0.12, jambW, tilePx * 0.76, {
     fill: '#111216',
     color: INK.paperDim,
     lineWidth: 1.3,
     seed: hashString(room.id) + 1,
     doublePass: false,
   });
-  sketchRect(ctx, dx + tilePx - jambW, dy + tilePx * 0.12, jambW, tilePx * 0.76, {
+  sketchRect(ctx, hx + tilePx - jambW, hy + tilePx * 0.12, jambW, tilePx * 0.76, {
     fill: '#111216',
     color: INK.paperDim,
     lineWidth: 1.3,
@@ -439,13 +531,14 @@ function drawRoomStatic(ctx, room, meta, tilePx) {
     doublePass: false,
   });
   // 门槛虚线警示
-  sketchLine(ctx, dx + jambW, dy + tilePx * 0.5, dx + tilePx - jambW, dy + tilePx * 0.5, {
+  sketchLine(ctx, hx + jambW, 0, hx + tilePx - jambW, 0, {
     color: rgba(theme.accent, 0.28),
     lineWidth: 1,
     dash: [4, 4],
     amp: 0.4,
     doublePass: false,
   });
+  ctx.restore();
 
   // 地上喷涂房号与宿舍名（位于门口内侧 FLOOR 格，永不遮挡）
   const numX = (doorInsideWorld.x + 0.5) * tilePx;
@@ -522,14 +615,14 @@ function drawWallsAndOutlines(ctx, grid, worldW, worldH, tilePx) {
 }
 
 /**
- * 构建 36×24 连通楼层静态底图离屏画布。
- * 世界范围 [-0.5, 35.5] × [-0.5, 23.5]，格 (gx, gy) 中心位于 (originX + gx*tilePx, originY + gy*tilePx)。
+ * 构建 68×46 连通楼层静态底图离屏画布。
+ * 世界范围 [-0.5, 67.5] × [-0.5, 45.5]，格 (gx, gy) 中心位于 (originX + gx*tilePx, originY + gy*tilePx)。
  */
 export function buildStaticFloorplanCanvas(floorplan = FLOORPLAN, { tilePx = STATIC_TILE_PX, dpr = 1 } = {}) {
   const safeTilePx = Math.max(8, Number(tilePx) || STATIC_TILE_PX);
   const safeDpr = Math.max(1, Number(dpr) || 1);
-  const worldW = floorplan?.width || 36;
-  const worldH = floorplan?.height || 24;
+  const worldW = floorplan?.width || 68;
+  const worldH = floorplan?.height || 46;
   const originX = 0.5 * safeTilePx;
   const originY = 0.5 * safeTilePx;
   const cssW = worldW * safeTilePx;
@@ -562,7 +655,7 @@ export function buildStaticFloorplanCanvas(floorplan = FLOORPLAN, { tilePx = STA
   // 3. 中央楼梯间
   drawStairwell(ctx, floorplan, safeTilePx);
 
-  // 4. 六间宿舍静态地板、隔断、家具、门框与房号
+  // 4. 全部宿舍静态地板、隔断、家具、门框与房号
   for (const room of ROOMS) {
     const meta = floorplan.rooms?.[room.id];
     if (meta) drawRoomStatic(ctx, room, meta, safeTilePx);
@@ -571,9 +664,12 @@ export function buildStaticFloorplanCanvas(floorplan = FLOORPLAN, { tilePx = STA
   // 5. 墙体与房间缺角（墨黑填充 + 排线阴影 + 边界抖动描边）
   drawWallsAndOutlines(ctx, grid, worldW, worldH, safeTilePx);
 
-  // 6. 少量静态走廊墨点污渍（点缀于最上层边缘）
-  inkSplat(ctx, 11.4 * safeTilePx, 9.2 * safeTilePx, 10, '#09090a', 0.35, 31);
-  inkSplat(ctx, 23.6 * safeTilePx, 13.8 * safeTilePx, 11, '#09090a', 0.35, 47);
+  // 6. 设备竖井与管线通道（绘于墙块上方，保留清晰可见的管井细部）
+  drawUtilityShafts(ctx, floorplan, safeTilePx);
+
+  // 7. 少量静态走廊墨点污渍（点缀于走廊表面）
+  inkSplat(ctx, 19.4 * safeTilePx, 11.8 * safeTilePx, 10, '#09090a', 0.35, 31);
+  inkSplat(ctx, 46.6 * safeTilePx, 33.8 * safeTilePx, 11, '#09090a', 0.35, 47);
 
   return {
     canvas,
@@ -668,66 +764,116 @@ function drawRoomBedDynamic(ctx, view, state, room, meta, now, reducedMotion, ro
     seed: seed + 5,
   });
 
-  // 枕头朝向：背向房门一侧
-  const pillowNorth = meta.doorSide === 'south';
-  const pillowY = pillowNorth ? by + inset + 4 * s : by + h - inset - 18 * s;
-  const pillowH = 14 * s;
-  const pillowW = (w - inset * 2 - 12 * s) * 0.5;
-  sketchRect(ctx, bx + inset + 4 * s, pillowY, pillowW, pillowH, {
-    fill: '#2e3138',
-    color: 'rgba(235, 226, 204, 0.45)',
-    lineWidth: 0.9 * s,
-    amp: 0.55 * s,
-    doublePass: false,
-    seed: seed + 11,
-  });
-  sketchRect(ctx, bx + w * 0.5 + 2 * s, pillowY, pillowW, pillowH, {
-    fill: '#2e3138',
-    color: 'rgba(235, 226, 204, 0.45)',
-    lineWidth: 0.9 * s,
-    amp: 0.55 * s,
-    doublePass: false,
-    seed: seed + 12,
-  });
-
-  // 被褥区域与手绘褶皱
-  const quiltY = pillowNorth ? pillowY + pillowH + 4 * s : by + inset + 4 * s;
-  const quiltH = h - inset * 2 - pillowH - 12 * s;
+  // 枕头与被褥朝向：始终背向房门一侧（兼容东西南北四向门）
+  const horizontalBed = meta.doorSide === 'east' || meta.doorSide === 'west';
   const quiltColor = playerOccupied
     ? '#25393d'
     : roommateOccupied
       ? rgba(roommate?.color || theme.accent, 0.22)
       : theme.cloth;
-  sketchRect(ctx, bx + inset + 3 * s, quiltY, w - inset * 2 - 6 * s, quiltH, {
-    fill: breached ? '#21181a' : quiltColor,
-    color: 'rgba(235, 226, 204, 0.4)',
-    lineWidth: 1 * s,
-    amp: 0.7 * s,
-    doublePass: false,
-    seed: seed + 17,
-  });
-  // 褶皱线
-  for (let i = 0; i < 3; i++) {
-    const fy = quiltY + quiltH * (0.28 + i * 0.24);
-    sketchLine(ctx, bx + inset + 8 * s, fy, bx + w - inset - 8 * s, fy + (i % 2 ? 2 : -2) * s, {
-      color: 'rgba(235, 226, 204, 0.24)',
-      lineWidth: 0.85 * s,
-      amp: 0.8 * s,
-      doublePass: false,
-      seed: seed + 20 + i,
-    });
-  }
-
-  // 两侧冷气导管线稿（左/右床缘管路与冷凝节点）
   const pipeColor = playerOccupied ? INK.reagentCyan : rgba('#7fd6e8', breached ? 0.15 : 0.45);
-  sketchLine(ctx, bx + 2 * s, by + 10 * s, bx + 2 * s, by + h - 10 * s, {
-    color: pipeColor, lineWidth: 1.5 * s, amp: 0.4 * s, doublePass: false, seed: seed + 31,
-  });
-  sketchLine(ctx, bx + w - 2 * s, by + 10 * s, bx + w - 2 * s, by + h - 10 * s, {
-    color: pipeColor, lineWidth: 1.5 * s, amp: 0.4 * s, doublePass: false, seed: seed + 32,
-  });
-  dot(ctx, bx + 2 * s, cy, 2.2 * s, playerOccupied ? INK.reagentCyan : '#7fd6e8');
-  dot(ctx, bx + w - 2 * s, cy, 2.2 * s, playerOccupied ? INK.reagentCyan : '#7fd6e8');
+
+  if (horizontalBed) {
+    const pillowWest = meta.doorSide === 'east';
+    const pillowW = 14 * s;
+    const pillowX = pillowWest ? bx + inset + 4 * s : bx + w - inset - 18 * s;
+    const pillowH = (h - inset * 2 - 12 * s) * 0.5;
+    sketchRect(ctx, pillowX, by + inset + 4 * s, pillowW, pillowH, {
+      fill: '#2e3138',
+      color: 'rgba(235, 226, 204, 0.45)',
+      lineWidth: 0.9 * s,
+      amp: 0.55 * s,
+      doublePass: false,
+      seed: seed + 11,
+    });
+    sketchRect(ctx, pillowX, by + h * 0.5 + 2 * s, pillowW, pillowH, {
+      fill: '#2e3138',
+      color: 'rgba(235, 226, 204, 0.45)',
+      lineWidth: 0.9 * s,
+      amp: 0.55 * s,
+      doublePass: false,
+      seed: seed + 12,
+    });
+    const quiltX = pillowWest ? pillowX + pillowW + 4 * s : bx + inset + 4 * s;
+    const quiltW = w - inset * 2 - pillowW - 12 * s;
+    sketchRect(ctx, quiltX, by + inset + 3 * s, quiltW, h - inset * 2 - 6 * s, {
+      fill: breached ? '#21181a' : quiltColor,
+      color: 'rgba(235, 226, 204, 0.4)',
+      lineWidth: 1 * s,
+      amp: 0.7 * s,
+      doublePass: false,
+      seed: seed + 17,
+    });
+    for (let i = 0; i < 3; i++) {
+      const fx = quiltX + quiltW * (0.28 + i * 0.24);
+      sketchLine(ctx, fx, by + inset + 8 * s, fx + (i % 2 ? 2 : -2) * s, by + h - inset - 8 * s, {
+        color: 'rgba(235, 226, 204, 0.24)',
+        lineWidth: 0.85 * s,
+        amp: 0.8 * s,
+        doublePass: false,
+        seed: seed + 20 + i,
+      });
+    }
+    sketchLine(ctx, bx + 10 * s, by + 2 * s, bx + w - 10 * s, by + 2 * s, {
+      color: pipeColor, lineWidth: 1.5 * s, amp: 0.4 * s, doublePass: false, seed: seed + 31,
+    });
+    sketchLine(ctx, bx + 10 * s, by + h - 2 * s, bx + w - 10 * s, by + h - 2 * s, {
+      color: pipeColor, lineWidth: 1.5 * s, amp: 0.4 * s, doublePass: false, seed: seed + 32,
+    });
+    dot(ctx, cx, by + 2 * s, 2.2 * s, playerOccupied ? INK.reagentCyan : '#7fd6e8');
+    dot(ctx, cx, by + h - 2 * s, 2.2 * s, playerOccupied ? INK.reagentCyan : '#7fd6e8');
+  } else {
+    const pillowNorth = meta.doorSide === 'south';
+    const pillowY = pillowNorth ? by + inset + 4 * s : by + h - inset - 18 * s;
+    const pillowH = 14 * s;
+    const pillowW = (w - inset * 2 - 12 * s) * 0.5;
+    sketchRect(ctx, bx + inset + 4 * s, pillowY, pillowW, pillowH, {
+      fill: '#2e3138',
+      color: 'rgba(235, 226, 204, 0.45)',
+      lineWidth: 0.9 * s,
+      amp: 0.55 * s,
+      doublePass: false,
+      seed: seed + 11,
+    });
+    sketchRect(ctx, bx + w * 0.5 + 2 * s, pillowY, pillowW, pillowH, {
+      fill: '#2e3138',
+      color: 'rgba(235, 226, 204, 0.45)',
+      lineWidth: 0.9 * s,
+      amp: 0.55 * s,
+      doublePass: false,
+      seed: seed + 12,
+    });
+
+    const quiltY = pillowNorth ? pillowY + pillowH + 4 * s : by + inset + 4 * s;
+    const quiltH = h - inset * 2 - pillowH - 12 * s;
+    sketchRect(ctx, bx + inset + 3 * s, quiltY, w - inset * 2 - 6 * s, quiltH, {
+      fill: breached ? '#21181a' : quiltColor,
+      color: 'rgba(235, 226, 204, 0.4)',
+      lineWidth: 1 * s,
+      amp: 0.7 * s,
+      doublePass: false,
+      seed: seed + 17,
+    });
+    for (let i = 0; i < 3; i++) {
+      const fy = quiltY + quiltH * (0.28 + i * 0.24);
+      sketchLine(ctx, bx + inset + 8 * s, fy, bx + w - inset - 8 * s, fy + (i % 2 ? 2 : -2) * s, {
+        color: 'rgba(235, 226, 204, 0.24)',
+        lineWidth: 0.85 * s,
+        amp: 0.8 * s,
+        doublePass: false,
+        seed: seed + 20 + i,
+      });
+    }
+
+    sketchLine(ctx, bx + 2 * s, by + 10 * s, bx + 2 * s, by + h - 10 * s, {
+      color: pipeColor, lineWidth: 1.5 * s, amp: 0.4 * s, doublePass: false, seed: seed + 31,
+    });
+    sketchLine(ctx, bx + w - 2 * s, by + 10 * s, bx + w - 2 * s, by + h - 10 * s, {
+      color: pipeColor, lineWidth: 1.5 * s, amp: 0.4 * s, doublePass: false, seed: seed + 32,
+    });
+    dot(ctx, bx + 2 * s, cy, 2.2 * s, playerOccupied ? INK.reagentCyan : '#7fd6e8');
+    dot(ctx, bx + w - 2 * s, cy, 2.2 * s, playerOccupied ? INK.reagentCyan : '#7fd6e8');
+  }
 
   // 空床可上床引导边线（玩家未上床时显示）
   if (emptyBoardable && playerOutOfBed) {
@@ -806,18 +952,25 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
 
   const seed = hashString(`${room.id}|door`);
   const animNow = reducedMotion ? 0 : now;
-  const doorLeft = topLeft.x + tilePx * 0.14;
   const doorW = tilePx * 0.72;
   const doorH = tilePx * 0.34;
-  const doorTop = center.y - doorH * 0.5;
-  const inwardDir = meta.doorSide === 'south' ? -1 : 1;
+  const isVertical = meta.doorSide === 'east' || meta.doorSide === 'west';
+  const doorAngle = isVertical ? Math.PI * 0.5 : 0;
+  const localInwardY = (meta.doorSide === 'south' || meta.doorSide === 'west') ? -1 : 1;
+  const inwardWX = meta.doorSide === 'west' ? 1 : meta.doorSide === 'east' ? -1 : 0;
+  const inwardWY = meta.doorSide === 'north' ? 1 : meta.doorSide === 'south' ? -1 : 0;
+  const halfW = doorW * 0.5;
+  const halfH = doorH * 0.5;
 
   if (breached) {
     // 破门状态：门框撕裂歪斜与红墨警告
     drawGlow(ctx, INK.coral, center.x, center.y, tilePx * 0.72, 0.18);
     ctx.save();
-    ctx.translate(doorLeft, center.y);
-    ctx.rotate(inwardDir * 0.55);
+    ctx.translate(center.x, center.y);
+    if (doorAngle) ctx.rotate(doorAngle);
+    ctx.save();
+    ctx.translate(-halfW, 0);
+    ctx.rotate(localInwardY * 0.55);
     sketchRect(ctx, 0, -doorH * 0.45, doorW * 0.62, doorH * 0.9, {
       fill: '#241416',
       color: INK.coral,
@@ -826,14 +979,14 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
       seed: seed + 3,
     });
     ctx.restore();
-
-    sketchLine(ctx, doorLeft + 4 * s, topLeft.y + 8 * s, doorLeft + doorW - 4 * s, topLeft.y + tilePx - 8 * s, {
+    sketchLine(ctx, -halfW + 4 * s, -tilePx * 0.33, halfW - 4 * s, tilePx * 0.33, {
       color: INK.coral, lineWidth: 1.8 * s, amp: 1.3 * s, seed: seed + 7,
     });
-    sketchLine(ctx, doorLeft + doorW - 4 * s, topLeft.y + 8 * s, doorLeft + 4 * s, topLeft.y + tilePx - 8 * s, {
+    sketchLine(ctx, halfW - 4 * s, -tilePx * 0.33, -halfW + 4 * s, tilePx * 0.33, {
       color: INK.coral, lineWidth: 1.8 * s, amp: 1.3 * s, seed: seed + 8,
     });
-    drawText(ctx, '破门', center.x, center.y - inwardDir * 18 * s, {
+    ctx.restore();
+    drawText(ctx, '破门', center.x - inwardWX * 18 * s, center.y - inwardWY * 18 * s, {
       size: Math.max(8, 9 * s),
       color: INK.coral,
       weight: 700,
@@ -845,7 +998,10 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
   if (locked) {
     // 已锁状态：厚重气密门闭合 + 密封阀 + 裂纹 + 手绘血条
     const hpColor = hpPct > 0.6 ? INK.reagentGreen : hpPct > 0.3 ? INK.warm : INK.coral;
-    sketchRect(ctx, doorLeft, doorTop, doorW, doorH, {
+    ctx.save();
+    ctx.translate(center.x, center.y);
+    if (doorAngle) ctx.rotate(doorAngle);
+    sketchRect(ctx, -halfW, -halfH, doorW, doorH, {
       fill: '#23272e',
       color: INK.paper,
       lineWidth: 1.6 * s,
@@ -856,11 +1012,11 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
     });
 
     // 中央气密密封肋与阀门手轮
-    sketchLine(ctx, doorLeft + 3 * s, center.y, doorLeft + doorW - 3 * s, center.y, {
+    sketchLine(ctx, -halfW + 3 * s, 0, halfW - 3 * s, 0, {
       color: 'rgba(235, 226, 204, 0.35)', lineWidth: 1 * s, amp: 0.5 * s, doublePass: false, seed: seed + 2,
     });
     ctx.save();
-    gearPath(ctx, center.x, center.y, 5.5 * s, 6, 0.2);
+    gearPath(ctx, 0, 0, 5.5 * s, 6, 0.2);
     ctx.fillStyle = '#333942';
     ctx.fill();
     ctx.strokeStyle = INK.paperDim;
@@ -874,8 +1030,8 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
       for (let i = 0; i < cracks; i++) {
         crackLine(
           ctx,
-          doorLeft + doorW * (0.25 + i * 0.24),
-          doorTop + 2 * s,
+          -halfW + doorW * (0.25 + i * 0.24),
+          -halfH + 2 * s,
           0.9 + i * 0.6,
           doorH * 0.9,
           rgba(INK.coral, 0.78),
@@ -888,8 +1044,9 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
 
     // 状态灯
     const blink = reducedMotion ? 0.9 : 0.6 + 0.4 * Math.sin(now * (hpPct < 0.3 ? 8 : 3) + seed);
-    drawGlow(ctx, hpColor, doorLeft + doorW - 5 * s, center.y, 9 * s, 0.35 * blink);
-    dot(ctx, doorLeft + doorW - 5 * s, center.y, 2.2 * s, hpColor);
+    drawGlow(ctx, hpColor, halfW - 5 * s, 0, 9 * s, 0.35 * blink);
+    dot(ctx, halfW - 5 * s, 0, 2.2 * s, hpColor);
+    ctx.restore();
 
     // 维修封锁图标（当梦魇施加锁修时在玩家房门显示）
     if (isPlayerRoom && repairLockUntil > simNow) {
@@ -911,8 +1068,12 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
     if (hpPct < 0.999 || isPlayerRoom) {
       const barW = tilePx * 0.86;
       const barH = Math.max(4, 5 * s);
-      const barX = center.x - barW * 0.5;
-      const barY = center.y - inwardDir * (doorH * 0.5 + 8 * s) - barH * 0.5;
+      const barX = isVertical
+        ? center.x + inwardWX * (doorH * 0.5 + 10 * s) - barW * 0.5
+        : center.x - barW * 0.5;
+      const barY = isVertical
+        ? center.y + halfW * 0.55
+        : center.y - inwardWY * (doorH * 0.5 + 8 * s) - barH * 0.5;
       ctx.fillStyle = 'rgba(9, 10, 13, 0.85)';
       ctx.fillRect(barX, barY, barW, barH);
       ctx.fillStyle = hpColor;
@@ -927,7 +1088,9 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
     }
 
     if (doorLevel) {
-      drawText(ctx, `门${doorLevel}`, doorLeft - 10 * s, center.y, {
+      const lx = isVertical ? center.x : topLeft.x + tilePx * 0.14 - 10 * s;
+      const ly = isVertical ? center.y - halfW - 8 * s : center.y;
+      drawText(ctx, `门${doorLevel}`, lx, ly, {
         size: Math.max(8, 8.5 * s),
         color: INK.paper,
         weight: 700,
@@ -939,21 +1102,23 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
 
   // 未锁状态：门扇向室内敞开，留出清晰通道 + 摆动弧线
   ctx.save();
+  ctx.translate(center.x, center.y);
+  if (doorAngle) ctx.rotate(doorAngle);
+  ctx.save();
   ctx.strokeStyle = 'rgba(235, 226, 204, 0.24)';
   ctx.lineWidth = 1 * s;
   ctx.setLineDash([3 * s, 3 * s]);
   ctx.beginPath();
-  if (inwardDir < 0) {
-    ctx.arc(doorLeft, center.y, doorW * 0.88, -Math.PI * 0.45, 0);
+  if (localInwardY < 0) {
+    ctx.arc(-halfW, 0, doorW * 0.88, -Math.PI * 0.45, 0);
   } else {
-    ctx.arc(doorLeft, center.y, doorW * 0.88, 0, Math.PI * 0.45);
+    ctx.arc(-halfW, 0, doorW * 0.88, 0, Math.PI * 0.45);
   }
   ctx.stroke();
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(doorLeft, center.y);
-  ctx.rotate(inwardDir * 1.32);
+  ctx.translate(-halfW, 0);
+  ctx.rotate(localInwardY * 1.32);
   sketchRect(ctx, 0, -doorH * 0.25, doorW * 0.86, doorH * 0.5, {
     fill: '#232830',
     color: INK.paperDim,
@@ -970,7 +1135,8 @@ function drawCorridorAndStairsDynamic(ctx, view, state, now, reducedMotion) {
   const s = tilePx / STATIC_TILE_PX;
 
   // 1. 走廊昏暗应急灯微弱闪烁
-  for (const lamp of CORRIDOR_LIGHTS) {
+  const lights = FLOORPLAN.corridorLights || DEFAULT_CORRIDOR_LIGHTS;
+  for (const lamp of lights) {
     const p = worldToScreen(view, lamp.x, lamp.y);
     const flick = reducedMotion
       ? 0.82

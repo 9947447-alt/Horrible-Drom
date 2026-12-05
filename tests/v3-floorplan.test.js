@@ -8,6 +8,7 @@ import {
   CONFIG,
   FLOORPLAN,
   ROOMS,
+  ROOMMATE_NAMES,
   TILE_TYPES,
   getFloorTile,
   getRoomFloorMeta,
@@ -58,10 +59,10 @@ function advanceUntil(state, predicate, maxSeconds = 40, dt = 0.05) {
   return predicate(state);
 }
 
-test('大地图结构与连通性：36×24 网格、6 间房非矩形复杂格局、楼梯间到全部门前和床位均可达', () => {
-  assert.equal(FLOORPLAN.width, 36);
-  assert.equal(FLOORPLAN.height, 24);
-  assert.equal(ROOMS.length, 6);
+test('大地图结构与连通性：68×46 网格、12 间大房非矩形格局、楼梯间到全部门前和床位均可达', () => {
+  assert.equal(FLOORPLAN.width, 68);
+  assert.equal(FLOORPLAN.height, 46);
+  assert.equal(ROOMS.length, 12);
 
   // 校验 6 间宿舍边界互不重叠且都在地图内
   const occupiedWorld = new Set();
@@ -124,22 +125,27 @@ test('开局 30s 走位：WASD 矢量移动防穿墙并上床锁房发育', () =
   assert.deepEqual(getIncomeRates(state), { dreamPerSec: 0, reagentPerSec: 0 });
   assert.equal(build(state, 'acid', {}, { x: 2, y: 2 }).ok, false);
 
-  // 玩家从 (17, 9) 向左走到 x=10 后尝试向下撞西墙岛 (10,10)，验证不穿墙
+  // 玩家从 (34, 19) 向左走到 x=22 后向上撞北西管井墙体 (22, 17)，验证不穿墙
+  const meta301 = getRoomFloorMeta('room-301');
   setPlayerMoveInput(state, -1, 0);
-  advanceUntil(state, (s) => s.player.pos.x <= 10.1, 4, 0.02);
-  setPlayerMoveInput(state, 0, 1);
+  advanceUntil(state, (s) => s.player.pos.x <= 22.1, 6, 0.02);
+  setPlayerMoveInput(state, 0, -1);
   advance(state, 1, 0.02);
-  assert.ok(state.player.pos.y < 9.4, `玩家不应穿过墙体，当前 y=${state.player.pos.y}`);
+  assert.ok(state.player.pos.y >= 17.4, `玩家不应穿过墙体，当前 y=${state.player.pos.y}`);
 
-  // 从 x=10 沿走廊向左上方走到 room-301 门外 (5, 8)，进门绕过隔断 (2,1) 走到床位 (3, 3) 并上床
+  // 从 x=22 走到中西纵脊 (18, 19)，向北到北环廊 y=11，向左进 room-301 门外，进门后绕过隔断下沿走到床边并上床
   setPlayerMoveInput(state, -1, 0);
-  advanceUntil(state, (s) => s.player.pos.x <= 5.05, 4, 0.02);
+  advanceUntil(state, (s) => s.player.pos.x <= 18.05, 4, 0.02);
   setPlayerMoveInput(state, 0, -1);
-  advanceUntil(state, (s) => s.player.pos.y <= 5.05, 4, 0.02);
+  advanceUntil(state, (s) => s.player.pos.y <= 11.55, 5, 0.02);
   setPlayerMoveInput(state, -1, 0);
-  advanceUntil(state, (s) => s.player.pos.x <= 3.05, 4, 0.02);
+  advanceUntil(state, (s) => s.player.pos.x <= meta301.doorOutsideWorld.x + 0.05, 6, 0.02);
   setPlayerMoveInput(state, 0, -1);
-  advanceUntil(state, (s) => canBoardBed(s, 'room-301').canBoard, 4, 0.02);
+  advanceUntil(state, (s) => s.player.pos.y <= meta301.origin.y + 3.05, 6, 0.02);
+  setPlayerMoveInput(state, -1, 0);
+  advanceUntil(state, (s) => s.player.pos.x <= meta301.bedAccessWorld.x + 0.05, 6, 0.02);
+  setPlayerMoveInput(state, 0, -1);
+  advanceUntil(state, (s) => canBoardBed(s, 'room-301').canBoard, 6, 0.02);
   setPlayerMoveInput(state, 0, 0);
 
   const check = canBoardBed(state, 'room-301');
@@ -171,7 +177,7 @@ test('点击地面寻路自动上床，且 AI 室友不会抢占玩家房间', (
   assert.equal(state.player.roomId, targetRoomId);
   assert.equal(state.rooms[targetRoomId].ownerType, 'player');
 
-  // 推进至准备结束，所有 5 名 AI 室友全部应占据其它 5 间宿舍
+  // 推进至准备结束，所有 AI 室友全部应占据其它独立宿舍
   advance(state, state.prepRemaining + 1, 0.05);
   assert.equal(state.phase, 'night');
   const occupiedRooms = new Set([state.player.roomId]);
@@ -180,14 +186,14 @@ test('点击地面寻路自动上床，且 AI 室友不会抢占玩家房间', (
     assert.notEqual(rm.roomId, state.player.roomId, `室友 ${rm.name} 不得抢占玩家房间`);
     occupiedRooms.add(rm.roomId);
   }
-  assert.equal(occupiedRooms.size, 6, '6 名角色应占据 6 间互异的宿舍');
+  assert.equal(occupiedRooms.size, 1 + ROOMMATE_NAMES.length, '全部角色应占据互异的宿舍');
 });
 
 test('延迟上床与碰魇判负：30s 结束未上床不立即死；梦魇走廊追击碰撞即刻 result/defeat；及时逃进房可存活', () => {
   // 场景 A：30s 结束未上床，梦魇在楼梯间刷出并沿走廊追击，碰撞才判负
   const state = createRun({ seed: 202 });
   // 玩家走到西侧走廊远处等待 30s
-  assert.equal(setPlayerMoveTarget(state, { x: 4, y: 9 }).ok, true);
+  assert.equal(setPlayerMoveTarget(state, { x: 3, y: 12 }).ok, true);
   advanceUntil(state, (s) => s.now >= 30.2, 32, 0.05);
 
   assert.equal(state.phase, 'night', '30s 结束未上床不应直接死亡');
@@ -203,8 +209,8 @@ test('延迟上床与碰魇判负：30s 结束未上床不立即死；梦魇走�
   );
   assert.ok(distAtSpawn > 5, '梦魇从楼梯间刷出时应与走廊玩家存在距离');
 
-  // 推进几秒，验证梦魇沿走廊走近
-  advance(state, 1.5, 0.05);
+  // 推进几秒，验证梦魇驶出楼梯间并沿走廊走近
+  advance(state, 3.0, 0.05);
   const distLater = Math.hypot(
     nightmare.pos.x - state.player.pos.x,
     nightmare.pos.y - state.player.pos.y,
@@ -212,7 +218,7 @@ test('延迟上床与碰魇判负：30s 结束未上床不立即死；梦魇走�
   assert.ok(distLater < distAtSpawn - 2, '梦魇应沿走廊寻路向未上床玩家移动');
 
   // 继续推进直至碰撞死亡
-  const caught = advanceUntil(state, (s) => s.phase === 'result', 15, 0.05);
+  const caught = advanceUntil(state, (s) => s.phase === 'result', 25, 0.05);
   assert.equal(caught, true, '未上床玩家与梦魇实体碰撞应即刻结算');
   assert.equal(state.phase, 'result');
   assert.equal(state.result?.outcome, 'defeat');

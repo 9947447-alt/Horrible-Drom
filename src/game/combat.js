@@ -12,7 +12,7 @@ import { pushEvent, pushFx } from './fx.js';
 import { applyDamageToMinion, applyDamageToNightmare } from './damage.js';
 import { hasReaction } from './reactions.js';
 
-const TOWER_TYPES = new Set(['acid', 'chlorate', 'benzene']);
+const TOWER_TYPES = new Set(['acid', 'chlorate', 'benzene', 'cryo_turret', 'tesla_coil']);
 
 export function isTowerType(type) {
   return TOWER_TYPES.has(type);
@@ -83,10 +83,17 @@ export function computeTowerContextsForRoom(roomId, buildings, reactionFlags = {
   if (!Array.isArray(buildings) || !buildings.length) return contexts;
   const accelerators = buildings.filter((building) => building.type === 'accelerator');
   const catalysts = buildings.filter((building) => building.type === 'catalyst');
+  const relays = buildings.filter((building) => building.type === 'prism_relay');
+  const cryos = buildings.filter((building) => building.type === 'cryo_turret');
+  const acids = buildings.filter((building) => building.type === 'acid');
+  const mines = buildings.filter((building) => building.type === 'dream_mine');
+
   const quench = Boolean(reactionFlags.quench);
   const catalytic = Boolean(reactionFlags.catalytic);
   const detonation = Boolean(reactionFlags.detonation);
   const aromatic = Boolean(reactionFlags.aromatic);
+  const cryoBrittle = Boolean(reactionFlags.cryoBrittle);
+  const piezoMining = Boolean(reactionFlags.piezoMining);
 
   for (const building of buildings) {
     if (!TOWER_TYPES.has(building.type)) continue;
@@ -94,12 +101,15 @@ export function computeTowerContextsForRoom(roomId, buildings, reactionFlags = {
     if (!stats) continue;
     const context = {
       stats,
-      inRange: roomId ? inDoorRangeForRoom(roomId, building) : false,
+      inRange: false,
+      effectiveRange: Number(stats.range) || 0,
+      rangeBonus: 0,
       damageMult: 1,
       speedMult: 1,
       chains: stats.chains || 0,
       aoe: stats.aoe || 0,
       spread: false,
+      applySunder: false,
       periodicBurst: 0,
       electric: false,
       extraElectricDamage: 0,
@@ -120,6 +130,18 @@ export function computeTowerContextsForRoom(roomId, buildings, reactionFlags = {
         context.extraElectricDamage += stats.damage * 0.15;
       }
       if (quench) context.stunChance += 0.08;
+    }
+
+    // 棱镜增程仪光环：提升射程与伤害
+    for (const relay of relays) {
+      const relayStats = getDeviceStats('prism_relay', relay.level);
+      const distance = Math.hypot(
+        building.tile.x - relay.tile.x,
+        building.tile.y - relay.tile.y,
+      );
+      if (distance > Math.max(1.42, relayStats.range) + 1e-9) continue;
+      context.rangeBonus += relayStats.rangeBonus || 0;
+      context.damageMult += relayStats.damageBonus || 0;
     }
 
     // 催化氧化：酸系伤害提升、灼烧扩散
@@ -165,6 +187,29 @@ export function computeTowerContextsForRoom(roomId, buildings, reactionFlags = {
       }
     }
 
+    // 冰酸脆裂：液氮冻塔与酸系相邻提升伤害并附加破甲
+    if (cryoBrittle && (building.type === 'acid' || building.type === 'cryo_turret')) {
+      const partners = building.type === 'acid' ? cryos : acids;
+      if (partners.some((p) => Math.hypot(building.tile.x - p.tile.x, building.tile.y - p.tile.y) <= 1.42 + 1e-9)) {
+        context.damageMult += 0.25;
+        context.applySunder = true;
+      }
+    }
+
+    // 压电采矿：电弧线圈相邻梦晶矿机提升伤害
+    if (piezoMining && building.type === 'tesla_coil') {
+      if (mines.some((m) => Math.hypot(building.tile.x - m.tile.x, building.tile.y - m.tile.y) <= 1.42 + 1e-9)) {
+        context.damageMult += 0.15;
+      }
+    }
+
+    context.effectiveRange = (Number(stats.range) || 0) + context.rangeBonus;
+    if (roomId) {
+      context.inRange =
+        inDoorRangeForRoom(roomId, building) ||
+        context.rangeBonus > 0;
+    }
+
     contexts.set(building.id, context);
   }
   return contexts;
@@ -177,6 +222,8 @@ export function getTowerContexts(state) {
     catalytic: hasReaction(state, 'catalytic_oxidation'),
     detonation: hasReaction(state, 'detonation_oxidation'),
     aromatic: hasReaction(state, 'aromatic_resonance'),
+    cryoBrittle: hasReaction(state, 'cryo_brittle'),
+    piezoMining: hasReaction(state, 'piezo_mining'),
   });
 }
 
@@ -272,9 +319,54 @@ export function fireTowerShot(state, building, context, tower, targets, options 
   } = options;
   const sourceStats = context.stats;
   const damageType = sourceStats.damageType || 'physical';
-  const amount = sourceStats.damage * context.damageMult * damageScale + flatBonus;
+  let amount = sourceStats.damage * context.damageMult * damageScale + flatBonus;
+
+  // 电弧线圈：命中带护盾目标时触发 1.5× 破盾伤害，并短暂反隐
+  if (building.type === 'tesla_coil' && primary.kind === 'nightmare') {
+    const nsPrimary = monsterState(state, primary.ref.id);
+    if (sourceStats.shieldBreak && nsPrimary.shieldUntil > state.now) {
+      amount *= 1.5;
+      nsPrimary.shieldUntil = Math.min(nsPrimary.shieldUntil, state.now);
+      if (primary.ref.statuses) primary.ref.statuses.shieldUntil = 0;
+    }
+    if (sourceStats.revealDuration) {
+      primary.ref.revealUntil = Math.max(primary.ref.revealUntil || 0, state.now + sourceStats.revealDuration);
+    }
+  }
+
   const dealt = hitTarget(state, primary, amount, damageType, building, silent, atmOptions);
-  if (primary.kind === 'nightmare') applyAcidHitEffects(state, building, context, primary.ref, dealt);
+  if (primary.kind === 'nightmare') {
+    applyAcidHitEffects(state, building, context, primary.ref, dealt);
+    if (context.applySunder) {
+      const nsPrimary = monsterState(state, primary.ref.id);
+      nsPrimary.sunderUntil = Math.max(nsPrimary.sunderUntil, state.now + 3.5);
+      nsPrimary.sunderPct = Math.max(nsPrimary.sunderPct || 0, 0.15);
+    }
+    // 液氮冻塔：减速 + 累计 5 发冰封眩晕
+    if (building.type === 'cryo_turret') {
+      const nsPrimary = monsterState(state, primary.ref.id);
+      nsPrimary.slowUntil = Math.max(nsPrimary.slowUntil, state.now + 2.5);
+      nsPrimary.slowPct = Math.max(nsPrimary.slowPct || 0, sourceStats.slowPct || 0.18);
+      primary.ref.statuses.slowUntil = nsPrimary.slowUntil;
+      tower.hitCount = (tower.hitCount || 0) + 1;
+      if (tower.hitCount >= (sourceStats.freezeEvery || 5)) {
+        tower.hitCount = 0;
+        const dur = sourceStats.freezeDuration || 0.9;
+        primary.ref.statuses.stunUntil = Math.max(primary.ref.statuses.stunUntil || 0, state.now + dur);
+        if (!suppressEvents) {
+          pushFx(state, {
+            kind: 'text',
+            space: 'boss',
+            x: 0,
+            y: Math.max(0, (state.activeNightmares || []).indexOf(primary.ref)),
+            text: '冰封',
+            color: '#7de3ff',
+            ttl: 0.9,
+          });
+        }
+      }
+    }
+  }
 
   // 加速器 II 级附带的电属性
   if (context.electric && context.extraElectricDamage > 0) {
@@ -409,7 +501,7 @@ export function tickTowers(state, dt) {
     const towerTargets = filterAndSortTargetsForTower(
       state.player.roomId,
       building,
-      context.stats.range,
+      context.effectiveRange || context.stats.range,
       allTargets,
     );
     if (towerTargets.length === 0) {

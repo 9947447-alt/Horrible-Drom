@@ -11,38 +11,41 @@ export const CONFIG = {
 
   boarding: {
     duration: 30,
-    playerSpeed: 4.2,
-    roommateSpeed: 3.6,
-    bedInteractRadius: 1.85,
+    playerSpeed: 5.6,
+    roommateSpeed: 4.5,
+    bedInteractRadius: 1.95,
     playerCollisionRadius: 0.42,
     nightmareCollisionRadius: 0.50,
   },
 
   map: {
-    width: 6,
-    height: 5,
+    width: 9,
+    height: 7,
     bedWidth: 2,
     bedHeight: 2,
   },
 
   bed: {
     maxLevel: 8,
-    income: [0, 3.0, 5.0, 8.0, 13.0, 21.0, 34.0, 55.0, 90.0],
-    upgradeCost: [0, 35, 65, 110, 180, 300, 480, 760],
+    // 索引即当前/目标等级 1..8（0 占位）
+    income: [0, 3.0, 5.5, 9.5, 16.0, 27.0, 45.0, 74.0, 120.0],
+    upgradeCost: [0, 0, 80, 175, 360, 720, 1400, 2600, 4600],
+    upgradeReagent: [0, 0, 0, 0, 4, 10, 20, 36, 60],
     // 床达到这些等级时，门至少要达到对应等级
-    doorGate: { 4: 2, 6: 4, 8: 6 },
+    doorGate: { 4: 2, 6: 4, 7: 5, 8: 6 },
   },
 
   door: {
     maxLevel: 8,
-    hp: [0, 180, 340, 600, 1050, 1800, 3000, 5000, 8000],
-    upgradeCost: [0, 45, 85, 150, 250, 400, 640, 980],
-    upgradeReagent: [0, 0, 0, 4, 8, 14, 22, 34],
+    // 索引即等级 1..8（0 占位）
+    hp: [0, 180, 360, 680, 1220, 2150, 3700, 6200, 10200],
+    upgradeCost: [0, 0, 95, 210, 430, 850, 1650, 3000, 5200],
+    upgradeReagent: [0, 0, 0, 4, 10, 20, 36, 60, 95],
   },
 
   repair: {
-    costPerHp: 0.09,
-    minCost: 3,
+    costPerHp: 0.12,
+    minCost: 8,
   },
 
   shower: {
@@ -55,9 +58,9 @@ export const CONFIG = {
     maxStage: 6,
     maxTier: 3,
     tierMult: [0, 1, 1.55, 2.25],
-    rangePerTier: 0.16,
+    rangePerTier: 0.18,
     intervalPerTier: 0.045,
-    unlockDiscount: 0.72,
+    unlockDiscount: 0.82,
   },
 
   special: {
@@ -69,26 +72,26 @@ export const CONFIG = {
   },
 
   nightmare: {
-    baseHp: 2200,
-    baseDamage: 19,
+    baseHp: 3200,
+    baseDamage: 24,
     baseInterval: 2.0,
     hpScale: [0, 1, 1.15, 1.32, 1.52, 1.75, 2.0, 2.3, 2.65, 3.05, 3.5, 4.03, 4.63, 5.32, 6.12],
     dmgScale: [0, 1, 1.1, 1.21, 1.33, 1.46, 1.61, 1.77, 1.95, 2.15, 2.36, 2.6, 2.86, 3.15, 3.46],
-    // 达到某等级所需累计压力经验；索引 = 等级
-    pressureXpForLevel: [0, 0, 50, 120, 215, 335, 480, 655, 865, 1115, 1410, 1755, 2155, 2615, 3140],
-    xpPerSecond: 2.4,
-    xpPerDoorDamage: 0.10,
-    xpPerElimination: 180,
-    xpPerMinion: 12,
+    // 达到某等级所需累计压力经验；索引 = 等级（显著放缓中前期升级节奏）
+    pressureXpForLevel: [0, 0, 75, 175, 310, 480, 690, 950, 1260, 1630, 2060, 2560, 3140, 3800, 4600],
+    xpPerSecond: 2.0,
+    xpPerDoorDamage: 0.085,
+    xpPerElimination: 150,
+    xpPerMinion: 8,
     retreatHpPct: 0.15,
     retreatDuration: 12,
     healPerSecondPct: 0.035,
     targetSwitchInterval: 18,
     maxLevel: 14,
     // 梦魇攻击对 AI 舍友的换算压力（避免 AI 太容易/太难死）
-    roommateAggroWeight: 0.9,
-    // v3.0 2D 大地图移动与寻路参数
-    moveSpeed: 3.1,
+    roommateAggroWeight: 0.45,
+    // v4.0 68×46 复杂楼层移动与寻路参数
+    moveSpeed: 4.2,
     chaseSpeedMult: 1.15,
     attackRange: 1.15,
     repathInterval: 0.35,
@@ -100,16 +103,17 @@ export const CONFIG = {
 
   roommates: {
     damageTickInterval: 2.0,
-    baseDoorHp: 280,
+    baseDoorHp: 180,
     doorGrowthPerMinute: 180,
     baseOffense: 3,
     offenseGrowthPerMinute: 2.4,
     firstEliminationMinTime: 150,
-    eliminationCooldown: 55,
-    economyMult: 0.65,
-    damageMult: 0.32,
-    decisionIntervalMin: 1.2,
-    decisionIntervalMax: 2.0,
+    eliminationCooldown: 45,
+    economyMult: 0.88,
+    damageMult: 0.36,
+    decisionIntervalMin: 0.45,
+    decisionIntervalMax: 0.85,
+    emergencyInterval: 0.22,
   },
 
   fx: {
@@ -124,8 +128,8 @@ export const DIFFICULTIES = {
     name: '简单',
     sub: '先学会躺平',
     desc: '一只梦魇；资源更宽裕，适合熟悉反应链。',
-    hpMult: 0.75,
-    dmgMult: 0.7,
+    hpMult: 0.65,
+    dmgMult: 0.6,
     economyMult: 1.15,
     dawnSeconds: 360,
     secondary: false,
@@ -138,8 +142,8 @@ export const DIFFICULTIES = {
     name: '普通',
     sub: '长夜的标准答案',
     desc: '一只梦魇；完整经济与技能压力，推荐首次体验。',
-    hpMult: 1.2,
-    dmgMult: 1.18,
+    hpMult: 1.32,
+    dmgMult: 1.72,
     economyMult: 1,
     dawnSeconds: 480,
     secondary: false,
@@ -152,8 +156,8 @@ export const DIFFICULTIES = {
     name: '噩梦',
     sub: '双魇夜',
     desc: '主魇之外，04:00 还会从黑掉的宿舍里钻出第二只梦魇。',
-    hpMult: 1.5,
-    dmgMult: 1.42,
+    hpMult: 2.05,
+    dmgMult: 1.94,
     economyMult: 0.95,
     dawnSeconds: 570,
     secondary: true,
@@ -166,8 +170,8 @@ export const DIFFICULTIES = {
     name: '深渊',
     sub: '终焉前夜',
     desc: '第二只梦魇在 04:00 出现，压力更高、资源更紧；为已经赢过噩梦的人准备的长夜。',
-    hpMult: 1.75,
-    dmgMult: 1.46,
+    hpMult: 2.45,
+    dmgMult: 1.98,
     economyMult: 0.87,
     dawnSeconds: 630,
     secondary: true,
@@ -177,12 +181,15 @@ export const DIFFICULTIES = {
   },
 };
 
-
 // 下一等级的升级价格：以实际扣费逻辑为唯一来源，UI 必须复用，避免显示值与扣费不一致。
 export function getBedUpgradeCost(level) {
   const next = Math.max(1, Math.floor(Number(level) || 1)) + 1;
   if (next > CONFIG.bed.maxLevel) return null;
-  return { dream: CONFIG.bed.upgradeCost[next] || 0, reagent: 0, nextLevel: next };
+  return {
+    dream: CONFIG.bed.upgradeCost[next] || 0,
+    reagent: CONFIG.bed.upgradeReagent[next] || 0,
+    nextLevel: next,
+  };
 }
 
 export function getDoorUpgradeCost(level) {

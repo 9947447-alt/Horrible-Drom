@@ -82,12 +82,14 @@ function renderDifficulty(ctx) {
     <p class="overlay__lead">夜的长度决定梦的长度。难度只影响梦魇成长与资源，不改变基本规则。</p>
     <div class="diff-grid">${cards}</div>
     <p class="overlay__note">${icon('info', '', 14)} 可随时返回主菜单重选；对局中不会切换难度。</p>`;
+  const inRoomSelect = state.screen === 'roomSelect';
   const foot = `
     <div class="overlay__foot-inner">
       ${btn({ label: '返回', iconName: 'arrowLeft', cls: 'btn btn--quiet', extra: 'data-overlay-close="返回"' })}
       <div class="overlay__foot-right">
-        <span class="overlay__foot-hint">选择后进入宿舍值班表</span>
-        ${btn({ label: '继续 · 选择宿舍', iconName: 'arrowRight', cls: 'btn btn--primary', extra: 'data-diff-confirm="1"' })}
+        ${inRoomSelect ? '' : btn({ label: '查看宿舍档案', iconName: 'door', cls: 'btn btn--quiet', extra: 'data-diff-rooms="1"' })}
+        <span class="overlay__foot-hint">${inRoomSelect ? '确认后返回宿舍档案' : '熄灯前 30 秒在走廊与舍友竞速抢房'}</span>
+        ${btn({ label: inRoomSelect ? '确认难度' : '进入楼层 · 抢宿舍', iconName: 'play', cls: 'btn btn--primary', extra: 'data-diff-confirm="1"' })}
       </div>
     </div>`;
   const root = shell({
@@ -112,6 +114,12 @@ function renderDifficulty(ctx) {
       ctx.call('setDifficulty', [selected]);
     });
   });
+  const roomsBtn = root.querySelector('[data-diff-rooms]');
+  if (roomsBtn) {
+    roomsBtn.addEventListener('click', () => {
+      ctx.pickDifficulty(selected, { browseRooms: true });
+    });
+  }
   const confirm = root.querySelector('[data-diff-confirm]');
   if (confirm) {
     confirm.addEventListener('click', () => {
@@ -643,7 +651,8 @@ function renderResult(ctx) {
   const victoryStamp = dawnVictory ? '天亮' : '滴定';
   const grade = result.grade || (victory ? 'A' : '—');
   const title = result.title || (victory ? '天亮了，噩梦退散' : '气密门被推开');
-  const room = getRoom(state.roomId);
+  const room = state.roomId ? getRoom(state.roomId) : null;
+  const roomLabel = room ? `${room.number} 室` : '走廊';
   const diff = difficultyOf(state.difficulty);
   const isDaily = state.mode === 'daily' || Boolean(state.daily);
   const daily = isDaily ? (state.daily || getDailyPlan()) : null;
@@ -672,7 +681,7 @@ function renderResult(ctx) {
         <span>${victory ? victoryStamp : '门破'}</span>
       </div>
       <div class="result-title">
-        <p class="kicker kicker--sm">${esc(room.number)} 室 · ${esc(diff.name)} · 记录终止</p>
+        <p class="kicker kicker--sm">${esc(roomLabel)} · ${esc(diff.name)} · 记录终止</p>
         ${daily ? `<div class="result-daily"><span class="result-daily__stamp">${icon('calendar', '', 12)} 每日</span><b>${esc(daily.label || `每日守夜 · ${daily.key || ''}`)}</b>${dailyMods.map((mod) => `<span class="daily-mod-mini" style="--mod-accent:${esc(mod.accent)}">${icon(DAILY_MOD_ICONS[mod.id] || 'flask', '', 11)}${esc(mod.name)}</span>`).join('')}</div>` : ''}
         <h2>${esc(title)}</h2>
         <p class="result-reason">${esc(result.reason || (victory ? '第一缕晨光落在旧宿舍的窗台上。' : '走廊安静了下来，门板倒向房间内侧。'))}</p>

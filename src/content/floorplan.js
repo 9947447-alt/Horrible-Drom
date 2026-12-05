@@ -1,4 +1,4 @@
-// v3.0 36×24 连通楼层平面图：将 6 间宿舍、中央双环走廊与楼梯间统一到一张 2D 网格。
+// v4.0 68×46 四翼多环连通楼层平面图：将 12 间大宿舍、四翼环廊、维修暗道、中庭柱廊与中央楼梯间统一到一张 2D 网格。
 // 整数格 (gx, gy) 的格中心即世界坐标 { x: gx, y: gy }；零 DOM、零随机依赖。
 
 import { ROOMS, ROOM_LOOKUP, getRoom } from './rooms.js';
@@ -15,8 +15,82 @@ export const TILE_TYPES = Object.freeze({
   PARTITION: 'partition',
 });
 
-const FLOOR_WIDTH = 36;
-const FLOOR_HEIGHT = 24;
+const FLOOR_WIDTH = 68;
+const FLOOR_HEIGHT = 46;
+
+const CORRIDOR_RECTS = [
+  // 北主环廊与南主环廊
+  { x: 2, y: 11, w: 64, h: 2 },
+  { x: 2, y: 33, w: 64, h: 2 },
+  // 最西外环廊 & 中西纵脊
+  { x: 2, y: 11, w: 2, h: 24 },
+  { x: 17, y: 11, w: 2, h: 24 },
+  // 中轴南北脊廊
+  { x: 33, y: 11, w: 2, h: 9 },
+  { x: 33, y: 26, w: 2, h: 9 },
+  // 中东纵脊 & 最东外环廊
+  { x: 49, y: 11, w: 2, h: 24 },
+  { x: 64, y: 11, w: 2, h: 24 },
+  // 中庭南北环桥
+  { x: 17, y: 18, w: 34, h: 2 },
+  { x: 17, y: 26, w: 34, h: 2 },
+  // 中庭东西侧翼通道（绕楼梯间）
+  { x: 24, y: 20, w: 6, h: 6 },
+  { x: 38, y: 20, w: 6, h: 6 },
+  { x: 30, y: 20, w: 8, h: 1 },
+  { x: 30, y: 25, w: 8, h: 1 },
+  // 东西翼检修暗道（穿过 308/309 与 310/311 之间）
+  { x: 2, y: 22, w: 22, h: 2 },
+  { x: 44, y: 22, w: 22, h: 2 },
+];
+
+const PILLARS = [
+  { x: 27, y: 20 },
+  { x: 40, y: 20 },
+  { x: 27, y: 25 },
+  { x: 40, y: 25 },
+];
+
+const UTILITY_SHAFTS = [
+  { x: 20, y: 14, w: 12, h: 3, label: '北西管井 / 冷媒泵组', kind: 'chillers' },
+  { x: 36, y: 14, w: 12, h: 3, label: '北东排风 / 化学滤芯井', kind: 'vents' },
+  { x: 20, y: 29, w: 12, h: 3, label: '南西蓄水 / 应急水箱', kind: 'tanks' },
+  { x: 36, y: 29, w: 12, h: 3, label: '南东配电 / 高压母线', kind: 'power' },
+];
+
+const CORRIDOR_LIGHTS = [
+  { x: 8, y: 11.5, seed: 11 },
+  { x: 23, y: 11.5, seed: 17 },
+  { x: 39, y: 11.5, seed: 23 },
+  { x: 56, y: 11.5, seed: 29 },
+  { x: 8, y: 33.5, seed: 37 },
+  { x: 23, y: 33.5, seed: 41 },
+  { x: 39, y: 33.5, seed: 43 },
+  { x: 56, y: 33.5, seed: 47 },
+  { x: 17.5, y: 17, seed: 53 },
+  { x: 17.5, y: 28, seed: 59 },
+  { x: 49.5, y: 17, seed: 61 },
+  { x: 49.5, y: 28, seed: 67 },
+  { x: 2.5, y: 22.5, seed: 71 },
+  { x: 64.5, y: 22.5, seed: 73 },
+  { x: 26.5, y: 22.5, seed: 79 },
+  { x: 40.5, y: 22.5, seed: 83 },
+];
+
+const CORRIDOR_LABELS = [
+  { text: '北翼走廊 · 西段', x: 10, y: 11.5 },
+  { text: '北翼走廊 · 中段', x: 33.5, y: 11.5 },
+  { text: '北翼走廊 · 东段', x: 56, y: 11.5 },
+  { text: '南翼走廊 · 西段', x: 10, y: 33.5 },
+  { text: '南翼走廊 · 中段', x: 33.5, y: 33.5 },
+  { text: '南翼走廊 · 东段', x: 56, y: 33.5 },
+  { text: '西外环廊', x: 2.5, y: 16 },
+  { text: '东外环廊', x: 64.5, y: 16 },
+  { text: '西检修道', x: 10.5, y: 22.5 },
+  { text: '东检修道', x: 56.5, y: 22.5 },
+  { text: '中庭北桥', x: 33.5, y: 18.5 },
+  { text: '中庭南桥', x: 33.5, y: 26.5 },
+];
 
 function resolveRoom(roomOrId) {
   if (!roomOrId) return null;
@@ -41,21 +115,41 @@ function fillRect(grid, x0, y0, x1, y1, type, roomId = null) {
 function buildRoomMeta(room) {
   const origin = room.origin || { x: 0, y: 0 };
   const doorSide = room.doorSide || 'south';
-  const doorInsideLocal = room.doorLocal
-    ? { x: room.doorLocal.x, y: room.doorLocal.y }
-    : { x: Math.floor(room.w / 2), y: doorSide === 'north' ? 0 : room.h - 1 };
 
-  const doorWallLocal = doorSide === 'north'
-    ? { x: doorInsideLocal.x, y: -1 }
-    : { x: doorInsideLocal.x, y: room.h };
+  let doorInsideLocal;
+  let doorWallLocal;
+  let doorOutsideLocal;
+  let doorPointLocal;
 
-  const doorOutsideLocal = doorSide === 'north'
-    ? { x: doorInsideLocal.x, y: -2 }
-    : { x: doorInsideLocal.x, y: room.h + 1 };
+  if (room.doorLocal) {
+    doorInsideLocal = { x: room.doorLocal.x, y: room.doorLocal.y };
+  } else if (doorSide === 'north') {
+    doorInsideLocal = { x: Math.floor(room.w / 2), y: 0 };
+  } else if (doorSide === 'east') {
+    doorInsideLocal = { x: room.w - 1, y: Math.floor(room.h / 2) };
+  } else if (doorSide === 'west') {
+    doorInsideLocal = { x: 0, y: Math.floor(room.h / 2) };
+  } else {
+    doorInsideLocal = { x: Math.floor(room.w / 2), y: room.h - 1 };
+  }
 
-  const doorPointLocal = doorSide === 'north'
-    ? { x: doorInsideLocal.x, y: -0.5 }
-    : { x: doorInsideLocal.x, y: room.h - 0.5 };
+  if (doorSide === 'north') {
+    doorWallLocal = { x: doorInsideLocal.x, y: -1 };
+    doorOutsideLocal = { x: doorInsideLocal.x, y: -2 };
+    doorPointLocal = { x: doorInsideLocal.x, y: -0.5 };
+  } else if (doorSide === 'east') {
+    doorWallLocal = { x: room.w, y: doorInsideLocal.y };
+    doorOutsideLocal = { x: room.w + 1, y: doorInsideLocal.y };
+    doorPointLocal = { x: room.w - 0.5, y: doorInsideLocal.y };
+  } else if (doorSide === 'west') {
+    doorWallLocal = { x: -1, y: doorInsideLocal.y };
+    doorOutsideLocal = { x: -2, y: doorInsideLocal.y };
+    doorPointLocal = { x: -0.5, y: doorInsideLocal.y };
+  } else {
+    doorWallLocal = { x: doorInsideLocal.x, y: room.h };
+    doorOutsideLocal = { x: doorInsideLocal.x, y: room.h + 1 };
+    doorPointLocal = { x: doorInsideLocal.x, y: room.h - 0.5 };
+  }
 
   const toWorld = (p) => ({ x: origin.x + p.x, y: origin.y + p.y });
 
@@ -81,10 +175,17 @@ function buildRoomMeta(room) {
     y: origin.y + room.bed.y + (room.bed.h - 1) / 2,
   };
 
-  // 整数格终点：取床内靠近门的一侧格子，保证 A* 路径精确落入 BED 格内
-  const bedAccessWorld = doorSide === 'north'
-    ? { x: origin.x + room.bed.x + room.bed.w - 1, y: origin.y + room.bed.y }
-    : { x: origin.x + room.bed.x + room.bed.w - 1, y: origin.y + room.bed.y + room.bed.h - 1 };
+  // 整数格终点：取床内最靠近门点的一格，保证 A* 路径精确落入 BED 格内
+  const doorPointWorld = toWorld(doorPointLocal);
+  let bedAccessWorld = bedTilesWorld[0];
+  let bestDist = Infinity;
+  for (const bt of bedTilesWorld) {
+    const d = Math.hypot(bt.x - doorPointWorld.x, bt.y - doorPointWorld.y);
+    if (d < bestDist) {
+      bestDist = d;
+      bedAccessWorld = { x: bt.x, y: bt.y };
+    }
+  }
 
   return {
     roomId: room.id,
@@ -99,7 +200,7 @@ function buildRoomMeta(room) {
     doorOutsideLocal,
     doorOutsideWorld: toWorld(doorOutsideLocal),
     doorPointLocal,
-    doorPointWorld: toWorld(doorPointLocal),
+    doorPointWorld,
     bedWorldRect,
     bedCenterWorld,
     bedAccessWorld,
@@ -112,16 +213,16 @@ function buildFloorplan() {
     Array.from({ length: FLOOR_WIDTH }, (__, x) => makeTile(x, y, TILE_TYPES.WALL, null)),
   );
 
-  // 1. 中央双环走廊与楼梯间
-  fillRect(grid, 1, 8, 34, 9, TILE_TYPES.CORRIDOR);
-  fillRect(grid, 1, 13, 34, 14, TILE_TYPES.CORRIDOR);
-  fillRect(grid, 1, 10, 3, 12, TILE_TYPES.CORRIDOR);
-  fillRect(grid, 13, 10, 13, 12, TILE_TYPES.CORRIDOR);
-  fillRect(grid, 14, 10, 20, 12, TILE_TYPES.STAIRS);
-  fillRect(grid, 21, 10, 21, 12, TILE_TYPES.CORRIDOR);
-  fillRect(grid, 32, 10, 34, 12, TILE_TYPES.CORRIDOR);
+  // 1. 四翼主环廊、检修暗道、中庭通道与楼梯间
+  for (const r of CORRIDOR_RECTS) {
+    fillRect(grid, r.x, r.y, r.x + r.w - 1, r.y + r.h - 1, TILE_TYPES.CORRIDOR);
+  }
+  for (const pillar of PILLARS) {
+    grid[pillar.y][pillar.x] = makeTile(pillar.x, pillar.y, TILE_TYPES.WALL, null);
+  }
+  fillRect(grid, 30, 21, 37, 24, TILE_TYPES.STAIRS);
 
-  // 2. 写入 6 间宿舍与各自房门
+  // 2. 写入 12 间宿舍与各自四向房门
   const rooms = {};
   for (const room of ROOMS) {
     const meta = buildRoomMeta(room);
@@ -164,20 +265,28 @@ function buildFloorplan() {
     height: FLOOR_HEIGHT,
     grid,
     rooms,
+    corridorRects: CORRIDOR_RECTS,
+    pillars: PILLARS,
+    utilityShafts: UTILITY_SHAFTS,
+    corridorLights: CORRIDOR_LIGHTS,
+    corridorLabels: CORRIDOR_LABELS,
     stairs: {
-      x: 14,
-      y: 10,
-      w: 7,
-      h: 3,
-      spawn: { x: 17, y: 11 },
+      x: 30,
+      y: 21,
+      w: 8,
+      h: 4,
+      spawn: { x: 34, y: 22 },
     },
-    playerSpawn: { x: 17, y: 9 },
+    playerSpawn: { x: 34, y: 19 },
     roommateSpawns: [
-      { x: 15, y: 9 },
-      { x: 19, y: 9 },
-      { x: 15, y: 13 },
-      { x: 17, y: 13 },
-      { x: 19, y: 13 },
+      { x: 26, y: 18 },
+      { x: 30, y: 18 },
+      { x: 37, y: 18 },
+      { x: 41, y: 18 },
+      { x: 26, y: 27 },
+      { x: 30, y: 27 },
+      { x: 37, y: 27 },
+      { x: 41, y: 27 },
     ],
   };
 }

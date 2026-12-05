@@ -102,7 +102,7 @@ export function applyDamageToMinion(state, minion, amount, opts = {}) {
   return raw;
 }
 
-// 靠近门的中和池 + “中和屏障”反应链提供的总减伤（上限 50%）。
+// 靠近门的中和池 + “中和屏障” + “电解自愈甲”反应链提供的总减伤（上限 55%）。
 export function getDoorDamageReduction(state) {
   if (!state || !state.player || !state.player.inBed || !state.roomId) return 0;
   const point = doorPoint(state);
@@ -116,7 +116,24 @@ export function getDoorDamageReduction(state) {
     }
   }
   if (hasReaction(state, 'neutralization_barrier')) reduction += 0.12;
-  return Math.min(0.5, reduction);
+  if (hasReaction(state, 'electrolytic_armor')) reduction += 0.10;
+  return Math.min(0.55, reduction);
+}
+
+function applyThornsReflect(state, roomId, buildings, rawDamage, attacker, silent) {
+  if (!attacker || attacker.state === 'dead' || !Array.isArray(buildings) || !buildings.length) return;
+  const point = doorInfo(getRoom(roomId)).point;
+  let reflectDamage = 0;
+  for (const b of buildings) {
+    if (!b || b.type !== 'thorns_grid' || b.disabledUntil > state.now) continue;
+    const stats = getDeviceStats('thorns_grid', b.level);
+    if (tileDistance(b.tile, point) <= (Number(stats?.range) || 0) + 1e-9) {
+      reflectDamage += rawDamage * (stats.reflectPct || 0) + (stats.flatReflect || 0);
+    }
+  }
+  if (reflectDamage > 0) {
+    applyDamageToNightmare(state, attacker, reflectDamage, 'electric', { silent });
+  }
 }
 
 /**
@@ -154,24 +171,36 @@ export function damageDoor(state, amount, opts = {}) {
         ttl: 0.7,
       });
     }
+    if ((opts.kind === 'attack' || opts.kind === 'minion') && opts.nightmare) {
+      applyThornsReflect(state, roomId, state.buildings, raw, opts.nightmare, false);
+    }
   } else {
     const roommate = state.roommates.find((rm) => rm.roomId === roomId && rm.alive);
     if (!roommate) return 0;
     let reduction = 0;
     if (Array.isArray(roommate.buildings) && roommate.buildings.length > 0) {
       const rmDoor = doorInfo(getRoom(roomId)).point;
+      let hasBot = false;
+      let hasThorns = false;
       for (const b of roommate.buildings) {
-        if (!b || b.type !== 'neutralizer' || b.disabledUntil > state.now) continue;
+        if (!b || b.disabledUntil > state.now) continue;
+        if (b.type === 'repair_bot') hasBot = true;
+        if (b.type === 'thorns_grid') hasThorns = true;
+        if (b.type !== 'neutralizer') continue;
         const stats = getDeviceStats('neutralizer', b.level);
         if (tileDistance(b.tile, rmDoor) <= (Number(stats?.range) || 0) + 1e-9) {
           reduction += stats.doorDamageReduction || 0;
         }
       }
-      reduction = Math.min(0.5, reduction);
+      if (hasBot && hasThorns) reduction += 0.1;
+      reduction = Math.min(0.55, reduction);
     }
     damage = Math.max(0, damage * (1 - reduction));
     roommate.doorHp = Math.max(0, roommate.doorHp - damage);
     syncRoomDoor(state, roomId, roommate.doorHp, roommate.maxDoorHp);
+    if ((opts.kind === 'attack' || opts.kind === 'minion') && opts.nightmare) {
+      applyThornsReflect(state, roomId, roommate.buildings, raw, opts.nightmare, true);
+    }
   }
 
   addPressureXp(

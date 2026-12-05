@@ -115,6 +115,13 @@ const P = {
   reaction: '<circle cx="12" cy="12" r="2.2"/><circle cx="6" cy="7" r="1.8"/><circle cx="18" cy="8" r="1.8"/><circle cx="8" cy="18" r="1.8"/><path d="M10.4 10.5 7.4 8.2M13.7 10.7l2.6-1.7M11 14.1l-1.6 2.2"/>',
   calendar: '<path d="M3.5 5h17l-.3 15H3.8Z"/><path d="M3.5 9.5h17M8 3v4M16 3v4M7.5 13h.3M12 13h.3M16.5 13h.3M7.5 16.5h.3M12 16.5h.3"/>',
   bond: '<path d="M12 20.2s-7.7-4.7-7.7-10.1A4.4 4.4 0 0 1 12 6.9a4.4 4.4 0 0 1 7.7 3.2c0 5.4-7.7 10.1-7.7 10.1Z"/><path d="M12 10.5v4M10 12.5h4" stroke-width="1.15" opacity=".7"/>',
+  dream_mine: '<path d="M5 17.5 11.5 5.5l4.2 3.2 3.3 8.8Z"/><path d="M9.5 11.5 12 15l2.8-2.5M4 19.5h16" stroke-width="1.3"/><path d="M12 3.5v2M17.5 5.5l-1.4 1.4" stroke-width="1.15" opacity=".8"/>',
+  cryo_turret: '<path d="M12 3.2v17.6M4.4 7.6l15.2 8.8M19.6 7.6 4.4 16.4"/><path d="M9.5 5.5 12 7.5l2.5-2M9.5 18.5 12 16.5l2.5 2M5.8 10.5l2.6-.2-.8-2.4M18.2 13.5l-2.6.2.8 2.4" stroke-width="1.2"/>',
+  tesla_coil: '<path d="M12 18.8v-8M8 18.8h8M6.5 21h11"/><path d="M8.5 8.5a3.5 3.5 0 1 1 7 0c0 1.8-1.5 2.5-3.5 2.5s-3.5-.7-3.5-2.5Z"/><path d="M4.2 6.8 6.8 5.2M19.8 6.8 17.2 5.2M12 2.5v2.2" stroke-width="1.25"/>',
+  repair_bot: '<rect x="5" y="7" width="14" height="10" rx="2.5"/><path d="M8.5 17v2.5M15.5 17v2.5M9.5 12h5M12 9.5v5"/><path d="M12 4.2V7M5 11.5H3.2M20.8 11.5H19" stroke-width="1.2"/>',
+  thorns_grid: '<path d="M4 18.5h16M5.5 18.5 8 10l2.5 8.5L13 8.5l2.5 10L18 11l1.5 7.5"/><path d="M7.5 7.5 9 5.5M12.5 6 14 4M17 8l1.5-2" stroke-width="1.15" opacity=".8"/>',
+  emp_beacon: '<circle cx="12" cy="12" r="2.6"/><path d="M7.5 16.5a6.4 6.4 0 0 1 0-9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.8 19.2a10.2 10.2 0 0 1 0-14.4M19.2 4.8a10.2 10.2 0 0 1 0 14.4" stroke-width="1.25"/>',
+  prism_relay: '<path d="M12 4 4.5 18.5h15Z"/><path d="M12 4v14.5M8.2 11.5h7.6M2.5 12h2M19.5 12h2" stroke-width="1.2"/>',
 };
 
 const ALIASES = {

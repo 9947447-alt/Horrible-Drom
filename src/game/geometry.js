@@ -29,6 +29,7 @@ export {
 };
 
 const DEVICE_TYPES = new Set([
+  'dream_mine',
   'analyzer',
   'condenser',
   'vent',
@@ -36,6 +37,10 @@ const DEVICE_TYPES = new Set([
   'neutralizer',
   'accelerator',
   'atm',
+  'repair_bot',
+  'thorns_grid',
+  'emp_beacon',
+  'prism_relay',
 ]);
 
 export function roomOf(state) {

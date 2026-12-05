@@ -63,11 +63,12 @@ function createMockCtx() {
 }
 
 test('2D 俯视投影公式与 world/room 双向反算严格一致', () => {
+  const stairsPos = FLOORPLAN.stairs.spawn;
   const view = createView({
     cssW: 1280,
     cssH: 720,
     dpr: 2,
-    camera: createCameraState({ x: 17, y: 11, zoom: 1.25 }),
+    camera: createCameraState({ x: stairsPos.x, y: stairsPos.y, zoom: 1.25 }),
     room: ROOMS[0],
   });
 
@@ -75,16 +76,16 @@ test('2D 俯视投影公式与 world/room 双向反算严格一致', () => {
   assert.equal(view.mode, '2d-topdown');
   assert.equal(view.tilePx, TILE.PX * 1.25);
 
-  const p = worldToScreen(view, 17, 11);
+  const p = worldToScreen(view, stairsPos.x, stairsPos.y);
   assert.ok(Math.abs(p.x - 640) < 1e-9);
   assert.ok(Math.abs(p.y - 360) < 1e-9);
 
   const back = screenToWorld(view, p.x, p.y);
-  assert.ok(Math.abs(back.x - 17) < 1e-9);
-  assert.ok(Math.abs(back.y - 11) < 1e-9);
+  assert.ok(Math.abs(back.x - stairsPos.x) < 1e-9);
+  assert.ok(Math.abs(back.y - stairsPos.y) < 1e-9);
 
   const worldHit = screenToWorldTile(view, p.x, p.y);
-  assert.deepEqual(worldHit.worldTile, { x: 17, y: 11 });
+  assert.deepEqual(worldHit.worldTile, { x: stairsPos.x, y: stairsPos.y });
   assert.equal(worldHit.tileType, TILE_TYPES.STAIRS);
 
   const meta = getRoomFloorMeta('room-301');

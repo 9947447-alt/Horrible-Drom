@@ -18,7 +18,7 @@ import { clamp, damp } from './util.js';
 export const TILE = Object.freeze({
   PX: 48,
   SIZE: 48,
-  MIN_ZOOM: 0.45,
+  MIN_ZOOM: 0.22,
   MAX_ZOOM: 2.4,
 });
 
@@ -139,8 +139,8 @@ export function computeRoomFitCamera(roomOrId, cssW = 1280, cssH = 720) {
   );
   const tilePx = TILE.PX * zoom;
 
-  const focusX = room.origin.x + (room.w - 1) * 0.5;
-  const doorShift = room.doorSide === 'north' ? -1.05 : 1.05;
+  const focusX = room.origin.x + (room.w - 1) * 0.5 + (room.doorSide === 'west' ? -0.95 : room.doorSide === 'east' ? 0.95 : 0);
+  const doorShift = room.doorSide === 'north' ? -0.95 : room.doorSide === 'south' ? 0.95 : 0;
   const focusY = room.origin.y + (room.h - 1) * 0.5 + doorShift;
 
   const safeCenterX = (effectiveLeft + (viewW - right)) * 0.5;
@@ -152,7 +152,7 @@ export function computeRoomFitCamera(roomOrId, cssW = 1280, cssH = 720) {
 }
 
 /**
- * 计算 36×24 全楼层总览相机参数。
+ * 计算 68×46 全楼层总览相机参数。
  */
 export function computeOverviewCamera(cssW = 1280, cssH = 720) {
   const { top, bottom, viewW, viewH } = computeSafeInsets(cssW, cssH);
