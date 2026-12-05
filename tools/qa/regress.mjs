@@ -255,13 +255,29 @@ window.__qa = {
     }
     return { phase: s.phase, now: +s.now.toFixed(1), night: +s.nightElapsed.toFixed(1), actives: s.activeNightmares.length };
   },
-  forceWinDawn() {
+  advancePastWithAliveNightmare(targetNightSeconds) {
     const d = this.d();
     const s = this.s();
     s.player.doorHp = s.player.doorMaxHp = 1e9;
     if (s.phase === 'prep') d.advance(s.prepRemaining + 0.2);
-    s.nightElapsed = Math.max(0, s.dawnAt - 0.5);
-    d.advance(1);
+    const spawnWait = s.spawnAt + 2;
+    if (s.now < spawnWait) d.advance(spawnWait - s.now);
+    (s.activeNightmares || []).forEach((n) => {
+      n.maxHp = 1e9;
+      n.hp = 1e9;
+    });
+    let guard = 0;
+    while ((s.phase === 'prep' || s.phase === 'night') && s.nightElapsed < targetNightSeconds && guard < 400) {
+      s.player.doorHp = s.player.doorMaxHp = 1e9;
+      (s.activeNightmares || []).forEach((n) => {
+        if (n.state !== 'dead') {
+          n.maxHp = 1e9;
+          n.hp = 1e9;
+        }
+      });
+      d.advance(Math.min(5, Math.max(0.2, targetNightSeconds - s.nightElapsed)));
+      guard += 1;
+    }
     return this.snap();
   },
   forceKillAll() {
@@ -466,11 +482,11 @@ async function main() {
         && diffInfo.some((d) => d.target.includes('20%–30%')),
         diffInfo.map((d) => `${d.id}:${d.target}`));
       const nightmareStats = diffInfo.find((d) => d.id === 'nightmare')?.stats || [];
-      const durationOf = (id) => (diffInfo.find((d) => d.id === id)?.stats || []).find((row) => row.startsWith('守夜时长')) || '';
-      check('难度卡守夜时长与配置一致（6 / 8 / 9.5 / 10.5 分钟）',
-        /6\s*分钟/.test(durationOf('easy')) && /8\s*分钟/.test(durationOf('normal'))
-        && /9\.5\s*分钟/.test(durationOf('nightmare')) && /10\.5\s*分钟/.test(durationOf('abyss')),
-        { easy: durationOf('easy'), normal: durationOf('normal'), nightmare: durationOf('nightmare'), abyss: durationOf('abyss') });
+      const winCondOf = (id) => (diffInfo.find((d) => d.id === id)?.stats || []).find((row) => row.startsWith('胜利条件')) || '';
+      check('难度卡展示击退全部梦魇胜利条件（无天亮倒计时）',
+        /击退全部梦魇/.test(winCondOf('easy')) && /击退全部梦魇/.test(winCondOf('normal'))
+        && /击退 2 只梦魇/.test(winCondOf('nightmare')) && /击退 2 只梦魇/.test(winCondOf('abyss')),
+        { easy: winCondOf('easy'), normal: winCondOf('normal'), nightmare: winCondOf('nightmare'), abyss: winCondOf('abyss') });
       note(`噩梦难度卡：${nightmareStats.join(' / ')}`);
       await shot('06-difficulty-1440x900');
 
@@ -1209,15 +1225,19 @@ async function main() {
       check('击杀胜利文案为“所有梦魇都被滴定干净”', /滴定/.test(killState.result?.reason || ''), killState.result?.reason);
       await shot('28-result-victory-kill');
 
-      // 天亮胜利
+      // 取消天亮验证 + 击杀清魇胜利
       await browser.clickSelector('[data-result="restart"]');
       await waitFor(`window.__HORRIBLE_DORM.state.phase === 'prep'`);
-      const dawnState = await qa('forceWinDawn()');
-      await sleepMs(400);
-      const dawnOverlay = await waitFor(`window.__qa.overlayKey().startsWith('result')`).then(() => true).catch(() => false);
-      check('天亮触发胜利结算', dawnOverlay && dawnState.result?.outcome === 'victory', dawnState.result);
-      check('天亮结算夜钟为 06:00 且包含天亮文案', dawnState.clock === 360 && /天亮/.test(dawnState.result?.reason || ''), { clock: dawnState.clock, reason: dawnState.result?.reason });
-      await shot('29-result-victory-dawn');
+      const lateNight = await qa('advancePastWithAliveNightmare(610)');
+      check('超过 610 秒且梦魇仍存活时不会天亮胜利（clock>=610）',
+        lateNight.phase === 'night' && lateNight.clock >= 610,
+        { phase: lateNight.phase, clock: lateNight.clock });
+      const lateKillState = await qa('forceKillAll()');
+      await waitFor(`window.__qa.overlayKey().startsWith('result')`).then(() => true).catch(() => false);
+      check('长夜击退全部梦魇后正常触发胜利结算且不含天亮文案',
+        lateKillState.result?.outcome === 'victory' && !/天亮|06:00/.test(lateKillState.result?.reason || ''),
+        lateKillState.result);
+      await shot('29-result-victory-late');
 
       // 返回主菜单
       await browser.clickSelector('[data-result="menu"]');

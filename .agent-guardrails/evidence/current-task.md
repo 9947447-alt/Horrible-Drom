@@ -1,39 +1,38 @@
-# v4.0 地图扩容、走廊抢房、矿机与新设施及 AI/物价平衡验证记录
+# v4.1 取消天亮、强化后期梦魇、完整玩家级 AI 与建造抽屉卡片优化验证记录
 
 ## 范围与改动摘要
 
-- **走廊开局抢房流程**：`startCorridorRun`、`startDaily`、`selectRoom` 与 `restart` 均进入 `autoBed: false` 走廊出生与 30s 抢房竞速；选房档案选择目标后自动寻路冲向对应房间；难度弹窗主按钮直接进入楼层开局。
-- **68×46 四翼多环连通地图与 12 间大宿舍**：全部 12 间宿舍（`room-301`–`room-312`）扩至 `8×6` 至 `10×7`（38–59 可建格），支持东西南北四向门与大房相机适配；地图新增 4 座设备管井、4 根结构立柱及全楼小地图。
-- **梦晶矿机与新设施/反应链**：新增非床位可升级建筑「梦晶矿机 I–VIII」（限 4 座）、特化炮台「液氮冻塔」「电弧线圈」、功能装置「纳米焊门臂」「荆棘电极网」「震荡干扰塔」「棱镜增程仪」，以及 4 条新反应链（共 10 条）。
-- **物价与梦魇节奏重平衡**：修复床/门升级费用数组 0–8 越界免费漏洞，阶梯拉升中后期床/门/炮台/设备价格，放缓梦魇压力等级前期经验曲线并调优简单/普通/噩梦系数。
-- **更聪明的 AI 室友**：8 名 AI 室友在开局优先抢房，先补首炮再跃迁 Lv.2 床位后建造矿机/层析仪并按压力与梦魇弱点建造反制塔与护门设备。
+- **取消天亮，必须击退全部梦魇**：彻底移除 `src/game/engine.js`、`src/game/result.js`、`src/game/state.js` 与 `src/content/config.js` 的 `dawnAt` / `06:00` 自动天亮胜利逻辑，`state.clock` 与 `formatClock` 改为无上限累计计时（`MM:SS`）；更新 `src/content/social.js` 成就（`first_dawn` → 首次清魇、`night_banisher` → 滴定完成）与每日修饰词（`long_night` → 永夜压境：`nightmareDmgMult: 1.12, secondaryAtDelta: -45`）；全量清理 `src/ui/`、`src/render/dev/mock-state.js`、`tools/qa/regress.mjs` 与单测中的旧天亮/06:00/守夜时长文案并优化顶栏剩余梦魇与次魇倒计时提示。
+- **强化后期梦魇与消除无限回巢拖延**：上调 `CONFIG.nightmare` 中后期 `hpScale`（Lv.14 `13.2×`）与 `dmgScale`（Lv.14 `13.5×`），增加 Lv.10+ 攻速提速、Lv.14 后狂暴叠层（`frenzyXpStep: 550`，每层 `+14%` 伤与 `+6%` 攻速），并将回巢上限限制为每只最多 2 次且 Lv.12+ 不再回巢，避免残血无限回巢拖长无解。
+- **完整玩家级 AI 舍友操作**：重构 `src/game/roommates.js` 与 `src/game/damage.js`，为 AI 补齐应急喷淋（`45s` 冷却、`14%` 回血、`5s` 净化法伤、清除当前房门 DoT）、`isRepairLocked` 守卫、酸系高阶解锁后拆除置换旧 Stage 1–2 酸塔、以及按等待时长预留资源的逻辑与分阶段炮台/矿机配额，彻底解决只铺 1 级建筑不升床/不升门问题；并在左侧舍友面板与事件流同步展现 `床X·门Y` 与里程碑成长动态。
+- **优化建造抽屉设施格子**：加宽 `src/ui/dock.js` 与 `styles/hud.css`/`styles/responsive.css` 中 `.build-card`（桌面 `144–168px`、横屏移动 `128–146px`），从 `src/content/towers.js` 动态读取数值并在每张卡片名称下方展示简明真实作用（如 `产梦能 +2.5/s`、`产试剂 +0.55/s`、`焊修门 0.8%/s`、`伤害 10 · 减速 12%`），同时修复 1280×720 顶栏 `.nm` 与 `.hud-res` 贴靠和 844×390 横屏下卡片纵向裁切。
 
 ## 复用与连续性说明
 
-- 保留 `createRun({ roomId, autoBed: true })` 模拟层测试兼容签名与 `room-301` 酸炮、`room-306` 取款机起始道具约定；`src/render/` 继续零依赖 `src/game/`，`src/game/` 继续零 DOM 依赖。
-- 严格未触碰 `release/v1.0`、`v1.0.0`、`release/v1.1`、`v1.1.0` 与未跟踪的 `pnpm-lock.yaml`。
+- 保留 `createRun({ roomId, autoBed: true })` 测试兼容接口；严格保持 `src/game/` 零 DOM、`src/render/` 不依赖 `src/game/`、`src/ui/` 只读 `state`。
+- 未改动 `release/v1.0`、`v1.0.0`、`release/v1.1`、`v1.1.0`，未提交未跟踪的 `pnpm-lock.yaml`。
 
 ## 安全与依赖影响
 
-- 无新增或升级 npm 依赖，无外链网络请求与外部脚本，无敏感凭据或权限变更。
+- 无新增或升级 npm 依赖，无外部网络请求、无外链资源、无 Emoji 文案、无敏感凭据或权限变更。
 
-## 性能与渲染说明
+## 已执行命令与真实结果
 
-- `68×46` 静态建筑线稿整图离屏缓存，缩放下限降至 `0.22`，管井绘于墙体上方避免被黑墙遮挡；12 间宿舍档案网格与 12 种设备建造抽屉支持平滑滚动，CSS 全文本维持 >= 12px。
-
-## 已执行命令与真实结果（均在最终代码改动后实测通过）
-
-- `QA_URL=http://127.0.0.1:8789 npm test`（最终修改后实跑）：91/91 通过（84 项单元测试 + 7 项真实 Chrome E2E 冒烟，0 失败 / 0 跳过）。
-- `npm run check`：通过（`node --check src/main.js`）。
-- `npm run check:production`：通过（语法 54 文件、模拟零 DOM 20 文件、禁外链 60 文件、禁 Emoji 55 文件）。
-- `node src/render/selfcheck.mjs`：通过（`114981` 项 2D 投影与坐标反算断言全部通过）。
-- 实机浏览器验收（1280×720 桌面与 844×390 横屏）：完整验证主菜单、12 间大宿舍档案、走廊抢房与小地图、梦晶矿机建造与升级、10 条反应链及 8 名 AI 舍友面板；首轮测出并已修复设备卡片双资源外溢、舍友行尾与防线标题裁切、档案卡格局截断、顶栏夜钟换行、走廊战败误显 301 室及主菜单旧版 301–306 文案，二轮硬刷新复检 5 项全过且控制台 0 报错。
-- `node tools/balance-sim.mjs --runs 20 --difficulty easy`：20/20 胜（100%），平均 Lv.5.5，最差门耐久均值 41.8%。
-- `node tools/balance-sim.mjs --runs 20 --difficulty normal`：15/20 胜（75%），平均 Lv.7.7，最差门耐久均值 21.4%。
-- `node tools/balance-sim.mjs --runs 20 --difficulty nightmare`：7/20 胜（35%），平均 Lv.6.8。
-- `npx agent-guardrails check --base-ref HEAD~1`：因沿用 v1.1.0 时生成的旧 `.agent-guardrails/task-contract.json`（仅允许 docs 等旧白名单路径），校验上一提交 `package.json` 时报路径不匹配（退出码 1）；需发布提交前可按需重新运行 `npx agent-guardrails plan` 更新任务契约。
+- `npm run check`（最终修改后实测）：通过（`node --check src/main.js`）。
+- `npm run check:production`（最终修改后实测）：通过（全量语法、零 DOM、禁外链、禁 Emoji 55 文件通过）。
+- `node src/render/selfcheck.mjs`（最终修改后实测）：通过（`114981` 项 2D 投影与坐标反算断言全部通过）。
+- `QA_URL=http://127.0.0.1:8789 npm test`（最终修改后实测）：**95/95 全部通过**（含 89 项单元测试与 6 项真实 Chrome E2E 冒烟，0 失败 / 0 跳过）。
+- 平衡性无头模拟（`tools/balance-sim.mjs`，在 `src/content/config.js` / `src/game/` 定稿后实测）：
+  - `node tools/balance-sim.mjs --runs 20 --difficulty easy`：20/20 胜（100%），`timeout 0`，AI 均最高床 Lv.3.4 / 门 Lv.3.5 / 酸系 S2.7。
+  - `node tools/balance-sim.mjs --runs 20 --difficulty normal`：14/20 胜（70%），`timeout 0`，平均夜钟 `510.7s` / 压力 Lv.8.8，AI 均最高床 Lv.4.8（最高可达 Lv.8）/ 最高门 Lv.5.3（最高可达 Lv.8）/ 酸系 S4.2（最高 S6）/ 平均喷淋 `10.3` 次 / 平均存活 `6.8/8`。
+  - `node tools/balance-sim.mjs --runs 20 --difficulty nightmare`：5/20 胜（25%），`timeout 0`，平均夜钟 `461.5s` / 压力 Lv.9.3，AI 均最高床 Lv.4.7 / 门 Lv.5.2 / 酸系 S4.0 / 平均喷淋 `11.7` 次 / 平均存活 `6.5/8`。
+  - `node tools/balance-sim.mjs --runs 10 --difficulty normal --afk`：0/10 胜（0%，玩家挂机不会被 AI 带飞躺赢）。
+- 实机 Chrome 浏览器验收（`http://127.0.0.1:8789`，`1280×720` 与 `844×390` 横屏）：
+  - 主菜单、难度选择、暂停面板与游戏 HUD 均无旧版“天亮 / 06:00 / 守夜时长”目标误导；50/50 网络请求 HTTP 200，0 控制台错误；
+  - 对局约 59–97 秒内在左栏观察到多名 AI 舍友持续将床位和门升到 Lv.2–3（如 `床3·门3` / `床2·门3`）；
+  - 底部建造抽屉「炮台」（5 张）与「设备」（12 张）加宽后名称、真实数值作用与成本显示完整；首轮检查发现 1280×720 顶栏 `.nm` 血量文字右侧贴近 `.hud-res` 及 844×390 `.dock` 高度 `84px` 导致作用文字下缘裁切，修复 CSS 后硬刷新复检确认 `1280×720` 间隙达 `20.5px` 且 `844×390` 全部 17 张卡片无垂直裁切。
 
 ## 风险与剩余限制
 
-- 本次仅完成本地仓库修改与本地全量/端到端测试验证，尚未执行 `git commit`、未推送 GitHub 远端且未触发 GitHub Pages 部署（待需要提交发布时再执行）。
-- `tools/qa/regress.mjs` 全量 187+ 截图长跑脚本中部分旧阶段坐标/文案已对齐，但本轮未执行该耗时全量截图脚本，端到端以 `tests/e2e/smoke.test.js` 实测为准。
+- 本次仅完成本地仓库修改、全量测试与实机验证并准备本地 `main` 提交，暂未推送 GitHub 也未部署 GitHub Pages。
+- `.agent-guardrails/task-contract.json` 仍为 v1.1.0 时期生成的旧白名单契约，执行 `npx agent-guardrails check --base-ref HEAD~1` 时会因修改跨出旧白名单路径而按契约报错。

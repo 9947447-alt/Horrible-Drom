@@ -40,7 +40,7 @@
   height: 74px;
   border-bottom: 1.5px solid rgba(235, 226, 204, 0.14);
   display: grid;
-  grid-template-columns: minmax(194px, 246px) minmax(0, 1fr) minmax(360px, 476px);
+  grid-template-columns: minmax(200px, 252px) minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   padding: 0 14px;
@@ -324,9 +324,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
-.hd-ui .nm__hprow .bar { flex: 1; }
+.hd-ui .nm__hprow .bar { flex: 1; min-width: 40px; }
 
 .hd-ui .nm__hpText {
   flex: none;
@@ -677,7 +678,7 @@
 .hd-ui .hud-left,
 .hd-ui .hud-right {
   position: absolute;
-  bottom: 148px;
+  bottom: 154px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1344,7 +1345,7 @@
 .hd-ui .hud-banner {
   position: absolute;
   left: 50%;
-  bottom: 138px;
+  bottom: 144px;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -1373,7 +1374,7 @@
 .hd-ui .inspector {
   position: absolute;
   left: 50%;
-  bottom: 138px;
+  bottom: 144px;
   transform: translateX(-50%);
   width: min(700px, calc(100vw - 540px));
   display: flex;
@@ -1527,7 +1528,7 @@
   bottom: 10px;
   transform: translateX(-50%);
   width: min(1180px, calc(100vw - 510px));
-  height: 122px;
+  height: 128px;
   display: flex;
   align-items: stretch;
   gap: 10px;
@@ -1629,7 +1630,7 @@
   flex: 1;
   display: flex;
   align-items: stretch;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -1639,14 +1640,14 @@
 
 .hd-ui .build-card {
   position: relative;
-  flex: 0 0 92px;
-  min-width: 92px;
-  max-width: 116px;
+  flex: 0 0 144px;
+  min-width: 144px;
+  max-width: 168px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 7px;
+  gap: 3px;
+  padding: 6px 9px;
   border: 1.5px solid rgba(235, 226, 204, 0.16);
   border-radius: var(--radius-sm);
   background: linear-gradient(180deg, rgba(31, 27, 23, 0.94), rgba(16, 14, 14, 0.97));
@@ -1694,6 +1695,15 @@
   background: rgba(7, 6, 7, 0.45);
 }
 
+.hd-ui .build-card__limit {
+  margin-left: auto;
+  margin-right: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
 .hd-ui .build-card__key {
   flex: none;
   display: inline-flex;
@@ -1712,8 +1722,9 @@
 }
 
 .hd-ui .build-card__name {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
+  line-height: 1.25;
   color: var(--paper);
   white-space: nowrap;
   overflow: hidden;
@@ -1722,7 +1733,8 @@
 
 .hd-ui .build-card__meta {
   font-size: 12px;
-  color: var(--text-faint);
+  line-height: 1.25;
+  color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1967,7 +1979,7 @@
   display: none;
   position: absolute;
   left: 10px;
-  bottom: 126px;
+  bottom: 132px;
   align-items: center;
   gap: 8px;
   padding: 5px 8px 5px 10px;

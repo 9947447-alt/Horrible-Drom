@@ -9,7 +9,7 @@ import {
 } from '../content/index.js';
 import { icon } from './icons.js';
 import {
-  esc, fmtNum, costHtml, costText, disabledReasonForResource,
+  esc, fmtNum, fmtPct, costHtml, costText, disabledReasonForResource,
   damageTypeMeta, deviceEffectLine, reactionsForBuildingType, reactionRequiresText,
 } from './kit.js';
 
@@ -72,6 +72,38 @@ export function resolveAcidStageChoice(state, preferredStage) {
   return stage;
 }
 
+function compactEffectLine(item, stageOrStats) {
+  if (!stageOrStats) return '';
+  if (item.type === 'acid') {
+    const mech = String(stageOrStats.mechanic || '').split('·')[0].trim();
+    return `伤害 ${fmtNum(stageOrStats.baseDamage, 0)}${mech ? ` · ${mech}` : ''}`;
+  }
+  if (item.category === 'tower') {
+    switch (item.type) {
+      case 'chlorate': return `热伤 ${fmtNum(stageOrStats.damage, 0)} · 连发爆裂`;
+      case 'benzene': return `风伤 ${fmtNum(stageOrStats.damage, 0)} · 群体环攻`;
+      case 'cryo_turret': return `冷伤 ${fmtNum(stageOrStats.damage, 0)} · 减速冰封`;
+      case 'tesla_coil': return `电伤 ${fmtNum(stageOrStats.damage, 0)} · 连锁破盾`;
+      default: return `伤害 ${fmtNum(stageOrStats.damage, 0)} · 射程 ${fmtNum(stageOrStats.range, 1)}`;
+    }
+  }
+  switch (item.type) {
+    case 'dream_mine': return `产梦能 +${fmtNum(stageOrStats.dreamPerSec || 0, 1)}/s`;
+    case 'analyzer': return `产试剂 +${fmtNum(stageOrStats.reagentPerSec || 0, 2)}/s`;
+    case 'condenser': return `减速 ${fmtPct(stageOrStats.slowPct)} · 冷伤`;
+    case 'vent': return `反隐 ${fmtNum(stageOrStats.revealRange || 0, 1)}格 · 减仇`;
+    case 'catalyst': return `反应增效 +${fmtPct(stageOrStats.reactionBoost)}`;
+    case 'neutralizer': return `修门 ${fmtNum(stageOrStats.repairPerSec || 0, 0)}/s · 减伤`;
+    case 'accelerator': return `邻炮攻速 +${fmtPct(stageOrStats.attackSpeedBonus)}`;
+    case 'atm': return `伤害转梦 ${fmtPct(stageOrStats.conversion)}`;
+    case 'repair_bot': return `焊修门 ${fmtPct(stageOrStats.repairPctPerSec || 0, 1)}/s`;
+    case 'thorns_grid': return `受击反伤 ${fmtPct(stageOrStats.reflectPct || 0)}`;
+    case 'emp_beacon': return `电磁晕 ${fmtNum(stageOrStats.stunDuration || 0, 1)}s/${fmtNum(stageOrStats.pulseInterval || 8, 0)}s`;
+    case 'prism_relay': return `邻炮射程 +${fmtNum(stageOrStats.rangeBonus || 0, 1)}格`;
+    default: return deviceEffectLine(item.type, stageOrStats);
+  }
+}
+
 export function cardBuildInfo(item, state, selectedAcidStage = null) {
   if (item.type === 'acid') {
     const unlocked = Math.max(1, Math.min(ACID_STAGES.length, Number(state && state.acidUnlocked) || 1));
@@ -82,7 +114,8 @@ export function cardBuildInfo(item, state, selectedAcidStage = null) {
       name: item.name,
       activeStage,
       stageName: stage.name,
-      meta: `阶段 ${roman(activeStage)}/${roman(unlocked)} · ${stage.short}`,
+      badge: `阶段 ${roman(activeStage)}/${roman(unlocked)}`,
+      meta: compactEffectLine(item, stage),
       cost,
       accent: stage.accent,
       icon: stage.icon || 'acid',
@@ -95,28 +128,33 @@ export function cardBuildInfo(item, state, selectedAcidStage = null) {
 
   const def = getBuildDef(item.type);
   const cost = def && def.buildCost ? { ...def.buildCost } : null;
-  let meta = item.meta;
+  let meta = '';
+  let badge = '';
   let next = '';
   let statsLine = '';
   if (item.category === 'tower') {
     const special = getSpecialDef(item.type);
     const stats = getSpecialStats(item.type, 1);
-    meta = `I→${roman(special.maxLevel)}`;
     const up = getSpecialUpgradeCost(item.type, 1);
     if (up) next = `下级 ${roman(2)}：${costText(up)}`;
+    meta = compactEffectLine(item, stats);
     statsLine = `伤害 ${fmtNum(stats.damage, 1)} · 间隔 ${fmtNum(stats.interval, 2)}s · 范围 ${fmtNum(stats.range, 1)}`;
+    if (!meta && special) meta = `Lv I–${roman(special.maxLevel)}`;
   } else {
     const dev = getDeviceDef(item.type);
+    const stats = getDeviceStats(item.type, 1);
     const count = countBuildings(state, item.type);
-    meta = dev.maxCount ? `限 ${count}/${dev.maxCount}` : `I–${roman(dev.maxLevel)}`;
+    badge = dev.maxCount ? `限 ${count}/${dev.maxCount}` : '';
     const up = getDeviceUpgradeCost(item.type, 1);
     if (up) next = `下级 ${roman(2)}：${costText(up)}`;
-    statsLine = deviceEffectLine(item.type, getDeviceStats(item.type, 1));
+    meta = compactEffectLine(item, stats);
+    statsLine = deviceEffectLine(item.type, stats);
   }
   const baseTip = def ? def.desc : item.name;
   return {
     name: def ? def.name : item.name,
     meta,
+    badge,
     cost,
     accent: (def && def.accent) || item.accent,
     icon: (def && def.icon) || item.icon,
@@ -149,16 +187,16 @@ function buildCardHtml(item, state, hotkeyEnabled, selectedAcidStage) {
   const info = cardBuildInfo(item, state, selectedAcidStage);
   const reason = unavailableReason(item, state, selectedAcidStage);
   const tip = reason ? `${reason}｜${info.tip}` : info.tip;
-  const stageToggle = item.type === 'acid'
+  const badgeHtml = item.type === 'acid'
     ? `<span class="build-card__stage-btn" data-dock-acid-badge="1">阶段 ${roman(info.activeStage)}${icon('chevronDown', '', 11)}</span>`
-    : '';
+    : `<span class="build-card__limit"${info.badge ? '' : ' hidden'}>${esc(info.badge || '')}</span>`;
   return `
     <button type="button" class="build-card${reason ? ' is-poor' : ''}${hotkeyEnabled ? '' : ' no-hotkey'}"
       data-dock-build="${esc(item.type)}" data-tip="${esc(tip)}" title="${esc(tip)}"
       style="--card-accent:${esc(info.accent)}" aria-label="${esc(info.name)}，${esc(info.meta)}">
       <span class="build-card__top">
         <span class="build-card__icon">${icon(info.icon, '', 18)}</span>
-        ${stageToggle}
+        ${badgeHtml}
         <span class="build-card__key">${hotkeyEnabled ? esc(item.hotkey) : '·'}</span>
       </span>
       <span class="build-card__name">${esc(info.name)}</span>
@@ -329,6 +367,11 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
       card.setAttribute('title', tip);
       card.classList.toggle('is-arming', Boolean(s && s.ui && s.ui.buildMode && s.ui.buildMode.type === item.type));
       card.style.setProperty('--card-accent', info.accent);
+      const limitEl = card.querySelector('.build-card__limit');
+      if (limitEl) {
+        limitEl.hidden = !info.badge;
+        if (info.badge && limitEl.textContent !== info.badge) limitEl.textContent = info.badge;
+      }
       const metaEl = card.querySelector('.build-card__meta');
       if (metaEl && metaEl.textContent !== info.meta) metaEl.textContent = info.meta;
       const costEl = card.querySelector('.build-card__cost');

@@ -135,7 +135,7 @@ test('createRun 返回契约形状，并完成房间/床/门/起始道具/舍友
   assert.equal(state.prepRemaining, CONFIG.prepDuration);
   assert.equal(state.nightElapsed, 0);
   assert.equal(state.clock, 0);
-  assert.equal(state.dawnAt, DIFFICULTIES.normal.dawnSeconds);
+  assert.equal(state.dawnAt, null);
   assert.equal(state.spawnAt, CONFIG.spawnDelay);
   assert.equal(state.result, null);
 
@@ -506,29 +506,43 @@ test('压力等级驱动梦魇升级，3 级技能触发并召唤小怪', () => 
   assert.ok(nightmare.maxHp > CONFIG.nightmare.baseHp);
 });
 
-// ------------------------------ 10. 天亮胜利 ------------------------------
+// ------------------------------ 10. 取消天亮（必须击退全部梦魇） ------------------------------
 
-test('到达 dawnAt 判定胜利，result 含评级与统计，结算后 step 不再推进', () => {
+test('取消天亮：推进超过 600 秒若梦魇仍存活不会自动胜利，仅击退全部梦魇才结算胜利', () => {
   const state = makeRun();
   advance(state, CONFIG.prepDuration + 1);
   assert.equal(state.phase, 'night');
   fund(state);
-  state.player.doorHp = state.player.doorMaxHp;
-  state.nightElapsed = state.dawnAt - 0.5;
+  state.player.doorMaxHp = 1e9;
+  state.player.doorHp = 1e9;
+  advanceToSpawn(state);
+  const nm = state.activeNightmares[0];
+  assert.ok(nm);
+  nm.maxHp = 1e9;
+  nm.hp = 1e9;
+
+  advance(state, 620, 1);
+  assert.equal(state.phase, 'night');
+  assert.equal(state.result, null);
+  assert.ok(state.clock > 600, 'clock 应持续累计超过 360/600 上限');
+
+  // 将活跃梦魇生命压低，通过真实防御击退后结算胜利并停止推进
+  nm.maxHp = 5;
+  nm.hp = 5;
+  nm.state = 'attack';
+  nm.targetRoomId = state.player.roomId;
   const nowBeforeFinish = state.now;
-  step(state, 1);
+  step(state, 0.5);
 
   assert.equal(state.phase, 'victory');
-  assert.equal(state.clock, 360);
   assert.equal(state.result.outcome, 'victory');
-  assert.match(state.result.reason, /天亮/);
+  assert.match(state.result.reason, /滴定/);
   assert.ok(['S', 'A', 'B', 'C', 'D'].includes(state.result.grade));
   assert.ok(state.result.lines.length >= 3);
-  assert.match(state.result.lines[0], /06:00/);
+  assert.doesNotMatch(state.result.lines[0], /06:00|天亮/);
   assert.equal(state.screen, 'game');
   assert.ok(state.events.some((event) => event.kind === 'victory'));
-  // 结算发生在天亮那一刻，step 立即停止推进
-  assert.ok(state.now > nowBeforeFinish && state.now <= nowBeforeFinish + 1.01);
+  assert.ok(state.now > nowBeforeFinish && state.now <= nowBeforeFinish + 0.51);
 
   const frozenNow = state.now;
   step(state, 5);
@@ -595,8 +609,8 @@ test('噩梦难度在 secondaryAt 追加第二只不同类型的梦魇', () => {
   assert.equal(secondary.type, state.nightmarePreview.secondaryId);
   const main = state.activeNightmares.find((nightmare) => !nightmare.secondary);
   if (main) assert.notEqual(main.type, secondary.type);
-  // 时钟映射：夜晚进度 → 0..360（06:00 天亮）
-  approx(state.clock, Math.min(360, (state.nightElapsed / state.dawnAt) * 360), 0.5);
+  // 时钟映射：累计夜晚秒数，无 360 上限
+  approx(state.clock, state.nightElapsed, 0.5);
 });
 
 // ------------------------------ 14. 确定性 ------------------------------

@@ -11,7 +11,7 @@ import { icon, nightmarePortrait } from './icons.js';
 import {
   esc, fmtInt, fmtNum, fmtRate, fmtDuration, fmtSpan, fmtClock, fmtPct, clamp, num,
   difficultyOf, phaseLabel, costHtml, keycap, bedIncome, totalDreamIncome, reagentIncome,
-  doorRepairCost, showerCooldownLeft, dawnRemaining, bedUpgradeGate,
+  doorRepairCost, showerCooldownLeft, bedUpgradeGate,
   disabledReasonForResource, eventIcon, damageTypeMeta,
   isPlayerBoarded, buildingTypeLabel, reactionRequiresText,
 } from './kit.js';
@@ -219,7 +219,7 @@ function buildHudSkeleton() {
           <span class="hud-room-tag" data-ref="roomTag" hidden>301室</span>
         </div>
         <div class="hud-clock__sub">
-          <span data-ref="dawnLabel">天亮 06:00</span>
+          <span data-ref="dawnLabel">目标：击退全部梦魇</span>
           <span class="hud-dot">·</span>
           <span class="hud-diff" data-ref="diffLabel">普通</span>
         </div>
@@ -442,7 +442,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
   function paintTop(s, stageInfo) {
     const clockValue = Number.isFinite(Number(s.clock))
       ? Number(s.clock)
-      : (num(s.nightElapsed, 0) / Math.max(1, num(s.dawnAt, 480))) * 360;
+      : num(s.nightElapsed, 0);
     if (refs.clock) setText(refs.clock, fmtClock(clockValue));
     if (refs.phaseChip) {
       const label = !stageInfo.boarded && s.phase === 'prep' ? '抢房倒计时' : phaseLabel(s);
@@ -470,11 +470,9 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     if (refs.diffLabel) setText(refs.diffLabel, `${diff.name}${diff.secondary ? ' · 双魇' : ''}`);
     if (refs.dawnLabel) {
       if (outcome === 'victory') {
-        setText(refs.dawnLabel, /天亮/.test(s.result?.reason || '')
-          ? '夜魇散尽 · 天亮了'
-          : '全部梦魇已被滴定 · 夜色将退');
+        setText(refs.dawnLabel, '全部梦魇已被击退');
       } else if (outcome === 'defeat') {
-        setText(refs.dawnLabel, '守夜终止');
+        setText(refs.dawnLabel, '防线失守');
       } else if (!stageInfo.boarded) {
         if (s.phase === 'prep') {
           setText(refs.dawnLabel, `走廊抢房 · ${fmtSpan(stageInfo.prepRemain)}后熄灯`);
@@ -483,9 +481,19 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
         }
       } else if (s.phase === 'prep') {
         const spawnIn = Math.max(0, num(s.spawnAt, CONFIG.spawnDelay) - num(s.nightElapsed, 0));
-        setText(refs.dawnLabel, `天亮 06:00 · 首魇 ${fmtSpan(spawnIn)}后苏醒`);
+        setText(refs.dawnLabel, `首魇 ${fmtSpan(spawnIn)}后苏醒 · 需全部击退`);
       } else {
-        setText(refs.dawnLabel, `天亮还剩 ${fmtSpan(dawnRemaining(s))}`);
+        const totalNm = diff.secondary ? 2 : 1;
+        const remNm = Math.max(0, totalNm - num(s.stats?.kills, 0));
+        const secAt = diff.secondary
+          ? Math.max(60, num(diff.secondaryAt, 320) + num(s.dailyEffects?.secondaryAtDelta, 0))
+          : Infinity;
+        const secIn = diff.secondary ? Math.max(0, secAt - num(s.nightElapsed, 0)) : 0;
+        if (secIn > 0 && (s.activeNightmares || []).length < 2 && num(s.stats?.kills, 0) === 0) {
+          setText(refs.dawnLabel, `剩余梦魇 ${remNm}/${totalNm} · 次魇 ${fmtSpan(secIn)}后`);
+        } else {
+          setText(refs.dawnLabel, `目标：击退全部梦魇 · 剩余 ${remNm}/${totalNm}`);
+        }
       }
     }
     const player = s.player || {};
@@ -877,12 +885,20 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       if (row._state) {
         const bedLv = num(fresh && fresh.bedLevel, 1);
         const doorLv = num(fresh && fresh.doorLevel, 1);
+        const acidLv = num(fresh && fresh.acidUnlocked, 1);
+        const towerCount = Array.isArray(fresh?.buildings)
+          ? fresh.buildings.filter((b) => b && getBuildDef(b.type)?.category === 'tower').length
+          : 0;
         let label = alive
-          ? (hp < 0.995 ? `门 ${Math.round(hp * 100)}%` : `床${bedLv}·门${doorLv}`)
+          ? (hp < 0.995 ? `门${doorLv}·${Math.round(hp * 100)}%` : `床${bedLv}·门${doorLv}`)
           : '已淘汰';
         if (alive && targets.has(fresh && fresh.roomId)) label = '被追击';
         if (isCaller) label = '求援中';
         setText(row._state, label);
+        row._state.setAttribute(
+          'data-tip',
+          alive ? `冷凝床 Lv.${bedLv} · 气密门 Lv.${doorLv} · 酸系 Stage ${acidLv} · 炮台 ${towerCount}` : '宿舍已沦陷',
+        );
       }
       if (row._lamp) row._lamp.classList.toggle('is-lit', alive);
       if (row._relicBtn) {

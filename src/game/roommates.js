@@ -15,10 +15,10 @@ import {
   getUpgradeCost,
   isBuildableTile,
 } from '../content/index.js';
-import { getInternals, roommateRandom, roommateState } from './internals.js';
+import { getInternals, monsterState, roommateRandom, roommateState } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
 import { applyDamageToMinion, applyDamageToNightmare } from './damage.js';
-import { syncRoomDoor } from './economy.js';
+import { isRepairLocked, syncRoomDoor } from './economy.js';
 import { addPressureXp } from './pressure.js';
 import { createRoommateRelic } from './social.js';
 import {
@@ -94,6 +94,7 @@ export function initRoommateRoom(state, roommate, roomId) {
   roommate.bedLevel = Math.max(1, Math.floor(Number(roommate.bedLevel) || 1));
   roommate.doorLevel = Math.max(1, Math.floor(Number(roommate.doorLevel) || 1));
   roommate.acidUnlocked = Math.max(1, Math.floor(Number(roommate.acidUnlocked) || 1));
+  if (!Number.isFinite(roommate.showerReadyAt)) roommate.showerReadyAt = 0;
   if (!Number.isFinite(roommate.dream)) roommate.dream = CONFIG.startingDream;
   if (!Number.isFinite(roommate.reagent)) roommate.reagent = CONFIG.startingReagent;
   if (!Array.isArray(roommate.buildings)) roommate.buildings = [];
@@ -275,24 +276,93 @@ function placeRoommateBuilding(roommate, rs, room, type, opts = {}) {
   return true;
 }
 
-function tryUpgradeRoommateBuilding(roommate, building) {
+function tryUpgradeRoommateBuilding(state, roommate, building) {
   if (!building) return false;
   const cost = getUpgradeCost(building);
   if (!cost) return false;
   if (!canAfford(roommate, cost)) return false;
   spend(roommate, cost);
+  if (!building.invested) building.invested = { dream: 0, reagent: 0 };
+  building.invested.dream += cost.dream || 0;
+  building.invested.reagent += cost.reagent || 0;
   if (building.type === 'acid' && cost.kind === 'evolve') {
+    const prevUnlocked = roommate.acidUnlocked || 1;
     building.stage = cost.nextStage;
     building.level = 1;
-    roommate.acidUnlocked = Math.max(roommate.acidUnlocked || 1, cost.nextStage);
+    roommate.acidUnlocked = Math.max(prevUnlocked, cost.nextStage);
+    if (state.phase === 'night' && roommate.acidUnlocked > prevUnlocked && (roommate.acidUnlocked === 4 || roommate.acidUnlocked === 6)) {
+      pushEvent(state, `${roommate.name} 的酸系炮台进阶到了第 ${roommate.acidUnlocked} 阶段。`, 'upgrade');
+    }
   } else {
     building.level = cost.nextLevel || (building.level + 1);
   }
   return true;
 }
 
+function trySellOutdatedBuilding(roommate, rs, room) {
+  const unlocked = roommate.acidUnlocked || 1;
+  if (unlocked < 4) return false;
+  const towers = roommate.buildings.filter((b) => isTowerType(b.type));
+  if (towers.length < 2) return false;
+  const freeCount = freeTiles(room, roommate.buildings).length;
+  const candidates = roommate.buildings.filter((b) => {
+    if (!b || b.type !== 'acid') return false;
+    const stage = b.stage || 1;
+    return stage <= unlocked - 2 || (freeCount <= 4 && stage <= 2);
+  });
+  if (candidates.length === 0) return false;
+  candidates.sort((a, b) => (a.stage || 1) - (b.stage || 1) || (a.level || 1) - (b.level || 1));
+  const target = candidates[0];
+  const idx = roommate.buildings.indexOf(target);
+  if (idx < 0) return false;
+  const inv = target.invested || { dream: 0, reagent: 0 };
+  roommate.dream = (roommate.dream || 0) + Math.floor((inv.dream || 0) * CONFIG.sellRefund);
+  roommate.reagent = (roommate.reagent || 0) + Math.floor((inv.reagent || 0) * CONFIG.sellRefund);
+  roommate.buildings.splice(idx, 1);
+  rs.towers?.delete(target.id);
+  rs.deviceTimers?.delete(target.id);
+  rs.atm?.delete(target.id);
+  return true;
+}
+
+function roomHasActiveDots(state, roomId) {
+  for (const nm of state.activeNightmares || []) {
+    if (!nm || nm.state === 'dead') continue;
+    const ns = monsterState(state, nm.id);
+    if (Array.isArray(ns.dots) && ns.dots.some((d) => d.roomId === roomId && d.until > state.now)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function tryUseRoommateShower(state, roommate, rs, underAttack, hpPct) {
+  if (state.now < (roommate.showerReadyAt || 0)) return false;
+  const missing = (roommate.maxDoorHp || 0) - (roommate.doorHp || 0);
+  if (missing <= 1) return false;
+  const hasDot = roomHasActiveDots(state, roommate.roomId);
+  const repairLocked = isRepairLocked(state);
+  const emergency = (underAttack && hpPct < 0.65) || hasDot || (repairLocked && hpPct < 0.78);
+  if (!emergency) return false;
+
+  const heal = Math.round(roommate.maxDoorHp * CONFIG.shower.healPct);
+  roommate.doorHp = Math.min(roommate.maxDoorHp, roommate.doorHp + heal);
+  syncRoomDoor(state, roommate.roomId, roommate.doorHp, roommate.maxDoorHp);
+  roommate.showerReadyAt = state.now + CONFIG.shower.cooldown;
+  rs.purifyUntil = state.now + CONFIG.shower.purifySeconds;
+  const internals = getInternals(state);
+  for (const ns of internals.monsters.values()) {
+    if (Array.isArray(ns.dots)) ns.dots = ns.dots.filter((dot) => dot.roomId !== roommate.roomId);
+  }
+  if (state.phase === 'night') {
+    pushEvent(state, `${roommate.name} 启动应急喷淋，稳住了气密门。`, 'shower');
+  }
+  return true;
+}
+
 function tryRepairDoor(state, roommate, underAttack) {
-  const ratio = underAttack ? 0.62 : 0.45;
+  if (isRepairLocked(state)) return false;
+  const ratio = underAttack ? 0.65 : 0.48;
   if (roommate.doorHp >= roommate.maxDoorHp * ratio) return false;
   const missing = Math.max(0, roommate.maxDoorHp - roommate.doorHp);
   if (missing <= 1) return false;
@@ -305,6 +375,7 @@ function tryRepairDoor(state, roommate, underAttack) {
 }
 
 function tryUpgradeDoor(state, roommate) {
+  if (isRepairLocked(state)) return false;
   const cost = getDoorUpgradeCost(roommate.doorLevel || 1);
   if (!cost || !canAfford(roommate, cost)) return false;
   spend(roommate, cost);
@@ -312,10 +383,13 @@ function tryUpgradeDoor(state, roommate) {
   roommate.maxDoorHp = getDoorMaxHpForLevel(state, roommate.doorLevel);
   roommate.doorHp = roommate.maxDoorHp;
   syncRoomDoor(state, roommate.roomId, roommate.doorHp, roommate.maxDoorHp);
+  if (state.phase === 'night' && (roommate.doorLevel === 4 || roommate.doorLevel === 6 || roommate.doorLevel === 8)) {
+    pushEvent(state, `${roommate.name} 将气密门加固到了 Lv.${roommate.doorLevel}。`, 'upgrade');
+  }
   return true;
 }
 
-function tryUpgradeBed(roommate) {
+function tryUpgradeBed(state, roommate) {
   const nextLevel = (roommate.bedLevel || 1) + 1;
   const gate = CONFIG.bed.doorGate[nextLevel];
   if (gate && (roommate.doorLevel || 1) < gate) return false;
@@ -323,6 +397,9 @@ function tryUpgradeBed(roommate) {
   if (!cost || !canAfford(roommate, cost)) return false;
   spend(roommate, cost);
   roommate.bedLevel = cost.nextLevel;
+  if (state.phase === 'night' && (roommate.bedLevel === 4 || roommate.bedLevel === 6 || roommate.bedLevel === 8)) {
+    pushEvent(state, `${roommate.name} 把冷凝床升级到了 Lv.${roommate.bedLevel}。`, 'upgrade');
+  }
   return true;
 }
 
@@ -362,7 +439,7 @@ function pickCounterTowerType(state, roommate, towers) {
   return candidates[0];
 }
 
-function tickRoommateEconomy(state, roommate, dt) {
+function getRoommateIncomeRates(state, roommate) {
   const diff = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
   const econMult =
     (diff.economyMult || 1) *
@@ -386,8 +463,27 @@ function tickRoommateEconomy(state, roommate, dt) {
       reagentPerSec += getDeviceStats('analyzer', building.level).reagentPerSec || 0;
     }
   }
-  roommate.dream = (roommate.dream || 0) + dreamPerSec * econMult * dt;
-  roommate.reagent = (roommate.reagent || 0) + reagentPerSec * econMult * dt;
+  return {
+    dreamPerSec: dreamPerSec * econMult,
+    reagentPerSec: reagentPerSec * econMult,
+  };
+}
+
+function canReserveForGoal(roommate, cost, rates, maxDreamWait = 28, maxReagentWait = 36) {
+  if (!cost) return false;
+  const dreamGap = Math.max(0, (cost.dream || 0) - (roommate.dream || 0));
+  const reagentGap = Math.max(0, (cost.reagent || 0) - (roommate.reagent || 0));
+  if (dreamGap > 0 && rates.dreamPerSec <= 0) return false;
+  if (reagentGap > 0 && rates.reagentPerSec <= 0) return false;
+  const dreamWait = dreamGap / Math.max(0.5, rates.dreamPerSec);
+  const reagentWait = reagentGap / Math.max(0.05, rates.reagentPerSec);
+  return dreamWait <= maxDreamWait && reagentWait <= maxReagentWait;
+}
+
+function tickRoommateEconomy(state, roommate, dt) {
+  const rates = getRoommateIncomeRates(state, roommate);
+  roommate.dream = (roommate.dream || 0) + rates.dreamPerSec * dt;
+  roommate.reagent = (roommate.reagent || 0) + rates.reagentPerSec * dt;
 }
 
 function executeAiAction(state, roommate, rs, room) {
@@ -397,25 +493,31 @@ function executeAiAction(state, roommate, rs, room) {
   );
   const nightmareDef = getActiveNightmareDef(state);
   const hpPct = roommate.maxDoorHp > 0 ? roommate.doorHp / roommate.maxDoorHp : 1;
+  const rates = getRoommateIncomeRates(state, roommate);
+  const repairLocked = isRepairLocked(state);
 
-  // 0. 受攻危机处理：优先升门满血或修门，再补焊门臂 / 电极网
+  // 0. 受攻/DoT 危机处理：优先应急喷淋，其次升门满血、修门与保命装置
+  if (tryUseRoommateShower(state, roommate, rs, underAttack, hpPct)) return true;
   if (underAttack && hpPct < 0.78) {
-    if (tryUpgradeDoor(state, roommate)) return true;
-    if (tryRepairDoor(state, roommate, true)) return true;
+    if (!repairLocked && tryUpgradeDoor(state, roommate)) return true;
+    if (!repairLocked && tryRepairDoor(state, roommate, true)) return true;
     if (!roommate.buildings.some((b) => b.type === 'repair_bot') && placeRoommateBuilding(roommate, rs, room, 'repair_bot')) {
       return true;
     }
     if (!roommate.buildings.some((b) => b.type === 'thorns_grid') && placeRoommateBuilding(roommate, rs, room, 'thorns_grid')) {
       return true;
     }
-  } else if (tryRepairDoor(state, roommate, false)) {
+    if (!roommate.buildings.some((b) => b.type === 'neutralizer') && placeRoommateBuilding(roommate, rs, room, 'neutralizer')) {
+      return true;
+    }
+  } else if (!repairLocked && tryRepairDoor(state, roommate, false)) {
     return true;
   }
 
   const towers = roommate.buildings.filter((b) => isTowerType(b.type));
   const turretsInDoorRange = towers.filter((b) => inDoorRangeForRoom(room.id, b));
 
-  // 1. 保底第 1 座有效炮台
+  // 1. 保底第 1 座门前炮台
   if (turretsInDoorRange.length === 0) {
     const stage = canAfford(roommate, getBuildCost('acid', { stage: roommate.acidUnlocked }))
       ? roommate.acidUnlocked
@@ -424,40 +526,56 @@ function executeAiAction(state, roommate, rs, room) {
     return false;
   }
 
-  // 2. 经济跃迁：尽早将 1 级床升到 2 级（80 梦能 +2.5/s 性价比远高于第 2 座 1 级炮台）
+  // 2. 早期经济跃迁：尽早把 1 级床升到 2 级，然后配 1 座层析仪并补足第 2 座门防炮台（确保初始非酸塔房间也补出核心炮台）
   if ((roommate.bedLevel || 1) === 1 && !underAttack) {
-    if (tryUpgradeBed(roommate)) return true;
+    if (tryUpgradeBed(state, roommate)) return true;
     const bed2Cost = getBedUpgradeCost(1);
-    if (bed2Cost && (roommate.dream || 0) >= bed2Cost.dream * 0.35) return false;
-  }
-  const mines = roommate.buildings.filter((b) => b.type === 'dream_mine');
-  if (mines.length === 0) {
-    if (placeRoommateBuilding(roommate, rs, room, 'dream_mine')) return true;
-    const mineCost = getBuildCost('dream_mine');
-    if (mineCost && (roommate.dream || 0) >= mineCost.dream * 0.6) return false;
+    if (bed2Cost && canReserveForGoal(roommate, bed2Cost, rates, 35, 10)) return false;
   }
 
   const analyzers = roommate.buildings.filter((b) => b.type === 'analyzer');
-  if (analyzers.length === 0 && (roommate.bedLevel >= 2 || mines.length >= 1)) {
+  const desiredAnalyzers = (roommate.bedLevel || 1) >= 4 ? 2 : ((roommate.bedLevel || 1) >= 2 || towers.length >= 2 ? 1 : 0);
+  if (analyzers.length < desiredAnalyzers) {
     if (placeRoommateBuilding(roommate, rs, room, 'analyzer')) return true;
   }
+  if ((roommate.bedLevel || 1) >= 2 && towers.length < 2 && freeTiles(room, roommate.buildings).length > 0) {
+    const hasAcid = towers.some((t) => t.type === 'acid');
+    const secondType = hasAcid ? pickCounterTowerType(state, roommate, towers) : 'acid';
+    const stage = secondType === 'acid' && canAfford(roommate, getBuildCost('acid', { stage: roommate.acidUnlocked }))
+      ? roommate.acidUnlocked
+      : 1;
+    if (placeRoommateBuilding(roommate, rs, room, secondType, { stage })) return true;
+    if (secondType !== 'acid' && placeRoommateBuilding(roommate, rs, room, 'acid', { stage: 1 })) return true;
+  }
+  if ((roommate.reagent || 0) < 12 && analyzers.length > 0 && (roommate.bedLevel || 1) >= 4) {
+    const lowAnalyzer = analyzers.find((a) => (a.level || 1) < 2 && getUpgradeCost(a));
+    if (lowAnalyzer && tryUpgradeRoommateBuilding(state, roommate, lowAnalyzer)) return true;
+  }
 
-  // 3. 按压力等级与床门禁保持门等级同步
-  const nextBedGate = CONFIG.bed.doorGate[(roommate.bedLevel || 1) + 1];
-  const nightFloorDoor = state.phase === 'night' && (roommate.bedLevel || 1) >= 2 ? 2 : 1;
+  // 3. 门等级与床门禁、压力等级同步（带资源预留，杜绝顺手花光导致永远不升门）
+  const bedLevel = roommate.bedLevel || 1;
+  const doorLevel = roommate.doorLevel || 1;
+  const nextBedGate = CONFIG.bed.doorGate[bedLevel + 1];
   const pressureTargetDoor = Math.min(
     CONFIG.door.maxLevel,
-    Math.max(nightFloorDoor, Math.ceil((state.pressure?.level || 1) * 0.55) + (roommate.trait === 'turtle' ? 1 : 0)),
+    Math.max(
+      bedLevel >= 2 ? 2 : 1,
+      Math.ceil((state.pressure?.level || 1) * 0.65) + (roommate.trait === 'turtle' ? 1 : 0),
+    ),
   );
   const desiredDoorLevel = Math.max(
     nextBedGate || 1,
     pressureTargetDoor,
-    Math.min(CONFIG.door.maxLevel, Math.ceil((roommate.bedLevel || 1) * plan.doorRatio)),
+    Math.min(CONFIG.door.maxLevel, Math.ceil(bedLevel * plan.doorRatio)),
   );
-  if ((roommate.doorLevel || 1) < desiredDoorLevel) {
+  if (!repairLocked && doorLevel < desiredDoorLevel) {
     if (tryUpgradeDoor(state, roommate)) return true;
-    const doorCost = getDoorUpgradeCost(roommate.doorLevel || 1);
-    if (doorCost && (roommate.reagent || 0) >= (doorCost.reagent || 0) && (roommate.dream || 0) >= doorCost.dream * 0.65) {
+    const doorCost = getDoorUpgradeCost(doorLevel);
+    if (doorCost && (doorCost.reagent || 0) > (roommate.reagent || 0) && analyzers.length === 0) {
+      if (placeRoommateBuilding(roommate, rs, room, 'analyzer')) return true;
+    }
+    const maxDoorWait = nextBedGate && doorLevel < nextBedGate ? 50 : 38;
+    if (canReserveForGoal(roommate, doorCost, rates, maxDoorWait, 50)) {
       return false;
     }
   }
@@ -470,22 +588,51 @@ function executeAiAction(state, roommate, rs, room) {
     if (placeRoommateBuilding(roommate, rs, room, 'repair_bot')) return true;
   }
 
-  // 5. 经济性价比比较：比较升级床 vs 新建梦晶矿机 vs 升级已有梦晶矿机
-  const econOptions = [];
-  if ((roommate.bedLevel || 1) < CONFIG.bed.maxLevel) {
-    const bedCost = getBedUpgradeCost(roommate.bedLevel || 1);
-    const gate = CONFIG.bed.doorGate[(roommate.bedLevel || 1) + 1];
-    if (bedCost && (!gate || (roommate.doorLevel || 1) >= gate)) {
-      const gain = (CONFIG.bed.income[bedCost.nextLevel] || 0) - (CONFIG.bed.income[roommate.bedLevel] || 0);
-      const effCost = (bedCost.dream || 0) + (bedCost.reagent || 0) * 18;
-      econOptions.push({ kind: 'bed', cost: bedCost, score: gain / Math.max(1, effCost) });
+  // 5. 尽早建出第 1 座梦晶矿机（+2.5/s 拉升经济），再淘汰旧酸塔并穿插推进酸系进化
+  const mines = roommate.buildings.filter((b) => b.type === 'dream_mine');
+  if (mines.length === 0 && bedLevel >= 2 && freeTiles(room, roommate.buildings).length > 0) {
+    if (placeRoommateBuilding(roommate, rs, room, 'dream_mine')) return true;
+    const mineCost = getBuildCost('dream_mine');
+    if (mineCost && canReserveForGoal(roommate, mineCost, rates, 35, 10)) return false;
+  }
+
+  if (trySellOutdatedBuilding(roommate, rs, room)) return true;
+
+  const targetAcidStage = bedLevel >= 3 ? Math.min(CONFIG.acid.maxStage, bedLevel) : 1;
+  if ((roommate.acidUnlocked || 1) < targetAcidStage && bedLevel >= 3 && mines.length >= 1) {
+    const leadAcid = roommate.buildings
+      .filter((b) => b.type === 'acid' && (b.stage || 1) < CONFIG.acid.maxStage)
+      .sort((a, b) => ((b.stage || 1) * 10 + (b.level || 1)) - ((a.stage || 1) * 10 + (a.level || 1)))[0];
+    if (leadAcid) {
+      const acidCost = getUpgradeCost(leadAcid);
+      if (acidCost && (acidCost.dream || 0) <= Math.max(250, rates.dreamPerSec * 22)) {
+        if (tryUpgradeRoommateBuilding(state, roommate, leadAcid)) return true;
+        if (canReserveForGoal(roommate, acidCost, rates, 18, 28)) return false;
+      }
     }
   }
-  if (mines.length < plan.targetMines && freeTiles(room, roommate.buildings).length > 0) {
+
+  // 6. 核心经济梯队（床 Lv.1->8 与梦晶矿机 Lv.1->8）：移除固定阈值拦截，并采用目标预留避免乱造 1 级塔花光钱
+  const maxMinesForBed = Math.min(
+    plan.targetMines,
+    bedLevel >= 6 ? plan.targetMines : (bedLevel >= 4 ? 2 : (bedLevel >= 2 ? 1 : 0)),
+  );
+  const econOptions = [];
+  if (bedLevel < CONFIG.bed.maxLevel) {
+    const bedCost = getBedUpgradeCost(bedLevel);
+    const gate = CONFIG.bed.doorGate[bedLevel + 1];
+    if (bedCost && (!gate || doorLevel >= gate)) {
+      const gain = (CONFIG.bed.income[bedCost.nextLevel] || 0) - (CONFIG.bed.income[bedLevel] || 0);
+      const effCost = (bedCost.dream || 0) + (bedCost.reagent || 0) * 16;
+      // 适当加权冷凝床，保证 AI 稳步推进床位等级解锁后期科技与高费设施
+      econOptions.push({ kind: 'bed', cost: bedCost, score: (gain / Math.max(1, effCost)) * 1.25 });
+    }
+  }
+  if (mines.length < maxMinesForBed && freeTiles(room, roommate.buildings).length > 0) {
     const mineCost = getBuildCost('dream_mine');
     if (mineCost) {
       const hasTesla = towers.some((t) => t.type === 'tesla_coil');
-      const gain = (getDeviceStats('dream_mine', 1).dreamPerSec || 3) * (hasTesla ? 1.35 : 1);
+      const gain = (getDeviceStats('dream_mine', 1).dreamPerSec || 2.5) * (hasTesla ? 1.35 : 1);
       econOptions.push({ kind: 'buildMine', cost: mineCost, score: gain / Math.max(1, mineCost.dream) });
     }
   }
@@ -495,57 +642,93 @@ function executeAiAction(state, roommate, rs, room) {
     const curStats = getDeviceStats('dream_mine', m.level);
     const nextStats = getDeviceStats('dream_mine', upCost.nextLevel);
     const gain = (nextStats.dreamPerSec || 0) - (curStats.dreamPerSec || 0);
-    const effCost = (upCost.dream || 0) + (upCost.reagent || 0) * 18;
+    const effCost = (upCost.dream || 0) + (upCost.reagent || 0) * 16;
     econOptions.push({ kind: 'upgradeMine', building: m, cost: upCost, score: gain / Math.max(1, effCost) });
   }
   econOptions.sort((a, b) => b.score - a.score);
 
-  const bestEcon = econOptions[0];
-  if (bestEcon && (towers.length >= 2 || bestEcon.score >= 0.014)) {
-    if (bestEcon.kind === 'bed' && tryUpgradeBed(roommate)) return true;
-    if (bestEcon.kind === 'buildMine' && placeRoommateBuilding(roommate, rs, room, 'dream_mine')) return true;
-    if (bestEcon.kind === 'upgradeMine' && tryUpgradeRoommateBuilding(roommate, bestEcon.building)) return true;
+  for (const econ of econOptions) {
+    if (econ.kind === 'bed' && tryUpgradeBed(state, roommate)) return true;
+    if (econ.kind === 'buildMine' && placeRoommateBuilding(roommate, rs, room, 'dream_mine')) return true;
+    if (econ.kind === 'upgradeMine' && tryUpgradeRoommateBuilding(state, roommate, econ.building)) return true;
+    if ((econ.cost.reagent || 0) > (roommate.reagent || 0) && analyzers.length === 0) {
+      if (placeRoommateBuilding(roommate, rs, room, 'analyzer')) return true;
+    }
+    if (canReserveForGoal(roommate, econ.cost, rates, 50, 55)) {
+      return false;
+    }
   }
 
-  // 6. 建造反制炮台与核心反应链搭档
+  // 6. 淘汰低阶酸塔置换 + 酸系研究进化 + 升级已有主力炮台（优先提质，不无脑堆 1 级塔）
+  if (trySellOutdatedBuilding(roommate, rs, room)) return true;
+
+  const evolvableAcid = roommate.buildings.find(
+    (b) => b.type === 'acid' && b.level >= CONFIG.acid.maxTier && (b.stage || 1) < CONFIG.acid.maxStage && getUpgradeCost(b),
+  );
+  if (evolvableAcid) {
+    if (tryUpgradeRoommateBuilding(state, roommate, evolvableAcid)) return true;
+    const evolveCost = getUpgradeCost(evolvableAcid);
+    if (canReserveForGoal(roommate, evolveCost, rates, 18, 28)) return false;
+  }
+
+  const towerUpgrades = towers
+    .map((t) => ({ building: t, cost: getUpgradeCost(t) }))
+    .filter((item) => Boolean(item.cost))
+    .sort((a, b) => {
+      const rank = (t) => {
+        if (t.type === 'acid' && (t.stage || 1) === (roommate.acidUnlocked || 1)) return 3;
+        if (t.type !== 'acid') return 2;
+        return 1;
+      };
+      const dr = rank(b.building) - rank(a.building);
+      if (dr !== 0) return dr;
+      return (a.cost.dream || 0) - (b.cost.dream || 0);
+    });
+  for (const item of towerUpgrades) {
+    if (tryUpgradeRoommateBuilding(state, roommate, item.building)) return true;
+  }
+
+  // 7. 分阶段扩建反制炮台（按床位限制同时铺开的炮台数量）与核心反应装置
+  const maxTurretsForBed = Math.min(plan.targetTurrets, 1 + bedLevel);
   const free = freeTiles(room, roommate.buildings);
   if (free.length > 0) {
-    if (towers.length < plan.targetTurrets) {
+    if (towers.length < maxTurretsForBed) {
       const targetType = pickCounterTowerType(state, roommate, towers);
       if (placeRoommateBuilding(roommate, rs, room, targetType, { stage: roommate.acidUnlocked || 1 })) {
         return true;
       }
-      if (targetType !== 'acid' && towers.length < 3 && placeRoommateBuilding(roommate, rs, room, 'acid', { stage: 1 })) {
+      if (targetType !== 'acid' && towers.length < 3 && placeRoommateBuilding(roommate, rs, room, 'acid', { stage: roommate.acidUnlocked || 1 })) {
         return true;
       }
     }
 
     for (const devType of plan.devices) {
+      if (devType === 'dream_mine') continue;
       const def = getBuildDef(devType);
       const count = roommate.buildings.filter((b) => b.type === devType).length;
       const limit = def?.maxCount || 1;
-      if (count < Math.min(limit, devType === 'dream_mine' ? plan.targetMines : 1)) {
+      if (count < Math.min(limit, devType === 'analyzer' ? 2 : 1)) {
         if (placeRoommateBuilding(roommate, rs, room, devType)) return true;
       }
     }
   }
 
-  // 7. 升级与进阶已有炮台/关键设施（优先升满炮台、矿机、焊门臂/电极网）
-  const upgradables = roommate.buildings
-    .filter((b) => Boolean(getUpgradeCost(b)))
+  // 8. 升级其余功能装置至满级
+  const deviceUpgrades = roommate.buildings
+    .filter((b) => !isTowerType(b.type) && Boolean(getUpgradeCost(b)))
     .sort((a, b) => {
-      const prio = (x) => (isTowerType(x.type) ? 3 : (x.type === 'dream_mine' || x.type === 'repair_bot' || x.type === 'thorns_grid' ? 2 : 1));
+      const prio = (x) => (x.type === 'dream_mine' || x.type === 'repair_bot' || x.type === 'thorns_grid' || x.type === 'analyzer' ? 2 : 1);
       const dp = prio(b) - prio(a);
       if (dp !== 0) return dp;
       return (a.level || 1) - (b.level || 1);
     });
-  for (const b of upgradables) {
-    if (tryUpgradeRoommateBuilding(roommate, b)) return true;
+  for (const b of deviceUpgrades) {
+    if (tryUpgradeRoommateBuilding(state, roommate, b)) return true;
   }
 
-  // 8. 兜底升级床/门
-  if (tryUpgradeBed(roommate)) return true;
-  return tryUpgradeDoor(state, roommate);
+  // 9. 兜底升级床/门
+  if (tryUpgradeBed(state, roommate)) return true;
+  return !repairLocked && tryUpgradeDoor(state, roommate);
 }
 
 function tickRoommateAI(state, roommate, rs, dt) {

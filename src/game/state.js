@@ -63,6 +63,7 @@ function buildRoommates(playerRoomId, autoBed, dailyEffects) {
       buildings: starter ? [starter] : [],
       doorHp: initialDoorMaxHp,
       maxDoorHp: initialDoorMaxHp,
+      showerReadyAt: 0,
       offense: CONFIG.roommates.baseOffense,
       threat: 0.6,
       // v2.1 室友网络
@@ -172,7 +173,7 @@ export function createRun({
     prepRemaining: CONFIG.prepDuration,
     nightElapsed: 0,
     clock: 0,
-    dawnAt: diff.dawnSeconds + dailyEffects.dawnBonus,
+    dawnAt: null,
     // v2.1：经典 / 每日挑战与每日修饰词效果（classic 时全部为默认值）
     mode: dailyMode ? 'daily' : 'classic',
     daily: normalizedDaily

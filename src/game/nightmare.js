@@ -43,11 +43,22 @@ export function recomputeNightmareStats(state, nightmare) {
   const def = getNightmare(nightmare.type);
   const difficulty = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
   const level = Math.max(1, Math.min(CONFIG.nightmare.maxLevel, nightmare.level));
-  // v2.1 每日修饰词：梦魇生命乘数（classic 恒为 1）
+  // v2.1 每日修饰词：梦魇生命 / 攻击乘数（classic 恒为 1）
   const dailyHpMult =
     state.dailyEffects && Number.isFinite(Number(state.dailyEffects.nightmareHpMult))
       ? Number(state.dailyEffects.nightmareHpMult)
       : 1;
+  const dailyDmgMult =
+    state.dailyEffects && Number.isFinite(Number(state.dailyEffects.nightmareDmgMult))
+      ? Number(state.dailyEffects.nightmareDmgMult)
+      : 1;
+  const lv14Xp = CONFIG.nightmare.pressureXpForLevel[CONFIG.nightmare.maxLevel] || 4600;
+  const extraXp = Math.max(0, (state.pressure?.xp || 0) - lv14Xp);
+  const frenzyStacks = Math.floor(extraXp / (CONFIG.nightmare.frenzyXpStep || 900));
+  const frenzyDmgMult = 1 + frenzyStacks * (CONFIG.nightmare.frenzyDamagePerStack || 0.08);
+  const frenzySpeedMult = 1 + frenzyStacks * (CONFIG.nightmare.frenzySpeedPerStack || 0.04);
+  const lateIntervalMult = level >= 10 ? Math.max(0.76, 1 - (level - 9) * 0.045) : 1;
+
   const maxHp =
     CONFIG.nightmare.baseHp *
     (def.hpMult || 1) *
@@ -58,14 +69,21 @@ export function recomputeNightmareStats(state, nightmare) {
     CONFIG.nightmare.baseDamage *
     (def.dmgMult || 1) *
     (CONFIG.nightmare.dmgScale[level] || 1) *
-    difficulty.dmgMult;
+    difficulty.dmgMult *
+    dailyDmgMult *
+    frenzyDmgMult;
   const ratio = nightmare.maxHp > 0 ? nightmare.hp / nightmare.maxHp : 1;
   nightmare.maxHp = Math.round(maxHp);
   nightmare.hp = Math.round(maxHp * ratio);
   nightmare.damage = Math.round(damage * 10) / 10;
-  nightmare.attackInterval =
-    CONFIG.nightmare.baseInterval / (def.speed || 1);
+  nightmare.attackInterval = Math.max(
+    0.45,
+    (CONFIG.nightmare.baseInterval / (def.speed || 1)) * lateIntervalMult / frenzySpeedMult,
+  );
   nightmare.moveSpeed = CONFIG.nightmare.moveSpeed * (def.speed || 1);
+  if (nightmare.id) {
+    monsterState(state, nightmare.id).frenzyStacks = frenzyStacks;
+  }
   return nightmare;
 }
 
@@ -85,11 +103,12 @@ export function tickSpawns(state) {
   }
 
   if (!difficulty.secondary) return;
-  if (!internals.secondaryAnnounced && state.nightElapsed >= difficulty.secondaryAt - 10) {
+  const secondaryAt = Math.max(60, difficulty.secondaryAt + (state.dailyEffects?.secondaryAtDelta || 0));
+  if (!internals.secondaryAnnounced && state.nightElapsed >= secondaryAt - 10) {
     internals.secondaryAnnounced = true;
     pushEvent(state, '某间黑掉的宿舍里，有什么在回应第一声挠门。', 'warning');
   }
-  if (!internals.secondarySpawned && state.nightElapsed >= difficulty.secondaryAt) {
+  if (!internals.secondarySpawned && state.nightElapsed >= secondaryAt) {
     internals.secondarySpawned = true;
     spawnNightmare(state, { secondary: true });
   }
@@ -285,6 +304,7 @@ function ensureTarget(state, nightmare, ns) {
 
 function enterRetreat(state, nightmare, ns) {
   const def = getNightmare(nightmare.type);
+  ns.retreatsUsed = (ns.retreatsUsed || 0) + 1;
   nightmare.state = 'retreat';
   nightmare.path = [];
   ns.repathAt = 0;
@@ -502,10 +522,21 @@ export function tickNightmares(state, dt) {
       ns.lastState = 'attack';
     }
 
-    // 压力等级同步（技能由 applyPressureLevels 统一结算）
+    // 压力等级与后期狂暴同步（技能由 applyPressureLevels 统一结算）
     if (nightmare.level !== state.pressure.level) {
       nightmare.level = state.pressure.level;
       recomputeNightmareStats(state, nightmare);
+    } else {
+      const lv14Xp = CONFIG.nightmare.pressureXpForLevel[CONFIG.nightmare.maxLevel] || 4600;
+      const targetFrenzy = Math.floor(
+        Math.max(0, (state.pressure?.xp || 0) - lv14Xp) / (CONFIG.nightmare.frenzyXpStep || 900),
+      );
+      if (targetFrenzy > (ns.frenzyStacks || 0)) {
+        recomputeNightmareStats(state, nightmare);
+        if (nightmare === state.activeNightmares[0]) {
+          pushEvent(state, `黑夜狂暴强化（第 ${targetFrenzy} 层）：梦魇伤害与攻速再度攀升！`, 'level_up');
+        }
+      }
     }
 
     applyPassives(state, nightmare, ns, def, dt);
@@ -518,12 +549,14 @@ export function tickNightmares(state, dt) {
       ns.burnDps = 0;
     }
 
-    // 回巢判定
+    // 回巢判定（每只梦魇最多撤退 2 次，且 Lv.12+ 不再撤退，避免无限拖延）
     if (
       (nightmare.state === 'attack' || (nightmare.state === 'chase' && state.player.inBed)) &&
       nightmare.maxHp > 0 &&
       nightmare.hp / nightmare.maxHp <= CONFIG.nightmare.retreatHpPct &&
-      state.now >= ns.nextRetreatAt
+      state.now >= ns.nextRetreatAt &&
+      (ns.retreatsUsed || 0) < (CONFIG.nightmare.maxRetreats ?? 2) &&
+      (state.pressure?.level || 1) < 12
     ) {
       ns.nextRetreatAt = state.now + 45;
       enterRetreat(state, nightmare, ns);

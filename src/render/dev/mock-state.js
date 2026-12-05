@@ -195,7 +195,7 @@ export function createMockState(opts = {}) {
     prepRemaining: phase === 'prep' ? 12 : 0,
     nightElapsed: phase === 'night' || phase === 'victory' ? Math.max(0, now - 25) : 0,
     clock: 90,
-    dawnAt: 480,
+    dawnAt: null,
     spawnAt: 35,
     player: {
       roomId: room.id,

@@ -75,7 +75,7 @@ export function fmtDuration(seconds) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-// state.clock 为 0..360，映射成 00:00 .. 06:00 的夜钟。
+// state.clock 为本夜累计秒数（MM:SS），无天亮上限。
 // 值班记录里的“最佳夜钟”：04:20 / 1:02:30（数值来自 nightElapsed 秒）。
 export function fmtNight(seconds) {
   const n = Math.max(0, Math.round(Number(seconds) || 0));
@@ -98,9 +98,9 @@ export function fmtDateStamp(ts) {
 
 export function fmtClock(clock) {
   const total = Math.max(0, Math.round(Number(clock) || 0));
-  const h = Math.floor(total / 60) % 24;
-  const m = total % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 export function fmtPct(value, digits = 0) {
@@ -118,7 +118,7 @@ export function phaseLabel(state) {
   const outcome = phase === 'result' ? state?.result?.outcome : phase;
   if (phase === 'prep') return '准备阶段';
   if (outcome === 'victory') {
-    return /天亮/.test(state?.result?.reason || '') ? '天亮了' : '梦魇散尽';
+    return '梦魇已清';
   }
   if (outcome === 'defeat') {
     return /捕获|闯入/.test(state?.result?.reason || '') ? '已被捕获' : '门已破';
@@ -414,12 +414,8 @@ export function showerCooldownLeft(state) {
   return Math.max(0, ready - now);
 }
 
-export function dawnRemaining(state) {
-  if (!state) return 0;
-  const nightElapsed = num(state.nightElapsed, null);
-  if (nightElapsed != null) return Math.max(0, num(state.dawnAt, 480) - nightElapsed);
-  const clock = num(state.clock, 0);
-  return Math.max(0, (1 - clock / 360) * num(state.dawnAt, 480));
+export function dawnRemaining() {
+  return 0;
 }
 
 export function bedUpgradeGate(state) {

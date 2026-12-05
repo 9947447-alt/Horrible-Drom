@@ -24,10 +24,10 @@
   .hd-ui .hud-clock__time { font-size: 28px; }
   .hd-ui .hud-left { width: 238px; left: 18px; top: 274px; }
   .hd-ui .hud-right { width: 278px; right: 18px; top: 88px; }
-  .hd-ui .hud-left, .hd-ui .hud-right { bottom: 154px; }
-  .hd-ui .dock { width: min(1160px, calc(100vw - 580px)); height: 124px; }
+  .hd-ui .hud-left, .hd-ui .hud-right { bottom: 160px; }
+  .hd-ui .dock { width: min(1160px, calc(100vw - 580px)); height: 130px; }
   .hd-ui .dock__preview { display: flex; }
-  .hd-ui .hud-banner, .hd-ui .inspector { bottom: 144px; width: min(740px, calc(100vw - 580px)); }
+  .hd-ui .hud-banner, .hd-ui .inspector { bottom: 150px; width: min(740px, calc(100vw - 580px)); }
   .hd-ui .hud-prep { max-width: calc(100vw - 580px); }
   .hd-ui .hd-toasts { bottom: 162px; }
 }
@@ -170,7 +170,7 @@
     bottom: 8px;
     width: auto;
     transform: none;
-    height: 94px;
+    height: 106px;
     padding: 6px;
     gap: 6px;
   }
@@ -180,10 +180,9 @@
   .hd-ui .dock-tab__count,
   .hd-ui .dock__mode,
   .hd-ui .dock__preview,
-  .hd-ui .build-card__meta,
   .hd-ui .build-card__stage-btn { display: none; }
-  .hd-ui .dock__cards { gap: 4px; }
-  .hd-ui .build-card { flex: 0 0 82px; max-width: 102px; overflow: hidden; padding: 4px 5px; min-width: 82px; gap: 1px; }
+  .hd-ui .dock__cards { gap: 6px; }
+  .hd-ui .build-card { flex: 0 0 128px; max-width: 146px; overflow: hidden; padding: 5px 7px; min-width: 128px; gap: 2px; }
   .hd-ui .build-card__icon .ico { width: 16px; height: 16px; }
   .hd-ui .build-card__key { min-width: 14px; height: 14px; font-size: 12px; }
 
@@ -191,7 +190,7 @@
   .hd-ui .dock-pop__list { grid-template-columns: 1fr; }
 
   .hd-ui .hud-banner {
-    bottom: 110px;
+    bottom: 120px;
     left: 8px;
     right: 8px;
     width: auto;
@@ -205,7 +204,7 @@
   .hd-ui .inspector {
     left: 8px;
     right: 8px;
-    bottom: 110px;
+    bottom: 120px;
     width: auto;
     transform: none;
     gap: 6px;
@@ -216,8 +215,8 @@
   .hd-ui .mini-chip { display: none; }
   .hd-ui .inspector__actions .btn { padding: 0 7px; }
 
-  .hd-ui .hud-mobile-hint { display: flex; bottom: 110px; }
-  .hd-ui .hd-toasts { bottom: 116px; width: calc(100vw - 20px); }
+  .hd-ui .hud-mobile-hint { display: flex; bottom: 120px; }
+  .hd-ui .hd-toasts { bottom: 126px; width: calc(100vw - 20px); }
   .hd-ui .hud-daily-mods { gap: 2px; }
   .hd-ui .hud-daily-mod { max-width: 60px; padding: 0 4px; }
   .hd-ui .radio-card__text { -webkit-line-clamp: 1; }
@@ -238,14 +237,15 @@
   .hd-ui .nm__mechanic,
   .hd-ui .nm__status { display: none; }
   .hd-ui .hud-prep { top: 50px; }
-  .hd-ui .hud-left, .hd-ui .hud-right { top: 52px; bottom: 98px; }
-  .hd-ui .dock { height: 84px; bottom: 6px; }
-  .hd-ui .hud-banner, .hd-ui .inspector { bottom: 96px; }
+  .hd-ui .hud-left, .hd-ui .hud-right { top: 52px; bottom: 112px; }
+  .hd-ui .dock { height: 98px; bottom: 6px; padding: 5px 6px; }
+  .hd-ui .build-card { padding: 4px 7px; gap: 2px; }
+  .hd-ui .hud-banner, .hd-ui .inspector { bottom: 110px; }
   .hd-ui .inspector { padding: 4px 7px; }
   .hd-ui .inspector__stats,
   .hd-ui .inspector__reactions,
   .hd-ui .hud-mobile-hint { display: none; }
-  .hd-ui .hd-toasts { bottom: 98px; }
+  .hd-ui .hd-toasts { bottom: 112px; }
   .hd-ui .hud-corridor { bottom: 6px; padding: 6px 8px; }
   .hd-ui .hud-corridor__guide { font-size: 12px; }
 }

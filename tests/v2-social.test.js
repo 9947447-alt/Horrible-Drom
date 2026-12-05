@@ -83,7 +83,7 @@ test('经典模式保留 v1 状态，并新增 mode/daily/dailyEffects 与室友
   assert.equal(state.phase, 'prep');
   assert.equal(state.player.dream, CONFIG.startingDream);
   assert.equal(state.player.doorMaxHp, CONFIG.door.hp[1]);
-  assert.equal(state.dawnAt, DIFFICULTIES.normal.dawnSeconds);
+  assert.equal(state.dawnAt, null);
   assert.equal(state.roommates.length, ROOMMATE_NAMES.length);
   assert.equal(state.buildings.length, 1);
   assert.equal(state.buildings[0].isStarter, true);
@@ -99,6 +99,8 @@ test('经典模式保留 v1 状态，并新增 mode/daily/dailyEffects 与室友
     doorHpMult: 1,
     dawnBonus: 0,
     nightmareHpMult: 1,
+    nightmareDmgMult: 1,
+    secondaryAtDelta: 0,
   });
   for (const roommate of state.roommates) {
     assert.ok(Object.hasOwn(ROOMMATE_TRAITS, roommate.trait), `未知 trait ${roommate.trait}`);
@@ -130,7 +132,7 @@ test('每日 createRun：使用 daily.seed、固定普通难度、应用修饰�
   assert.deepEqual(state.daily.modifierIds, plan.modifierIds);
   assert.equal(state.daily.label, plan.label);
   assert.deepEqual(state.dailyEffects, getDailyEffects(plan.modifierIds));
-  assert.equal(state.dawnAt, DIFFICULTIES.normal.dawnSeconds + state.dailyEffects.dawnBonus);
+  assert.equal(state.dawnAt, null);
   assert.equal(
     state.player.doorMaxHp,
     Math.max(1, Math.round(CONFIG.door.hp[1] * state.dailyEffects.doorHpMult)),
@@ -167,7 +169,7 @@ test('每日固定日期 plan 稳定：同日期同 seed，不同日期不同 se
 
 // ------------------------------ 4. 每日修饰词逐项生效 ------------------------------
 
-test('每日修饰词对接经济 / 门耐久 / 天亮时间 / 梦魇 HP，且不改变经典默认值', () => {
+test('每日修饰词对接经济 / 门耐久 / 梦魇攻击与增援 / 梦魇 HP，且不改变经典默认值', () => {
   // economyMult（雾夜）
   const classic = makeRun({ seed: 7 });
   const thinAir = createRun({
@@ -193,14 +195,15 @@ test('每日修饰词对接经济 / 门耐久 / 天亮时间 / 梦魇 HP，且�
   assert.equal(brittle.player.doorMaxHp, Math.round(CONFIG.door.hp[1] * 0.85));
   assert.equal(brittle.player.doorHp, brittle.player.doorMaxHp);
 
-  // dawnBonus（长夜）
+  // nightmareDmgMult & secondaryAtDelta（永夜压境）
   const longNight = createRun({
     roomId: 'room-301',
     mode: 'daily',
     daily: { key: 't', seed: 7, modifierIds: ['long_night'] },
     autoBed: true,
   });
-  assert.equal(longNight.dawnAt, DIFFICULTIES.normal.dawnSeconds + 45);
+  assert.equal(longNight.dailyEffects.nightmareDmgMult, 1.12);
+  assert.equal(longNight.dailyEffects.secondaryAtDelta, -45);
 
   // nightmareHpMult（高压）
   const nightmareId = 'mercury';
@@ -227,8 +230,10 @@ test('每日修饰词对接经济 / 门耐久 / 天亮时间 / 梦魇 HP，且�
   assert.deepEqual(getDailyEffects(['thin_air', 'brittle', 'long_night', 'high_pressure']), {
     economyMult: 0.9,
     doorHpMult: 0.85,
-    dawnBonus: 45,
+    dawnBonus: 0,
     nightmareHpMult: 1.12,
+    nightmareDmgMult: 1.12,
+    secondaryAtDelta: -45,
   });
 });
 
@@ -570,14 +575,16 @@ test('每日 + 社交全流程同 seed 可复现（求援生成、过期、遗�
 
 // ------------------------------ 14. 求援奖励不影响 v1 默认数值 ------------------------------
 
-test('v1 默认平衡未被改变：经典模式门/天亮/梦魇基础数值与原契约一致', () => {
+test('v1 默认平衡未被改变：经典模式门/每日修饰词默认值与原契约一致', () => {
   const state = makeRun();
-  assert.equal(state.dawnAt, 480);
+  assert.equal(state.dawnAt, null);
   assert.equal(state.player.doorMaxHp, 180);
   assert.equal(state.dailyEffects.economyMult, 1);
   assert.equal(state.dailyEffects.doorHpMult, 1);
   assert.equal(state.dailyEffects.dawnBonus, 0);
   assert.equal(state.dailyEffects.nightmareHpMult, 1);
+  assert.equal(state.dailyEffects.nightmareDmgMult, 1);
+  assert.equal(state.dailyEffects.secondaryAtDelta, 0);
   assert.equal(state.stats.roommateSupports, 0);
   assert.equal(state.stats.relics, 0);
 });

@@ -136,6 +136,8 @@ export function monsterState(state, nightmareId) {
       nextSwitchAt: 0,
       retreatUntil: 0,
       nextRetreatAt: 0,
+      retreatsUsed: 0,
+      frenzyStacks: 0,
       nextStealthAt: 0,
       nextSummonAt: 0,
       nextRainAt: 0,
@@ -178,6 +180,7 @@ export function roommateState(state, roommateId) {
     entry = {
       timer: 0,
       aiTimer: 0.45,
+      purifyUntil: 0,
       buildingSeq: 1,
       offenseBonus: 0,
       towers: new Map(),

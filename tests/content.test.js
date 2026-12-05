@@ -84,14 +84,18 @@ test('反应链包含十条且需求有效', () => {
   }
 });
 
-test('难度矩阵完整、普通与噩梦天亮时长正确', () => {
+test('难度矩阵完整、取消天亮且后期数值缩放显著提升', () => {
   for (const key of ['easy', 'normal', 'nightmare', 'abyss']) {
     assert.ok(DIFFICULTIES[key]);
-    assert.ok(DIFFICULTIES[key].dawnSeconds >= 300);
+    assert.equal(DIFFICULTIES[key].dawnSeconds, 0);
   }
   assert.equal(DIFFICULTIES.nightmare.secondary, true);
+  assert.ok(DIFFICULTIES.nightmare.secondaryAt >= 240);
   assert.equal(DIFFICULTIES.normal.secondary, false);
   assert.equal(CONFIG.nightmare.maxLevel, 14);
+  assert.ok(CONFIG.nightmare.hpScale[14] >= 12);
+  assert.ok(CONFIG.nightmare.dmgScale[14] >= 12);
+  assert.equal(CONFIG.nightmare.maxRetreats, 2);
 });
 
 test('建筑标签可读', () => {

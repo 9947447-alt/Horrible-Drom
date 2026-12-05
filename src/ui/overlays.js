@@ -10,7 +10,7 @@ import { icon, nightmarePortrait } from './icons.js';
 import {
   esc, fmtInt, fmtNum, fmtDuration, fmtSpan, fmtClock, fmtNight, fmtDateStamp, clamp, num, difficultyOf,
   btn, keycap, costHtml, weaknessTags, damageTypeMeta, reactionRequiresText,
-  deviceEffectLine, fmtRate, bedIncome, reagentIncome, dawnRemaining,
+  deviceEffectLine, fmtRate, totalDreamIncome, reagentIncome,
 } from './kit.js';
 import { difficultyStats } from './screens.js';
 
@@ -79,7 +79,7 @@ function renderDifficulty(ctx) {
     </button>`).join('');
 
   const body = `
-    <p class="overlay__lead">夜的长度决定梦的长度。难度只影响梦魇成长与资源，不改变基本规则。</p>
+    <p class="overlay__lead">夜魇愈强，清魇愈险。难度决定梦魇成长与资源效率，唯有击退全部梦魇才能获胜。</p>
     <div class="diff-grid">${cards}</div>
     <p class="overlay__note">${icon('info', '', 14)} 可随时返回主菜单重选；对局中不会切换难度。</p>`;
   const inRoomSelect = state.screen === 'roomSelect';
@@ -95,7 +95,7 @@ function renderDifficulty(ctx) {
   const root = shell({
     kind: 'difficulty', title: '选择难度', dismissible: true, onDismiss: () => ctx.closeOverlay(),
     panelClass: 'panel--paper panel--wide', body, foot,
-    head: headHtml({ kicker: '熄灯之前 · 今晚的值班安排', title: '今晚的夜有多长？', sub: '简单适合熟悉反应链，噩梦会在 04:00 追加第二只梦魇。' }),
+    head: headHtml({ kicker: '熄灯之前 · 今晚的值班安排', title: '今晚准备怎么清魇？', sub: '无天亮倒计时，必须击退所有梦魇；噩梦以上会有第二只梦魇增援。' }),
   });
   bindClose(root, ctx);
 
@@ -135,16 +135,18 @@ function renderPause(ctx) {
   const room = getRoom(state.roomId);
   const diff = difficultyOf(state.difficulty);
   const player = state.player || {};
+  const totalNm = diff.secondary ? 2 : 1;
+  const remNm = Math.max(0, totalNm - num(state.stats?.kills, 0));
   const body = `
     <div class="pause-summary">
       <div class="pause-summary__line">
         <span><small>房间</small><b>${esc(room.number)} ${esc(room.name)}</b></span>
         <span><small>难度</small><b>${esc(diff.name)}${diff.secondary ? ' · 双魇' : ''}</b></span>
-        <span><small>夜钟</small><b class="mono">${fmtClock(state.clock || 0)}</b></span>
-        <span><small>天亮还剩</small><b class="mono">${fmtSpan(dawnRemaining(state))}</b></span>
+        <span><small>已守夜</small><b class="mono">${fmtClock(state.clock || 0)}</b></span>
+        <span><small>剩余梦魇</small><b class="mono">${remNm} / ${totalNm} 只</b></span>
       </div>
       <div class="pause-summary__line pause-summary__line--sub">
-        <span><small>梦能</small><b>${fmtInt(player.dream)} <em>${fmtRate(bedIncome(state))}/s</em></b></span>
+        <span><small>梦能</small><b>${fmtInt(player.dream)} <em>${fmtRate(totalDreamIncome(state))}/s</em></b></span>
         <span><small>试剂</small><b>${fmtInt(player.reagent)} <em>${fmtRate(reagentIncome(state))}/s</em></b></span>
         <span><small>气密门</small><b>${fmtInt(player.doorHp)} / ${fmtInt(player.doorMaxHp)}</b></span>
         <span><small>梦魇</small><b>${(state.activeNightmares || []).length} 只</b></span>
@@ -304,12 +306,12 @@ function operationsPanel(ctx) {
       <section class="ops-card">
         <h3>${icon('target', '', 16)} 守夜规则</h3>
         <ul class="ops-list ops-list--rules">
-          <li><span>目标</span><b>坚持到 06:00 天亮，或清空所有梦魇</b></li>
+          <li><span>目标</span><b>击退本局全部梦魇（无天亮倒计时）</b></li>
           <li><span>失败</span><b>气密门被破后在房内被梦魇撞上，或走廊滞留遇魇</b></li>
           <li><span>抢房</span><b>开局 ${CONFIG.prepDuration} 秒自由跑图抢占空宿舍，熄灯后梦魇上楼</b></li>
           <li><span>资源</span><b>上床后冷凝床产梦能，层析仪产试剂</b></li>
-          <li><span>成长</span><b>梦魇靠挠门与淘汰舍友升级，技能节点 3/6/9/12/14</b></li>
-          <li><span>噩梦</span><b>04:00 追加第二只梦魇</b></li>
+          <li><span>成长</span><b>梦魇靠挠门与淘汰舍友升级，后期持续狂暴</b></li>
+          <li><span>噩梦</span><b>第 5 分 20 秒追加第二只梦魇，深渊提前至 4 分 40 秒</b></li>
         </ul>
       </section>
       <section class="ops-card">
@@ -635,7 +637,7 @@ function renderRecords(ctx) {
   const root = shell({
     kind: 'records', title: '值班记录', dismissible: true, onDismiss: () => ctx.closeOverlay(),
     panelClass: 'panel--paper panel--records', body, foot,
-    head: headHtml({ kicker: '本机存档 · 手写记录', title: '值班记录', sub: '每一夜的梦能、舍友与天亮，都留在这里。' }),
+    head: headHtml({ kicker: '本机存档 · 手写记录', title: '值班记录', sub: '每一夜的梦能、舍友与战绩，都留在这里。' }),
   });
   bindClose(root, ctx);
   return root;
@@ -647,10 +649,9 @@ function renderResult(ctx) {
   const result = state.result || {};
   const stats = state.stats || {};
   const victory = (result.outcome || state.phase) === 'victory';
-  const dawnVictory = victory && /天亮/.test(result.reason || '');
-  const victoryStamp = dawnVictory ? '天亮' : '滴定';
+  const victoryStamp = '滴定';
   const grade = result.grade || (victory ? 'A' : '—');
-  const title = result.title || (victory ? '天亮了，噩梦退散' : '气密门被推开');
+  const title = result.title || (victory ? '全部梦魇已击退' : '气密门被推开');
   const room = state.roomId ? getRoom(state.roomId) : null;
   const roomLabel = room ? `${room.number} 室` : '走廊';
   const diff = difficultyOf(state.difficulty);
@@ -684,7 +685,7 @@ function renderResult(ctx) {
         <p class="kicker kicker--sm">${esc(roomLabel)} · ${esc(diff.name)} · 记录终止</p>
         ${daily ? `<div class="result-daily"><span class="result-daily__stamp">${icon('calendar', '', 12)} 每日</span><b>${esc(daily.label || `每日守夜 · ${daily.key || ''}`)}</b>${dailyMods.map((mod) => `<span class="daily-mod-mini" style="--mod-accent:${esc(mod.accent)}">${icon(DAILY_MOD_ICONS[mod.id] || 'flask', '', 11)}${esc(mod.name)}</span>`).join('')}</div>` : ''}
         <h2>${esc(title)}</h2>
-        <p class="result-reason">${esc(result.reason || (victory ? '第一缕晨光落在旧宿舍的窗台上。' : '走廊安静了下来，门板倒向房间内侧。'))}</p>
+        <p class="result-reason">${esc(result.reason || (victory ? '全部梦魇已被滴定干净，冷凝床的压力表缓缓归零。' : '走廊安静了下来，门板倒向房间内侧。'))}</p>
         ${(result.lines || []).length ? `<ul class="result-lines">${result.lines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}
         ${extraStats.length ? `<div class="result-extra">${extraStats.map((row) => `<span>${icon(row.icon, '', 12)}${esc(row.label)}</span>`).join('')}</div>` : ''}
       </div>
@@ -779,7 +780,7 @@ function renderTutorial(ctx) {
     </div>`;
   const root = shell({
     kind: 'tutorial', title: '首次教程', panelClass: 'panel--paper panel--tutorial', body, foot,
-    head: headHtml({ kicker: '值班须知 · 第一夜', title: '熄灯之后，先别慌', sub: '五页记录，读完就能守到天亮。', close: false }),
+    head: headHtml({ kicker: '值班须知 · 第一夜', title: '熄灯之后，先别慌', sub: '五页记录，读完就能守住整夜。', close: false }),
   });
   const art = root.querySelector('[data-tut-art]');
   const stepEl = root.querySelector('[data-tut-step]');

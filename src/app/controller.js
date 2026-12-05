@@ -58,7 +58,7 @@ function makeMetaState(screen, difficulty, settings, records, preview) {
     prepRemaining: 0,
     nightElapsed: 0,
     clock: 0,
-    dawnAt: 0,
+    dawnAt: null,
     spawnAt: 0,
     player: {
       roomId: null,
@@ -102,7 +102,7 @@ function evaluateAchievements(state) {
   if (win) ids.push('first_dawn');
   if (win && state.difficulty === 'nightmare') ids.push('nightmare_clear');
   if (win && state.difficulty === 'abyss') ids.push('abyss_clear');
-  if (win && !/天亮/.test(result.reason || '')) ids.push('night_banisher');
+  if (win) ids.push('night_banisher');
   if (win && Number(state.stats?.repairs) === 0) ids.push('no_repair');
   if (win && Number(state.stats?.reactions) >= 6) ids.push('reaction_six');
   if (Number(state.stats?.roommateSupports) >= 3) ids.push('roommate_savior');

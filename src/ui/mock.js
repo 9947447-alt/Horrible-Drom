@@ -172,8 +172,8 @@ function baseState(mode) {
     now,
     prepRemaining: 0,
     nightElapsed: now,
-    clock: 168 / 480 * 360,
-    dawnAt: 480,
+    clock: 168,
+    dawnAt: null,
     spawnAt: 35,
     player: {
       roomId: room.id,
@@ -231,7 +231,7 @@ function baseState(mode) {
     settings: { volume: 0.6, muted: false, reducedMotion: false, shake: true },
     mode: 'classic',
     daily: null,
-    dailyEffects: { economyMult: 1, doorHpMult: 1, dawnBonus: 0, nightmareHpMult: 1 },
+    dailyEffects: { economyMult: 1, doorHpMult: 1, dawnBonus: 0, nightmareHpMult: 1, nightmareDmgMult: 1, secondaryAtDelta: 0 },
     records: createMockRecords(),
     newAchievements: [],
   };
@@ -249,7 +249,6 @@ export function createMockState(options = {}) {
     state.daily = plan;
     state.dailyEffects = getDailyEffects(plan.modifierIds);
     state.difficulty = 'normal';
-    state.dawnAt = Math.round(state.dawnAt + (state.dailyEffects.dawnBonus || 0));
     state.events.push({ id: 'e-daily', at: now - 6, text: `每日守夜 · ${plan.key}：${plan.modifierIds.map((id) => (DAILY_LOOKUP[id] || {}).name || id).join(' / ')}。`, kind: 'daily' });
   }
 
@@ -296,7 +295,7 @@ export function createMockState(options = {}) {
     state.phase = 'prep';
     state.mode = 'classic';
     state.daily = null;
-    state.dailyEffects = { economyMult: 1, doorHpMult: 1, dawnBonus: 0, nightmareHpMult: 1 };
+    state.dailyEffects = { economyMult: 1, doorHpMult: 1, dawnBonus: 0, nightmareHpMult: 1, nightmareDmgMult: 1, secondaryAtDelta: 0 };
     clearSocial();
     state.roomId = null;
     state.prepRemaining = 24;
@@ -332,7 +331,7 @@ export function createMockState(options = {}) {
     state.phase = 'prep';
     state.mode = 'classic';
     state.daily = null;
-    state.dailyEffects = { economyMult: 1, doorHpMult: 1, dawnBonus: 0, nightmareHpMult: 1 };
+    state.dailyEffects = { economyMult: 1, doorHpMult: 1, dawnBonus: 0, nightmareHpMult: 1, nightmareDmgMult: 1, secondaryAtDelta: 0 };
     clearSocial();
     state.prepRemaining = 18;
     state.now = 7;
@@ -352,22 +351,22 @@ export function createMockState(options = {}) {
       nightmare(NIGHTMARES[0], 8, { now, targetRoomId: 'room-303' }),
       nightmare(NIGHTMARES[2], 5, { now, secondary: true, targetRoomId: 'room-304' }),
     ];
-    state.events.push({ id: 'e-9', at: now - 2, text: '04:00：第二只梦魇从断电的 304 室钻出。', kind: 'nightmare' });
+    state.events.push({ id: 'e-9', at: now - 2, text: '增援警报：第二只梦魇从断电的 304 室钻出。', kind: 'nightmare' });
   } else if (mode === 'victory' || mode === 'defeat' || mode === 'victoryDaily' || mode === 'defeatDaily') {
     const victory = mode === 'victory' || mode === 'victoryDaily';
     clearSocial();
     state.phase = victory ? 'victory' : 'defeat';
-    state.clock = victory ? 360 : 214 / 480 * 360;
+    state.clock = victory ? 412 : 214;
     state.activeNightmares = victory ? [] : [nightmare(NIGHTMARES[0], 14, { now, hpPct: 0.35 })];
     state.result = {
       outcome: victory ? 'victory' : 'defeat',
       reason: victory
-        ? '最后一只梦魇在晨光里溶解，冷凝床的压力表缓缓归零。'
+        ? '最后一只梦魇被彻底滴定，冷凝床的压力表缓缓归零。'
         : '气密门的最后一道密封条断裂，走廊的风吹灭了床头的灯。',
       grade: victory ? 'S' : 'C',
-      title: victory ? '天亮之后，反应终止' : '门板倒向房间内侧',
+      title: victory ? '梦魇悉数清除，实验终止' : '门板倒向房间内侧',
       lines: victory
-        ? ['酸系反应链完成闭环。', '5 名舍友中有 4 名撑到了天亮。']
+        ? ['酸系反应链完成闭环。', '全部梦魇均被击退。']
         : ['梦魇在 Lv.14 完成终焉形态。', '下一次记得把中和池靠近门。'],
     };
     state.stats = {
@@ -427,7 +426,6 @@ export function createMockActions(state) {
       state.phase = 'prep';
       state.paused = false;
       state.difficulty = 'normal';
-      state.dawnAt = Math.round((state.dawnAt || 480) + (state.dailyEffects.dawnBonus || 0));
       return { ok: true };
     },
     setDifficulty(id) {

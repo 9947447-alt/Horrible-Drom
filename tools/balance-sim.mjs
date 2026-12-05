@@ -21,6 +21,7 @@ const DIFFICULTY = arg('difficulty', 'normal');
 const STRATEGY = arg('strategy', 'mixed');
 const ROOM_ID = arg('room', 'room-301');
 const CORRIDOR = argv.includes('--corridor');
+const AFK = argv.includes('--afk');
 
 // 调参覆盖（仅模拟进程内，不写文件）：--base-hp 2200 --base-dmg 16 --interval 1.8 --normal-hp 1.2 等
 for (const [key, value] of Object.entries({
@@ -120,10 +121,15 @@ function maybeUpgradeTowers(state, strategy) {
       if (cost && canAfford(state, cost)) return upgradeBuilding(state, s.id);
     }
   }
-  const econDevices = state.buildings.filter((b) => b.type === 'dream_mine' && b.level < 6);
+  const econDevices = state.buildings.filter((b) => b.type === 'dream_mine' && b.level < 8);
   for (const d of econDevices) {
     const cost = getUpgradeCost(d);
     if (cost && canAfford(state, cost)) return upgradeBuilding(state, d.id);
+  }
+  const analyzers = state.buildings.filter((b) => b.type === 'analyzer' && b.level < 3);
+  for (const a of analyzers) {
+    const cost = getUpgradeCost(a);
+    if (cost && canAfford(state, cost)) return upgradeBuilding(state, a.id);
   }
   const devices = state.buildings.filter((b) => (
     b.type === 'accelerator' || b.type === 'catalyst'
@@ -138,26 +144,27 @@ function maybeUpgradeTowers(state, strategy) {
 }
 
 function act(state, strategy) {
-  if (state.phase !== 'prep' && state.phase !== 'night') return;
+  if (AFK || (state.phase !== 'prep' && state.phase !== 'night')) return;
   const p = state.player;
   const doorRatio = p.doorMaxHp > 0 ? p.doorHp / p.doorMaxHp : 1;
 
   // 1) 保命
-  if (doorRatio < 0.55) {
+  if (doorRatio < 0.65) {
     const shower = useShower(state);
     if (shower.ok) return;
-    if (doorRatio < 0.45) {
+    if (doorRatio < 0.55) {
       const repair = repairDoor(state);
       if (repair.ok) return;
     }
   }
 
-  // 2) 门 / 床
+  // 2) 门 / 床（支持完整升至 Lv.8）
   const doorCost = getDoorUpgradeCost(p.doorLevel);
   const bedCost = getBedUpgradeCost(p.bedLevel);
   const gate = CONFIG.bed.doorGate[p.bedLevel + 1];
+  const desiredDoor = Math.max(gate || 1, Math.min(8, Math.ceil((state.pressure?.level || 1) * 0.6)));
   if (doorCost && canAfford(state, doorCost)) {
-    if (doorRatio < 0.75 || p.doorLevel < (gate || 99) - 1 || p.dream > doorCost.dream * 2.1) {
+    if (doorRatio < 0.78 || p.doorLevel < desiredDoor || p.dream > doorCost.dream * 1.45) {
       const r = upgradeDoor(state);
       if (r.ok) return;
     }
@@ -170,15 +177,17 @@ function act(state, strategy) {
     }
   }
 
-  // 3) 早期经济：层析仪与造梦矿脉
-  if (count(state, 'analyzer') < (state.nightElapsed > 90 ? 2 : 1)) {
+  // 3) 经济基础设施：层析仪（最多 3 座）与梦晶矿机（最多 4 座）
+  const targetAnalyzers = state.nightElapsed > 240 ? 3 : (state.nightElapsed > 90 ? 2 : 1);
+  if (count(state, 'analyzer') < targetAnalyzers) {
     const cost = getBuildCost('analyzer');
     if (canAfford(state, cost)) {
       const id = buildAt(state, 'analyzer', pickTile(state, 'analyzer', { awayFromDoor: true }));
       if (id) return;
     }
   }
-  if (count(state, 'dream_mine') < (state.nightElapsed > 120 ? 3 : 2)) {
+  const targetMines = state.nightElapsed > 220 ? 4 : (state.nightElapsed > 120 ? 3 : 2);
+  if (count(state, 'dream_mine') < targetMines) {
     const cost = getBuildCost('dream_mine');
     if (canAfford(state, cost)) {
       const id = buildAt(state, 'dream_mine', pickTile(state, 'dream_mine', { awayFromDoor: true }));
@@ -186,9 +195,18 @@ function act(state, strategy) {
     }
   }
 
+  // 3.5) 高阶段酸系解锁后置换掉旧 Stage 1-2 酸系炮台
+  if (state.acidUnlocked >= 4 && count(state, 'acid') >= 2) {
+    const outdated = state.buildings.find((b) => b.type === 'acid' && b.stage <= state.acidUnlocked - 2);
+    if (outdated) {
+      const s = sellBuilding(state, outdated.id);
+      if (s?.ok) return;
+    }
+  }
+
   // 4) 主炮：优先高阶段，数量受格子/资源约束
   const acidCount = count(state, 'acid');
-  if (acidCount < (strategy === 'acid' ? 8 : 4)) {
+  if (acidCount < (strategy === 'acid' ? 8 : 5)) {
     const stage = highestAcid(state);
     const cost = getAcidBuildCost(stage);
     if (canAfford(state, cost)) {
@@ -310,16 +328,35 @@ function runSeed(seed) {
   const dt = 0.2;
   let maxPressure = 1;
   let worstDoor = 1;
-  while ((state.phase === 'prep' || state.phase === 'night') && state.now < 1000) {
+  let aiShowerUses = 0;
+  const lastShowerReady = new Map();
+  let aiMaxBed = 1;
+  let aiMaxDoor = 1;
+  let aiMaxAcid = 1;
+  let aiAvgBedSum = 0;
+
+  while ((state.phase === 'prep' || state.phase === 'night') && state.now < 1400) {
     step(state, dt);
     actionClock += dt;
     maxPressure = Math.max(maxPressure, state.pressure.level);
     worstDoor = Math.min(worstDoor, state.player.doorHp / state.player.doorMaxHp);
+    for (const rm of state.roommates) {
+      if ((rm.bedLevel || 1) > aiMaxBed) aiMaxBed = rm.bedLevel || 1;
+      if ((rm.doorLevel || 1) > aiMaxDoor) aiMaxDoor = rm.doorLevel || 1;
+      if ((rm.acidUnlocked || 1) > aiMaxAcid) aiMaxAcid = rm.acidUnlocked || 1;
+      const prevReady = lastShowerReady.get(rm.id) || 0;
+      if ((rm.showerReadyAt || 0) > prevReady + 0.1) {
+        lastShowerReady.set(rm.id, rm.showerReadyAt);
+        aiShowerUses += 1;
+      }
+    }
     if (actionClock - lastAction >= 0.5) {
       lastAction = actionClock;
       try { act(state, STRATEGY); } catch (error) { /* keep sim running */ }
     }
   }
+  const aliveMates = state.roommates.filter((rm) => rm.alive);
+  for (const rm of state.roommates) aiAvgBedSum += (rm.bedLevel || 1);
   return {
     seed,
     outcome: state.result?.outcome || 'timeout',
@@ -334,6 +371,12 @@ function runSeed(seed) {
     acid: state.acidUnlocked,
     reactions: state.reactions.length,
     grade: state.result?.grade || '-',
+    aiMaxBed,
+    aiMaxDoor,
+    aiMaxAcid,
+    aiShowerUses,
+    aiAlive: aliveMates.length,
+    aiAvgBed: +(aiAvgBedSum / Math.max(1, state.roommates.length)).toFixed(1),
   };
 }
 
@@ -345,10 +388,12 @@ for (let i = 0; i < RUNS; i += 1) {
 const wins = results.filter((r) => r.outcome === 'victory').length;
 const defeats = results.filter((r) => r.outcome === 'defeat').length;
 const avg = (key) => (results.reduce((sum, r) => sum + r[key], 0) / results.length).toFixed(1);
-console.log(`\n${DIFFICULTY} / ${STRATEGY} / ${ROOM_ID} / ${RUNS} seeds`);
+console.log(`\n${DIFFICULTY} / ${STRATEGY}${AFK ? ' / AFK' : ''} / ${ROOM_ID} / ${RUNS} seeds`);
 console.log(`wins ${wins}/${RUNS} (${((wins / RUNS) * 100).toFixed(0)}%) · defeats ${defeats} · timeout ${RUNS - wins - defeats}`);
 console.log(`avg night ${avg('night')}s · avg pressure Lv${avg('level')} · avg kills ${avg('kills')} · avg damage ${avg('damage')} · avg worst door ${avg('worstDoor')}% · avg buildings ${avg('buildings')}`);
+console.log(`AI roommates: avgMaxBed Lv.${avg('aiMaxBed')} (avgBed ${avg('aiAvgBed')}) · avgMaxDoor Lv.${avg('aiMaxDoor')} · avgMaxAcid S.${avg('aiMaxAcid')} · avgShowers ${avg('aiShowerUses')} · avgAlive ${avg('aiAlive')}`);
 console.table(results.map((r) => ({
   seed: r.seed, outcome: r.outcome, night: r.night, door: r.door, worstDoor: r.worstDoor,
-  Lv: r.level, kills: r.kills, acid: r.acid, reactions: r.reactions, grade: r.grade, reason: r.reason,
+  Lv: r.level, kills: r.kills, acid: r.acid, reactions: r.reactions, grade: r.grade,
+  aiBed: r.aiMaxBed, aiDoor: r.aiMaxDoor, aiAcid: r.aiMaxAcid, aiShw: r.aiShowerUses,
 })));

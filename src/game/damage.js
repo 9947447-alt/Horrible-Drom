@@ -8,7 +8,7 @@ import {
   getNightmare,
   getDeviceStats,
 } from '../content/index.js';
-import { getInternals, monsterState } from './internals.js';
+import { getInternals, monsterState, roommateState } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
 import { doorInfo, doorPoint, getTargetWorldPos, tileDistance } from './geometry.js';
 import { syncRoomDoor } from './economy.js';
@@ -177,6 +177,12 @@ export function damageDoor(state, amount, opts = {}) {
   } else {
     const roommate = state.roommates.find((rm) => rm.roomId === roomId && rm.alive);
     if (!roommate) return 0;
+    if (opts.kind && opts.kind !== 'attack' && opts.kind !== 'minion') {
+      if (roommateState(state, roommate.id).purifyUntil > state.now) damage *= 0.5;
+    }
+    if (opts.nightmare && opts.nightmare.type === 'formaldehyde' && state.pressure.level >= 12) {
+      damage *= 1.2;
+    }
     let reduction = 0;
     if (Array.isArray(roommate.buildings) && roommate.buildings.length > 0) {
       const rmDoor = doorInfo(getRoom(roomId)).point;

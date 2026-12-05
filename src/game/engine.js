@@ -68,10 +68,6 @@ function cleanupEntities(state) {
 }
 
 function checkVictory(state) {
-  if (state.nightElapsed >= state.dawnAt) {
-    finishRun(state, 'victory', '天亮了，梦魇退回黑暗');
-    return;
-  }
   if (state.activeNightmares.length === 0 && !hasPendingNightmare(state)) {
     finishRun(state, 'victory', '所有梦魇都被滴定干净');
   }
@@ -95,7 +91,7 @@ function tick(state, dt) {
 
   // ---------- 夜晚 ----------
   state.nightElapsed += dt;
-  state.clock = Math.min(360, (state.nightElapsed / state.dawnAt) * 360);
+  state.clock = state.nightElapsed;
 
   tickMovement(state, dt);
   if (state.player && state.player.inBed) {

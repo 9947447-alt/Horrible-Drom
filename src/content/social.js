@@ -81,9 +81,9 @@ export const RELIC_REWARDS = [
 ];
 
 export const ACHIEVEMENTS = [
-  { id: 'first_dawn', name: '第一次天亮', desc: '任意难度取得一次胜利。', icon: 'sun' },
+  { id: 'first_dawn', name: '首次清魇', desc: '任意难度击退全部梦魇取得一次胜利。', icon: 'sun' },
   { id: 'nightmare_clear', name: '噩梦通关', desc: '在噩梦难度取得胜利。', icon: 'skull' },
-  { id: 'night_banisher', name: '滴定完成', desc: '在天亮前击退全部梦魇。', icon: 'spark' },
+  { id: 'night_banisher', name: '滴定完成', desc: '击退本局全部梦魇（含双魇）。', icon: 'spark' },
   { id: 'no_repair', name: '一扇好门', desc: '不维修气密门并取得胜利。', icon: 'shield' },
   { id: 'reaction_six', name: '反应堆', desc: '单局累计激活 6 次反应链。', icon: 'reaction' },
   { id: 'roommate_savior', name: '无线电守夜人', desc: '接受 3 次室友求援。', icon: 'radio' },
@@ -110,9 +110,9 @@ export const DAILY_MODIFIERS = [
   },
   {
     id: 'long_night',
-    name: '长夜',
-    desc: '天亮延后 45 秒。',
-    effects: { dawnBonus: 45 },
+    name: '永夜压境',
+    desc: '梦魇攻击 +12%，双魇增援提前 45 秒。',
+    effects: { nightmareDmgMult: 1.12, secondaryAtDelta: -45 },
     accent: '#ffc75a',
   },
   {
@@ -170,12 +170,14 @@ export function getDailyEffects(modifierIds = []) {
     doorHpMult: 1,
     dawnBonus: 0,
     nightmareHpMult: 1,
+    nightmareDmgMult: 1,
+    secondaryAtDelta: 0,
   };
   for (const id of modifierIds) {
     const mod = DAILY_LOOKUP[id];
     if (!mod) continue;
     for (const [key, value] of Object.entries(mod.effects || {})) {
-      if (key === 'dawnBonus') effects.dawnBonus += value;
+      if (key === 'dawnBonus' || key === 'secondaryAtDelta') effects[key] += value;
       else effects[key] *= value;
     }
   }

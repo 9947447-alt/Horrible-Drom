@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 
 import {
   CONFIG,
+  DIFFICULTIES,
   FLOORPLAN,
   ROOMS,
   ROOMMATE_NAMES,
@@ -29,6 +30,7 @@ import {
   upgradeBuilding,
 } from '../src/game/index.js';
 import { monsterState } from '../src/game/internals.js';
+import { getDockCatalog, cardBuildInfo } from '../src/ui/dock.js';
 
 function advance(state, seconds, dt = 0.05) {
   let elapsed = 0;
@@ -275,4 +277,181 @@ test('v4.0 更聪明的 8 名 AI 室友：抢占互异房间、积极升级床�
   assert.ok(totalBuildings >= 20, `AI 群组应积极建设防御（实际总建筑 ${totalBuildings}）`);
   assert.equal(hasMine, true, 'AI 应学会建造梦晶矿机');
   assert.equal(hasTower, true, 'AI 应学会建造主炮/反制特化炮台');
+});
+
+test('v4.1 取消天亮：双魇长夜超 650s 仍须击退全部梦魇才胜利', () => {
+  const state = createRun({ roomId: 'room-301', difficulty: 'nightmare', seed: 42, autoBed: true });
+  state.player.doorMaxHp = 1e9;
+  state.player.doorHp = 1e9;
+  advance(state, state.spawnAt + 5 - state.now, 0.1);
+
+  for (const nm of state.activeNightmares) {
+    nm.maxHp = 1e9;
+    nm.hp = 1e9;
+  }
+
+  // 推进超过 650 秒并让次魇出现，保持梦魇存活
+  let stepped = 0;
+  while (state.nightElapsed < 650 && stepped < 800) {
+    for (const nm of state.activeNightmares) {
+      if (nm.state !== 'dead') {
+        nm.maxHp = 1e9;
+        nm.hp = 1e9;
+      }
+    }
+    advance(state, 1, 0.1);
+    stepped += 1;
+  }
+
+  assert.equal(state.phase, 'night', '取消天亮后超 650 秒不应自动胜利');
+  assert.equal(state.result, null);
+  assert.ok(state.activeNightmares.length >= 2, '噩梦难度次魇应已在场');
+  assert.ok(state.clock >= 650, 'clock 应同步累计超过 650 秒');
+
+  // 只击退第一只梦魇仍不得胜利
+  const doorPos301 = getRoomFloorMeta('room-301').doorOutsideWorld;
+  const [first, second] = state.activeNightmares;
+  for (const b of state.buildings) b.disabledUntil = 0;
+  first.maxHp = 5;
+  first.hp = 5;
+  first.statuses.stealthUntil = 0;
+  first.statuses.shieldUntil = 0;
+  monsterState(state, first.id).shieldUntil = 0;
+  first.state = 'attack';
+  first.targetRoomId = 'room-301';
+  first.pos = { ...doorPos301 };
+  advance(state, 3.0, 0.05);
+  assert.ok(state.stats.kills >= 1, '第一只梦魇应被炮台实际击退');
+  assert.equal(state.phase, 'night', '只杀第一只时第二只存活，不应提前判胜');
+
+  // 击退最后一只梦魇后立刻胜利
+  for (const b of state.buildings) b.disabledUntil = 0;
+  second.maxHp = 5;
+  second.hp = 5;
+  second.statuses.stealthUntil = 0;
+  second.statuses.shieldUntil = 0;
+  monsterState(state, second.id).shieldUntil = 0;
+  second.state = 'attack';
+  second.targetRoomId = 'room-301';
+  second.pos = { ...doorPos301 };
+  advance(state, 3.0, 0.05);
+  assert.equal(state.phase, 'victory');
+  assert.equal(state.result?.outcome, 'victory');
+  assert.doesNotMatch(state.result?.reason || '', /天亮/);
+});
+
+test('v4.1 后期梦魇数值攀升、Lv.14 后狂暴叠加，以及回巢上限防无限拖延', () => {
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 77, autoBed: true });
+  state.player.doorMaxHp = 1e9;
+  state.player.doorHp = 1e9;
+  advance(state, state.spawnAt + 1 - state.now, 0.05);
+  const nm = state.activeNightmares[0];
+  assert.ok(nm);
+
+  const lv1Hp = nm.maxHp;
+  const lv1Dmg = nm.damage;
+  const lv1Interval = nm.attackInterval;
+
+  // 触发多次撤退并验证最多不超过 CONFIG.nightmare.maxRetreats 次
+  const ns = monsterState(state, nm.id);
+  for (let i = 0; i < CONFIG.nightmare.maxRetreats + 2; i += 1) {
+    nm.state = 'attack';
+    nm.targetRoomId = 'room-301';
+    nm.hp = Math.max(1, Math.round(nm.maxHp * 0.08));
+    ns.nextRetreatAt = 0;
+    advance(state, 0.2, 0.05);
+    if (nm.state === 'retreat') {
+      advance(state, CONFIG.nightmare.retreatDuration + 0.5, 0.1);
+    }
+  }
+  assert.equal(ns.retreatsUsed, CONFIG.nightmare.maxRetreats, '单只梦魇回巢次数应严格受 maxRetreats 封顶');
+
+  // 再次压低血量不应第 3 次回巢
+  nm.state = 'attack';
+  nm.targetRoomId = 'room-301';
+  nm.hp = Math.max(1, Math.round(nm.maxHp * 0.08));
+  ns.nextRetreatAt = 0;
+  advance(state, 0.2, 0.05);
+  assert.notEqual(nm.state, 'retreat', '达到回巢上限后低血不应再回巢');
+
+  // 推进压力至 Lv.14 及以上并累加狂暴层数
+  state.pressure.xp = CONFIG.nightmare.pressureXpForLevel[14] + CONFIG.nightmare.frenzyXpStep * 2 + 50;
+  advance(state, 0.2, 0.05);
+  assert.equal(state.pressure.level, 14);
+  assert.ok(nm.maxHp > lv1Hp * 10, `Lv.14 血量应大幅提升（lv1=${lv1Hp}, lv14=${nm.maxHp}）`);
+  assert.ok(nm.damage > lv1Dmg * 12, `Lv.14+狂暴攻击应显著提升（lv1=${lv1Dmg}, now=${nm.damage}）`);
+  assert.ok(nm.attackInterval < lv1Interval, 'Lv.10+ 与狂暴应缩短攻击间隔');
+  assert.equal(ns.frenzyStacks, 2, '应正确叠加 2 层狂暴');
+});
+
+test('v4.1 AI 舍友全操作 parity：稳定升床/升门 Lv.4+、应急喷淋清 DoT、进化酸系与置换旧塔', () => {
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 1009, autoBed: true });
+  state.player.doorMaxHp = 1e9;
+  state.player.doorHp = 1e9;
+
+  // 推进 320 秒，让 8 名 AI 舍友完整经历发育阶段
+  let aiShowerUsed = false;
+  let clearedDotByShower = false;
+  let injectedDotOnce = false;
+
+  for (let sec = 0; sec < 320; sec += 1) {
+    // 顺带保护 AI 在前 150 秒不被提前拖走太多，以便充分观察中后期操作
+    if (sec === 80 && !injectedDotOnce && state.activeNightmares[0]) {
+      const targetRm = state.roommates.find((rm) => rm.alive);
+      const nm = state.activeNightmares[0];
+      if (targetRm && nm) {
+        injectedDotOnce = true;
+        targetRm.doorHp = Math.max(1, Math.round(targetRm.maxDoorHp * 0.55));
+        const ns = monsterState(state, nm.id);
+        ns.dots.push({ kind: 'burn', roomId: targetRm.roomId, dps: 4, until: state.now + 15 });
+      }
+    }
+
+    advance(state, 1, 0.2);
+
+    for (const rm of state.roommates) {
+      if ((rm.showerReadyAt || 0) > state.now) {
+        aiShowerUsed = true;
+        const hasRemainingDot = state.activeNightmares.some((nm) =>
+          (monsterState(state, nm.id).dots || []).some((d) => d.roomId === rm.roomId && d.until > state.now),
+        );
+        if (!hasRemainingDot && injectedDotOnce) clearedDotByShower = true;
+      }
+    }
+  }
+
+  const alive = state.roommates.filter((rm) => rm.alive);
+  assert.ok(alive.length >= 4, '应有多名存活 AI 舍友');
+  const maxBed = Math.max(...state.roommates.map((rm) => rm.bedLevel || 1));
+  const maxDoor = Math.max(...state.roommates.map((rm) => rm.doorLevel || 1));
+  const maxAcid = Math.max(...state.roommates.map((rm) => rm.acidUnlocked || 1));
+  const avgBed = state.roommates.reduce((s, r) => s + (r.bedLevel || 1), 0) / state.roommates.length;
+  const hasUpgradedMine = state.roommates.some((rm) => rm.buildings.some((b) => b.type === 'dream_mine' && b.level >= 2));
+
+  assert.ok(maxBed >= 4, `AI 舍友最高冷凝床应升到 Lv.4+（实际 Lv.${maxBed}）`);
+  assert.ok(maxDoor >= 4, `AI 舍友最高气密门应升到 Lv.4+（实际 Lv.${maxDoor}）`);
+  assert.ok(avgBed >= 3.2, `全体 AI 舍友平均床位应明显成长（实际 Lv.${avgBed.toFixed(1)}）`);
+  assert.equal(aiShowerUsed, true, 'AI 舍友在受伤/中 DoT 时应主动触发应急喷淋');
+  assert.equal(clearedDotByShower, true, 'AI 应急喷淋应冲掉房门持续伤害 DoT');
+  assert.equal(hasUpgradedMine, true, 'AI 舍友应会升级梦晶矿机');
+  assert.ok(maxAcid >= 2, `AI 舍友应推动酸系研究进阶（实际 Stage ${maxAcid}）`);
+});
+
+test('v4.1 建造抽屉卡片（cardBuildInfo）下方展示真实动态数值作用简述', () => {
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 11, autoBed: true });
+  const catalog = getDockCatalog();
+  const findItem = (type) => catalog.find((item) => item.type === type);
+
+  const mineInfo = cardBuildInfo(findItem('dream_mine'), state);
+  assert.equal(mineInfo.meta, `产梦能 +${getDeviceStats('dream_mine', 1).dreamPerSec.toFixed(1)}/s`);
+  assert.equal(mineInfo.badge, '限 0/4');
+
+  const analyzerInfo = cardBuildInfo(findItem('analyzer'), state);
+  assert.equal(analyzerInfo.meta, `产试剂 +${getDeviceStats('analyzer', 1).reagentPerSec.toFixed(2)}/s`);
+
+  const botInfo = cardBuildInfo(findItem('repair_bot'), state);
+  assert.match(botInfo.meta, /焊修门\s+0\.8%\/s/);
+
+  const acidInfo = cardBuildInfo(findItem('acid'), state, 1);
+  assert.match(acidInfo.meta, /伤害\s+10/);
 });

@@ -6,7 +6,7 @@ import {
 } from '../content/index.js';
 import { icon, nightmarePortrait } from './icons.js';
 import {
-  esc, btn, iconBtn, keycap, difficultyOf,
+  esc, btn, iconBtn, keycap, difficultyOf, fmtSpan,
   roomStarterLabel, roomNightmarePreview, roomSecondaryNightmarePreview,
   roomLayoutSummary, buildingIconName,
 } from './kit.js';
@@ -125,7 +125,7 @@ export function createMenuScreen() {
           <p class="menu-en">HORRIBLE DORM <span>:</span> REACTION</p>
           <p class="menu-lead">
             化学系三楼旧宿舍，熄灯前只有 30 秒穿过走廊抢占空房。躺上冷凝床锁紧气密门，
-            用酸系炮台与邻接反应链把整夜噩梦滴定到天亮。
+            用酸系炮台与邻接反应链把上楼的梦魇彻底滴定干净。
           </p>
           <div class="menu-actions">
             ${btn({ label: '开始守夜', iconName: 'play', cls: 'btn btn--primary btn--lg', extra: 'data-menu="start"' })}
@@ -143,7 +143,7 @@ export function createMenuScreen() {
             <span class="menu-daily-note__go" aria-hidden="true">${icon('arrowRight', '', 14)}</span>
           </button>
           <p class="menu-meta">
-            <span>${icon('clock', '', 14)} 单局 6–10.5 分钟</span>
+            <span>${icon('clock', '', 14)} 无天亮倒计时 · 击退全部梦魇</span>
             <span>${icon('shield', '', 14)} 2D 连通楼层 · 纯手绘线稿</span>
             <span>${icon('flask', '', 14)} 无联网 · 全部程序化绘制</span>
           </p>
@@ -170,7 +170,7 @@ export function createMenuScreen() {
             ${MENU_SKETCH}
             <dl class="record-list">
               <div><dt>熄灯</dt><dd>23:00</dd></div>
-              <div><dt>天亮</dt><dd>06:00</dd></div>
+              <div><dt>目标</dt><dd>清退全魇</dd></div>
               <div><dt>宿舍</dt><dd>301–312 室</dd></div>
               <div><dt>警报</dt><dd>30s 后上楼</dd></div>
             </dl>
@@ -184,7 +184,7 @@ export function createMenuScreen() {
             <ul>
               <li><span>22:59</span> 十二间宿舍钥匙尚未分发，门锁处于开启状态。</li>
               <li><span>23:00</span> 走廊照明切断，楼梯间传来玻璃器皿刮擦声。</li>
-              <li><span>04:00</span> 高危夜段：断电空房内可能出现第二只梦魇。</li>
+              <li><span>深更</span> 噩梦以上高危时段，断电空房内还会钻出第二只梦魇。</li>
             </ul>
           </div>
         </aside>
@@ -484,7 +484,7 @@ export function createRoomScreen() {
       if (!nightmare) { slot.textContent = '未知'; return; }
       const mainBadge = `<span class="room-boss" style="--boss-accent:${esc(nightmare.accent)}" title="主魇：${esc(nightmare.name)}（${esc(nightmare.mechanic)}）">${nightmarePortrait(nightmare.id, 'room-boss__ico', 16)}<span>${esc(nightmare.name)}</span></span>`;
       const secBadge = secondary
-        ? `<span class="room-boss room-boss--sec" style="--boss-accent:${esc(secondary.accent)}" title="04:00 副魇：${esc(secondary.name)}">${nightmarePortrait(secondary.id, 'room-boss__ico', 14)}<span>+${esc(secondary.name)}</span></span>`
+        ? `<span class="room-boss room-boss--sec" style="--boss-accent:${esc(secondary.accent)}" title="增援副魇：${esc(secondary.name)}">${nightmarePortrait(secondary.id, 'room-boss__ico', 14)}<span>+${esc(secondary.name)}</span></span>`
         : '';
       slot.innerHTML = `<span class="room-boss-pair">${mainBadge}${secBadge}</span>`;
     });
@@ -563,8 +563,8 @@ export function createRoomScreen() {
 
 export function difficultyStats(def) {
   return [
-    { k: '守夜时长', v: `${(() => { const m = (def.dawnSeconds || 0) / 60; return Number.isInteger(m) ? m : m.toFixed(1); })()} 分钟` },
-    { k: '梦魇数量', v: def.secondary ? '2 只 · 04:00 增援' : '1 只' },
+    { k: '胜利条件', v: def.secondary ? '击退 2 只梦魇' : '击退全部梦魇' },
+    { k: '梦魇数量', v: def.secondary ? `2 只 · ${fmtSpan(def.secondaryAt)}增援` : '1 只' },
     { k: '梦魇生命', v: `× ${def.hpMult}` },
     { k: '梦魇伤害', v: `× ${def.dmgMult}` },
     { k: '梦能效率', v: `× ${def.economyMult}` },
