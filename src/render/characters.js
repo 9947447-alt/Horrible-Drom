@@ -342,7 +342,7 @@ function drawBoardBedPrompt(ctx, view, state, s, now, reduced) {
   if (!meta) return;
   const bp = worldToScreen(view, meta.bedCenterWorld.x, meta.bedCenterWorld.y);
   const bob = reduced ? 0 : Math.sin(now * 4.5) * 2.5 * s;
-  const text = '[E] 上床';
+  const text = state?.ui?.inputMode === 'touch' ? '点按上床' : '点按 / E 上床';
   const size = clamp(12 * s, 10, 15);
 
   ctx.save();

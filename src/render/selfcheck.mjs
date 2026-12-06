@@ -37,6 +37,9 @@ import {
 
 const VIEWPORTS = [
   { cssW: 320, cssH: 568 },
+  { cssW: 360, cssH: 740 },
+  { cssW: 390, cssH: 844 },
+  { cssW: 430, cssH: 932 },
   { cssW: 844, cssH: 390 },
   { cssW: 1280, cssH: 720 },
   { cssW: 1920, cssH: 1080 },

@@ -6,10 +6,12 @@ import {
   loadSave, saveSave, recordRun, mergeAchievements, recordDaily,
 } from '../core/storage.js';
 import {
-  NIGHTMARES, DIFFICULTIES, CONFIG, ROOMS, getRoomFloorMeta, isNearRoomBed, getDailyPlan,
+  NIGHTMARES, DIFFICULTIES, CONFIG, ROOMS, getRoom, getRoomFloorMeta, isBuildableTile, isNearRoomBed, getDailyPlan,
 } from '../content/index.js';
 
-const DRAG_THRESHOLD = 6;
+const DRAG_THRESHOLD_MOUSE = 6;
+const DRAG_THRESHOLD_TOUCH = 13;
+const PINCH_COOLDOWN_MS = 120;
 
 function nowMs() {
   return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -144,9 +146,36 @@ export function createController(canvas, uiRoot) {
   let dragState = null;
   let pinchState = null;
   let gestureZoomed = false;
+  let lastPinchEndAt = 0;
 
   const audio = createAudio(settings);
   const renderer = createRenderer(canvas);
+
+  function isTouchMode() {
+    if (state?.ui?.inputMode === 'touch') return true;
+    return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches);
+  }
+
+  function isPortraitMobileViewport() {
+    return typeof window !== 'undefined' && window.innerHeight > window.innerWidth && window.innerWidth <= 768;
+  }
+
+  function ensureUiState() {
+    if (!state.ui || typeof state.ui !== 'object') {
+      state.ui = { buildMode: null, selectedBuildingId: null, hoverTile: null };
+    }
+    return state.ui;
+  }
+
+  function clearInteractiveOverlays({ clearHover = false, clearRadar = true, keepBuildMode = false } = {}) {
+    const uiState = ensureUiState();
+    if (!keepBuildMode) uiState.buildMode = null;
+    uiState.pendingTile = null;
+    uiState.quickTarget = null;
+    uiState.selectedBuildingId = null;
+    if (clearHover) uiState.hoverTile = null;
+    if (clearRadar) uiState.radarOpen = false;
+  }
 
   function canPlayerMove() {
     return (
@@ -184,6 +213,7 @@ export function createController(canvas, uiRoot) {
     dragState = null;
     pinchState = null;
     gestureZoomed = false;
+    lastPinchEndAt = 0;
     canvas.style.cursor = 'default';
   }
 
@@ -302,6 +332,7 @@ export function createController(canvas, uiRoot) {
         return result;
       }
       clearMoveKeys(false);
+      clearInteractiveOverlays({ clearHover: true, clearRadar: true });
       audio.play('build');
       ui?.update(state, 0);
       return result;
@@ -312,17 +343,43 @@ export function createController(canvas, uiRoot) {
     startBuild(type, options = {}) {
       if (state.screen !== 'game' || isEndedPhase(state.phase)) return;
       if (!type) return;
+      clearInteractiveOverlays({ clearHover: false, clearRadar: true });
       state.ui.buildMode = { type, ...options };
-      state.ui.selectedBuildingId = null;
       audio.play('click');
+      ui?.update(state, 0);
     },
     cancelBuild() {
-      state.ui.buildMode = null;
-      state.ui.selectedBuildingId = null;
-      state.ui.hoverTile = null;
+      clearInteractiveOverlays({ clearHover: true, clearRadar: false });
+      ui?.update(state, 0);
+    },
+    selectBuildTile(tile) {
+      if (state.screen !== 'game' || isEndedPhase(state.phase) || !state.player?.inBed || !tile) return;
+      const room = getRoom(state.player.roomId);
+      if (!room || !isBuildableTile(room, tile)) return;
+      const occupied = (state.buildings || []).some((b) => b && b.tile && b.tile.x === tile.x && b.tile.y === tile.y);
+      if (occupied) return;
+      clearInteractiveOverlays({ clearHover: false, clearRadar: true });
+      state.ui.pendingTile = { x: tile.x, y: tile.y };
+      state.ui.hoverTile = { x: tile.x, y: tile.y };
+      audio.play('click');
+      ui?.update(state, 0);
+    },
+    buildAt(type, options = {}, tile = null) {
+      const targetTile = tile || state.ui?.pendingTile;
+      if (!type || !targetTile) return { ok: false, error: '请先选择房间空格' };
+      const result = engine.build(state, type, options, targetTile);
+      if (!result || result.ok === false) {
+        audio.play('error');
+        ui?.notify(result?.error || '这里不能建造。', 'error');
+        return result;
+      }
+      audio.play('build');
+      clearInteractiveOverlays({ clearHover: true, clearRadar: true });
+      ui?.update(state, 0);
+      return result;
     },
     placeAt(tile) {
-      if (!state.ui.buildMode || !tile) return;
+      if (!state.ui?.buildMode || !tile) return;
       const mode = state.ui.buildMode;
       const result = engine.build(state, mode.type, mode, tile);
       if (!result || result.ok === false) {
@@ -332,22 +389,69 @@ export function createController(canvas, uiRoot) {
       }
       audio.play('build');
       const id = result.id;
-      if (id) state.ui.selectedBuildingId = id;
-      state.ui.buildMode = null;
+      if (state.ui.continuousBuild) {
+        const limit = engine.getBuildLimit?.(state, mode.type);
+        const reachedCap = limit && limit.max != null && limit.current >= limit.max;
+        if (reachedCap) {
+          clearInteractiveOverlays({ clearHover: true, clearRadar: false });
+          ui?.notify(`已达建造上限（${limit.current}/${limit.max}），已退出连续放置`, 'info');
+        } else {
+          state.ui.selectedBuildingId = null;
+          state.ui.hoverTile = null;
+        }
+      } else if (isPortraitMobileViewport() || isTouchMode()) {
+        clearInteractiveOverlays({ clearHover: true, clearRadar: true });
+      } else {
+        clearInteractiveOverlays({ clearHover: false, clearRadar: true });
+        if (id) state.ui.selectedBuildingId = id;
+      }
       ui?.update(state, 0);
     },
     selectBuilding(id) {
+      clearInteractiveOverlays({ clearHover: false, clearRadar: true });
       if (!id) {
-        state.ui.selectedBuildingId = null;
-        state.ui.buildMode = null;
+        ui?.update(state, 0);
         return;
       }
-      state.ui.buildMode = null;
       state.ui.selectedBuildingId = id;
       audio.play('click');
+      ui?.update(state, 0);
     },
     clearSelection() {
-      state.ui.selectedBuildingId = null;
+      clearInteractiveOverlays({ clearHover: true, clearRadar: true, keepBuildMode: true });
+      ui?.update(state, 0);
+    },
+    inspectQuickTarget(target) {
+      if (state.screen !== 'game' || isEndedPhase(state.phase) || !state.player?.inBed) return;
+      if (!target) {
+        if (state.ui) state.ui.quickTarget = null;
+        ui?.update(state, 0);
+        return;
+      }
+      clearInteractiveOverlays({ clearHover: true, clearRadar: true });
+      state.ui.quickTarget = target === 'bed' ? 'bed' : 'door';
+      audio.play('click');
+      ui?.update(state, 0);
+    },
+    setContinuousBuild(flag) {
+      ensureUiState().continuousBuild = Boolean(flag);
+      ui?.update(state, 0);
+    },
+    toggleRadar(open) {
+      if (state.screen !== 'game' || isEndedPhase(state.phase)) return;
+      const uiState = ensureUiState();
+      const next = typeof open === 'boolean' ? open : !uiState.radarOpen;
+      if (next) clearInteractiveOverlays({ clearHover: true, clearRadar: false, keepBuildMode: true });
+      uiState.radarOpen = next;
+      audio.play('click');
+      ui?.update(state, 0);
+    },
+    focusMinimapWorld(worldPos) {
+      if (state.screen !== 'game') return;
+      if (worldPos) renderer.focusWorld?.(worldPos);
+      ensureUiState().radarOpen = false;
+      audio.play('click');
+      ui?.update(state, 0);
     },
     upgradeSelected() {
       const id = state.ui.selectedBuildingId;
@@ -724,6 +828,16 @@ export function createController(canvas, uiRoot) {
 
   function handleMapClick(clientX, clientY) {
     try {
+      const uiState = ensureUiState();
+      uiState.canvasTapSeq = (uiState.canvasTapSeq || 0) + 1;
+      if (state.player?.inBed) {
+        const indicator = renderer.pickOffscreenIndicator?.(clientX, clientY);
+        if (indicator?.worldPos) {
+          renderer.focusWorld?.(indicator.worldPos);
+          audio.play('click');
+          return;
+        }
+      }
       const hit = renderer.pickTile(clientX, clientY, state);
       if (!hit || hit.inMinimap) return;
 
@@ -749,11 +863,42 @@ export function createController(canvas, uiRoot) {
       }
 
       if (state.ui.buildMode) {
-        if (hit.tile) actions.placeAt(hit.tile);
+        if (hit.tile) {
+          actions.placeAt(hit.tile);
+          return;
+        }
+        if (hit.isBed && hit.roomId === state.player.roomId) {
+          actions.inspectQuickTarget('bed');
+          return;
+        }
+        if (hit.isDoor && hit.roomId === state.player.roomId) {
+          actions.inspectQuickTarget('door');
+          return;
+        }
+        actions.cancelBuild();
         return;
       }
-      if (hit.buildingId) actions.selectBuilding(hit.buildingId);
-      else actions.clearSelection();
+      if (hit.buildingId) {
+        actions.selectBuilding(hit.buildingId);
+        return;
+      }
+      if (hit.isBed && hit.roomId === state.player.roomId) {
+        actions.inspectQuickTarget('bed');
+        return;
+      }
+      if (hit.isDoor && hit.roomId === state.player.roomId) {
+        actions.inspectQuickTarget('door');
+        return;
+      }
+      if (hit.tile) {
+        const room = getRoom(state.player.roomId);
+        if (room && isBuildableTile(room, hit.tile)) {
+          actions.selectBuildTile(hit.tile);
+          return;
+        }
+      }
+      clearInteractiveOverlays({ clearHover: true, clearRadar: true, keepBuildMode: false });
+      ui?.update(state, 0);
     } catch {
       /* ignore click mapping errors */
     }
@@ -763,6 +908,12 @@ export function createController(canvas, uiRoot) {
     if (state.screen !== 'game') return;
     if (event.button === 2) return;
     if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 1) return;
+
+    if (event.pointerType === 'touch') {
+      ensureUiState().inputMode = 'touch';
+    } else if (event.pointerType === 'mouse' && state.ui?.inputMode === 'touch') {
+      ensureUiState().inputMode = 'pointer';
+    }
 
     activePointers.set(event.pointerId, {
       x: event.clientX,
@@ -795,6 +946,21 @@ export function createController(canvas, uiRoot) {
     if (event.button === 0 || event.pointerType !== 'mouse') {
       const mm = renderer.pickMinimap?.(event.clientX, event.clientY);
       if (mm) {
+        const useRadarOverlay = mm.rect && mm.rect.w < 120 && (event.pointerType === 'touch' || isPortraitMobileViewport());
+        if (useRadarOverlay) {
+          dragState = {
+            type: 'minimap-tap',
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            lastX: event.clientX,
+            lastY: event.clientY,
+            totalDist: 0,
+            isMiddle: false,
+            pointerType: event.pointerType,
+          };
+          return;
+        }
         dragState = {
           type: 'minimap',
           pointerId: event.pointerId,
@@ -804,6 +970,7 @@ export function createController(canvas, uiRoot) {
           lastY: event.clientY,
           totalDist: 0,
           isMiddle: false,
+          pointerType: event.pointerType,
         };
         renderer.focusWorld?.(mm.worldPos);
         return;
@@ -821,6 +988,7 @@ export function createController(canvas, uiRoot) {
       lastY: event.clientY,
       totalDist: 0,
       isMiddle,
+      pointerType: event.pointerType,
     };
     if (isMiddle) canvas.style.cursor = 'grabbing';
   }
@@ -861,6 +1029,17 @@ export function createController(canvas, uiRoot) {
       dragState.lastX = event.clientX;
       dragState.lastY = event.clientY;
       dragState.totalDist += Math.hypot(dx, dy);
+      const threshold = (dragState.pointerType || event.pointerType) === 'touch'
+        ? DRAG_THRESHOLD_TOUCH
+        : DRAG_THRESHOLD_MOUSE;
+
+      if (dragState.type === 'minimap-tap') {
+        if (dragState.totalDist > threshold) {
+          dragState.type = 'pan';
+          renderer.panBy?.(event.clientX - dragState.startX, event.clientY - dragState.startY);
+        }
+        return;
+      }
 
       if (dragState.type === 'minimap') {
         const mm = renderer.pickMinimap?.(event.clientX, event.clientY);
@@ -868,7 +1047,7 @@ export function createController(canvas, uiRoot) {
         return;
       }
 
-      if (dragState.type === 'pending' && dragState.totalDist > DRAG_THRESHOLD) {
+      if (dragState.type === 'pending' && dragState.totalDist > threshold) {
         dragState.type = 'pan';
         canvas.style.cursor = 'grabbing';
         renderer.panBy?.(event.clientX - dragState.startX, event.clientY - dragState.startY);
@@ -882,9 +1061,10 @@ export function createController(canvas, uiRoot) {
     }
 
     if (state.paused) return;
+    if (event.pointerType === 'touch') return;
     try {
       const hit = renderer.pickTile(event.clientX, event.clientY, state);
-      state.ui.hoverTile = hit?.tile || null;
+      state.ui.hoverTile = state.ui.pendingTile || hit?.tile || null;
       if (hit?.inMinimap) {
         canvas.style.cursor = 'pointer';
       } else if (!state.player?.inBed) {
@@ -892,7 +1072,7 @@ export function createController(canvas, uiRoot) {
       } else {
         canvas.style.cursor = state.ui.buildMode
           ? (hit?.tile ? 'crosshair' : 'default')
-          : (hit?.buildingId ? 'pointer' : 'default');
+          : ((hit?.buildingId || hit?.isBed || hit?.isDoor || hit?.tile) ? 'pointer' : 'default');
       }
     } catch {
       /* ignore pointer mapping errors */
@@ -908,21 +1088,35 @@ export function createController(canvas, uiRoot) {
       /* ignore capture release errors */
     }
 
+    const wasPinch = gestureZoomed;
     activePointers.delete(event.pointerId);
     if (activePointers.size < 2) pinchState = null;
+    if (activePointers.size === 0 && wasPinch) {
+      lastPinchEndAt = nowMs();
+      gestureZoomed = false;
+    }
 
     if (dragState && dragState.pointerId === event.pointerId) {
+      const threshold = (dragState.pointerType || event.pointerType) === 'touch'
+        ? DRAG_THRESHOLD_TOUCH
+        : DRAG_THRESHOLD_MOUSE;
+      const tapMinimap = dragState.type === 'minimap-tap' && !isCancel && dragState.totalDist <= threshold;
       const shouldClick =
         !isCancel &&
         !dragState.isMiddle &&
         dragState.type === 'pending' &&
-        !gestureZoomed &&
-        dragState.totalDist <= DRAG_THRESHOLD &&
+        !wasPinch &&
+        (nowMs() - lastPinchEndAt >= PINCH_COOLDOWN_MS) &&
+        dragState.totalDist <= threshold &&
         (event.button === 0 || event.pointerType !== 'mouse');
       dragState = null;
       canvas.style.cursor = 'default';
       if (activePointers.size === 0) gestureZoomed = false;
 
+      if (tapMinimap && state.screen === 'game' && !state.paused && !isEndedPhase(state.phase)) {
+        actions.toggleRadar();
+        return;
+      }
       if (shouldClick && state.screen === 'game' && !state.paused && !isEndedPhase(state.phase)) {
         handleMapClick(event.clientX, event.clientY);
       }
@@ -967,6 +1161,20 @@ export function createController(canvas, uiRoot) {
     audio.unlock();
   }
 
+  function onVisibilityChange() {
+    if (typeof document !== 'undefined' && document.hidden) {
+      clearMoveKeys(true);
+      clearPointerInteractions();
+    }
+  }
+
+  function onWindowPointerDown(event) {
+    if (!event || !state) return;
+    const uiState = ensureUiState();
+    if (event.pointerType === 'touch') uiState.inputMode = 'touch';
+    else if (event.pointerType === 'mouse' && uiState.inputMode === 'touch') uiState.inputMode = 'pointer';
+  }
+
   function start() {
     renderer.resize();
     document.documentElement.dataset.reducedMotion = settings.reducedMotion ? 'true' : 'false';
@@ -977,10 +1185,12 @@ export function createController(canvas, uiRoot) {
     canvas.addEventListener('pointerleave', onPointerLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('contextmenu', onContextMenu);
+    window.addEventListener('pointerdown', onWindowPointerDown, true);
     window.addEventListener('resize', onResize);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
     lastFrame = nowMs();
@@ -999,10 +1209,12 @@ export function createController(canvas, uiRoot) {
     canvas.removeEventListener('pointerleave', onPointerLeave);
     canvas.removeEventListener('wheel', onWheel);
     canvas.removeEventListener('contextmenu', onContextMenu);
+    window.removeEventListener('pointerdown', onWindowPointerDown, true);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', onBlur);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('pointerdown', unlockAudio);
     window.removeEventListener('keydown', unlockAudio);
     ui.destroy?.();

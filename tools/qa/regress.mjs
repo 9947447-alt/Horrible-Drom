@@ -450,10 +450,18 @@ async function main() {
         const ov = await qa('overflow()');
         const cs2 = await qa('canvasStats()');
         const btn = await qa(`clickable('[data-menu="start"]')`);
+        const hudInfo = await hud();
         const menu = await page(`Boolean(document.querySelector('.screen--menu'))`);
         check(`菜单 ${w}x${h}：Canvas 尺寸匹配视口`, cs2.cssW === w && cs2.cssH === h, cs2);
         check(`菜单 ${w}x${h}：无滚动溢出`, !ov.overflowX && !ov.overflowY, ov);
-        check(`菜单 ${w}x${h}：开始守夜按钮可见可点`, menu && btn.visible && btn.inView && btn.hit, btn);
+        if (w === 844 && h === 390) {
+          check('菜单 844x390（横屏手机）显示“请竖屏守夜”提示', hudInfo.rotateTipVisible === true, hudInfo);
+        } else {
+          if (w === 390 && h === 844) {
+            check('菜单 390x844（竖屏手机）不显示旋屏提示', hudInfo.rotateTipVisible === false, hudInfo);
+          }
+          check(`菜单 ${w}x${h}：开始守夜按钮可见可点`, menu && btn.visible && btn.inView && btn.hit, btn);
+        }
         await shot(name);
       }
       await browser.setViewport(1440, 900, { mobile: false });
@@ -1295,20 +1303,23 @@ async function main() {
         const center = await qa('centerCoverage()');
         const pauseBtn = await qa(`clickable('[data-act="hud.pause"]')`);
         const dockCard = await qa(`clickable('.build-card[data-dock-build="acid"]')`);
+        const mobileBuildBtn = await qa(`clickable('[data-act="hud.openMobileBuild"]')`);
         const hudInfo = await hud();
         check(`对局 ${w}x${hgt}：Canvas 尺寸匹配视口`, cs.cssW === w && cs.cssH === hgt, { cssW: cs.cssW, cssH: cs.cssH });
         check(`对局 ${w}x${hgt}：无滚动溢出`, !ov.overflowX && !ov.overflowY, ov);
-        if (w >= 900) {
+        if (w === 844 && hgt === 390) {
+          check('横屏手机 844x390 显示“请竖屏守夜”提示', hudInfo.rotateTipVisible === true, hudInfo.rotateTipVisible);
+        } else if (w === 390 && hgt === 844) {
+          check('竖屏手机 390x844 不显示旋屏提示', hudInfo.rotateTipVisible === false, hudInfo.rotateTipVisible);
+          check(`对局 ${w}x${hgt}：中央 Canvas 未被遮挡（≥85%）`, center.ratio >= 0.85, center);
+          check(
+            `对局 ${w}x${hgt}：竖屏顶栏、暂停与底栏建造按钮可见可点`,
+            Boolean(hudInfo.clock) && pauseBtn.visible && pauseBtn.hit && mobileBuildBtn.visible && mobileBuildBtn.hit,
+            { clock: hudInfo.clock, pauseBtn, mobileBuildBtn },
+          );
+        } else {
           check(`对局 ${w}x${hgt}：中央 Canvas 未被遮挡（≥85%）`, center.ratio >= 0.85, center);
           check(`对局 ${w}x${hgt}：暂停按钮与建造卡可点`, pauseBtn.visible && pauseBtn.hit && dockCard.visible && dockCard.hit, { pauseBtn, dockCard });
-        } else {
-          note(`对局 ${w}x${hgt}：中央遮挡比 ${center.ratio}，block=${JSON.stringify(center.blockTags)}；暂停按钮可点=${pauseBtn.hit}；建造卡可点=${dockCard.hit}`);
-          check(`对局 ${w}x${hgt}：HUD 与建造栏仍可见`, Boolean(hudInfo.clock) && hudInfo.dockCards > 0, { clock: hudInfo.clock, dockCards: hudInfo.dockCards });
-        }
-        if (w === 390) {
-          check('竖屏 390x844 显示“请横屏守夜”提示', hudInfo.rotateTipVisible === true, hudInfo.rotateTipVisible);
-          await shot(name);
-          break;
         }
         await shot(name);
       }

@@ -3,7 +3,7 @@
 // 所有数值来自 state 与 content，只读 state，写操作一律走 call(actions)。
 
 import {
-  CONFIG, REACTIONS, ROOMMATE_NAMES, ROOMMATE_TRAITS, DAILY_LOOKUP, ROOMS,
+  CONFIG, FLOORPLAN, REACTIONS, ROOMMATE_NAMES, ROOMMATE_TRAITS, DAILY_LOOKUP, ROOMS,
   getDailyPlan, getBedUpgradeCost, getDoorUpgradeCost, getAcidStage, getBuildDef,
   getNightmare, getRoom, isNearRoomBed,
 } from '../content/index.js';
@@ -12,10 +12,10 @@ import {
   esc, fmtInt, fmtNum, fmtRate, fmtDuration, fmtSpan, fmtClock, fmtPct, clamp, num,
   difficultyOf, phaseLabel, costHtml, keycap, bedIncome, totalDreamIncome, reagentIncome,
   doorRepairCost, showerCooldownLeft, bedUpgradeGate,
-  disabledReasonForResource, eventIcon, damageTypeMeta,
+  disabledReasonForResource, eventIcon, damageTypeMeta, weaknessTags,
   isPlayerBoarded, buildingTypeLabel, reactionRequiresText,
 } from './kit.js';
-import { createDock } from './dock.js';
+import { createDock, createMobileBuildSheet, getBlindBoxUiInfo } from './dock.js';
 import { createInspector } from './inspector.js';
 
 const ACTIVE_STATUS = [
@@ -264,6 +264,8 @@ function buildHudSkeleton() {
       </div>
     </header>
 
+    <div class="hud-radio-strip" data-ref="radioStrip" hidden role="region" aria-label="舍友求援快报"></div>
+
     <div class="hud-prep" data-ref="prepRibbon" hidden>
       <span class="hud-prep__label" data-ref="prepLabel">布防中 · 00:30</span>
       <span class="hud-prep__bar"><i data-ref="prepBar"></i></span>
@@ -312,6 +314,35 @@ function buildHudSkeleton() {
 
     ${buildCorridorBar()}
 
+    <div class="hud-joystick" data-ref="joystick" hidden aria-label="走廊移动摇杆">
+      <div class="hud-joystick__zone" data-ref="joystickZone">
+        <span class="hud-joystick__ring" aria-hidden="true"></span>
+        <span class="hud-joystick__knob" data-ref="joystickKnob" aria-hidden="true"></span>
+        <span class="hud-joystick__label">拖动走位</span>
+      </div>
+    </div>
+
+    <div class="hud-mobile-bar" data-ref="mobileBar" hidden role="toolbar" aria-label="防线快捷操作">
+      <button type="button" class="btn btn--primary mobile-bar__build" data-act="hud.openMobileBuild" data-ref="mobileBuildBtn">
+        ${icon('grid', 'btn__ico', 16)}<span class="btn__label">建造</span>
+      </button>
+      <button type="button" class="btn btn--quiet mobile-bar__box" data-act="hud.quickBlindBox" data-ref="mobileBoxBtn">
+        ${icon('blind_box', 'btn__ico', 16)}<span class="mobile-bar__stack"><b class="btn__label">盲盒</b><small data-ref="mobileBoxMeta">80</small></span>
+      </button>
+      <button type="button" class="btn btn--quiet mobile-bar__fac" data-act="hud.quickBed" data-ref="mobileBedBtn">
+        ${icon('bed', 'btn__ico', 16)}<span class="mobile-bar__stack"><b class="btn__label" data-ref="mobileBedLabel">床 Lv.1</b><small data-ref="mobileBedMeta">可升</small></span>
+      </button>
+      <button type="button" class="btn btn--quiet mobile-bar__fac" data-act="hud.quickDoor" data-ref="mobileDoorBtn">
+        ${icon('door', 'btn__ico', 16)}<span class="mobile-bar__stack"><b class="btn__label" data-ref="mobileDoorLabel">门 Lv.1</b><small data-ref="mobileDoorMeta">100%</small></span>
+      </button>
+    </div>
+
+    <div class="hud-mobile-sheet-slot" data-ref="mobileSheetSlot">
+      <section class="mobile-sheet mobile-sheet--facility" data-ref="quickSheet" hidden role="region" aria-label="床位与房门快捷操作"></section>
+      <section class="mobile-sheet mobile-sheet--nm" data-ref="nmDetailSheet" hidden role="region" aria-label="梦魇详情"></section>
+      <section class="mobile-sheet mobile-sheet--radar" data-ref="radarSheet" hidden role="region" aria-label="楼层平面雷达"></section>
+    </div>
+
     <div class="hud-inspector-slot" data-ref="inspectorSlot"></div>
     <div class="hud-dock-slot" data-ref="dockSlot"></div>
     <div class="hud-drawer-scrim" data-act="hud.closeDrawers" aria-hidden="true"></div>
@@ -343,6 +374,13 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
   let lastStage = '';
   let lastBuildModeKey = '';
   let mobileHintDismissed = false;
+  let lastRadioStripKey = '';
+  let lastQuickSheetKey = '';
+  let lastNmDetailKey = '';
+  let lastRadarKey = '';
+  let lastTapSeq = 0;
+  let selectedNmId = null;
+  let joyPointerId = null;
 
   const dock = createDock({
     getState: () => state,
@@ -354,6 +392,23 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       if (typeof call === 'function') call('cancelBuild');
     },
   });
+  const mobileBuildSheet = createMobileBuildSheet({
+    getState: () => state,
+    notify,
+    onBuild: (type, options) => {
+      if (typeof call === 'function') call('startBuild', [type, options]);
+    },
+    onBuildAt: (type, options, tile) => {
+      if (typeof call === 'function') call('buildAt', [type, options, tile]);
+    },
+    onToggleContinuous: (flag) => {
+      if (typeof call === 'function') call('setContinuousBuild', [flag]);
+    },
+    onClose: () => {
+      if (state?.ui?.pendingTile) call('clearSelection');
+      else update(state);
+    },
+  });
   const inspector = createInspector({
     notify,
     onUpgrade: () => call('upgradeSelected'),
@@ -362,9 +417,107 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     onDeselect: () => call('selectBuilding', [null]),
   });
   if (refs.dockSlot) refs.dockSlot.appendChild(dock.el);
+  if (refs.mobileSheetSlot) refs.mobileSheetSlot.prepend(mobileBuildSheet.el);
   if (refs.inspectorSlot) refs.inspectorSlot.appendChild(inspector.el);
 
+  function isMobileUiMode(s) {
+    if (s?.ui?.inputMode === 'touch') return true;
+    if (typeof window === 'undefined') return false;
+    if (window.innerWidth <= 768 && window.innerHeight > window.innerWidth) return true;
+    return Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches);
+  }
+
+  function resetJoystick() {
+    joyPointerId = null;
+    if (refs.joystickZone) refs.joystickZone.classList.remove('is-active');
+    if (refs.joystickKnob) refs.joystickKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+    if (state && state.screen === 'game' && !state.player?.inBed && !state.paused && state.phase !== 'victory' && state.phase !== 'defeat' && state.phase !== 'result') {
+      call('setMoveInput', [0, 0]);
+    }
+  }
+
+  function updateJoystickFromPointer(clientX, clientY) {
+    const zone = refs.joystickZone;
+    if (!zone) return;
+    const rect = zone.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    const maxR = Math.max(28, rect.width * 0.36);
+    const deadzone = 7;
+    const clampedR = Math.min(maxR, dist);
+    const kx = dist > 1e-4 ? (dx / dist) * clampedR : 0;
+    const ky = dist > 1e-4 ? (dy / dist) * clampedR : 0;
+    if (refs.joystickKnob) {
+      refs.joystickKnob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0px)`;
+    }
+    if (dist < deadzone) {
+      call('setMoveInput', [0, 0]);
+    } else {
+      call('setMoveInput', [dx / dist, dy / dist]);
+    }
+  }
+
+  if (refs.joystickZone) {
+    refs.joystickZone.addEventListener('pointerdown', (event) => {
+      if (!state || state.screen !== 'game' || isPlayerBoarded(state) || state.paused) return;
+      event.preventDefault();
+      event.stopPropagation();
+      joyPointerId = event.pointerId;
+      refs.joystickZone.classList.add('is-active');
+      try { refs.joystickZone.setPointerCapture?.(event.pointerId); } catch { /* noop */ }
+      updateJoystickFromPointer(event.clientX, event.clientY);
+    });
+    refs.joystickZone.addEventListener('pointermove', (event) => {
+      if (joyPointerId !== event.pointerId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      updateJoystickFromPointer(event.clientX, event.clientY);
+    });
+    const endJoy = (event) => {
+      if (joyPointerId !== event.pointerId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        if (refs.joystickZone.hasPointerCapture?.(event.pointerId)) {
+          refs.joystickZone.releasePointerCapture(event.pointerId);
+        }
+      } catch { /* noop */ }
+      resetJoystick();
+    };
+    refs.joystickZone.addEventListener('pointerup', endJoy);
+    refs.joystickZone.addEventListener('pointercancel', endJoy);
+  }
+
   el.addEventListener('click', (event) => {
+    const nmCard = event.target.closest('[data-nm-id]');
+    if (nmCard) {
+      const nmId = nmCard.getAttribute('data-nm-id');
+      if (nmId && state) {
+        const found = (state.activeNightmares || []).find((n) => n && n.id === nmId);
+        if (found?.pos && isMobileUiMode(state)) {
+          selectedNmId = selectedNmId === nmId ? null : nmId;
+          if (selectedNmId) {
+            mobileBuildSheet.closeArm();
+            if (state.ui?.quickTarget || state.ui?.pendingTile || state.ui?.selectedBuildingId || state.ui?.radarOpen) {
+              call('clearSelection');
+            }
+          }
+          update(state);
+          return;
+        }
+      }
+    }
+    const radarPick = event.target.closest('[data-radar-world]');
+    if (radarPick) {
+      const [wx, wy] = String(radarPick.getAttribute('data-radar-world') || '').split(',').map(Number);
+      if (Number.isFinite(wx) && Number.isFinite(wy)) {
+        call('focusMinimapWorld', [{ x: wx, y: wy }]);
+      }
+      return;
+    }
     const node = event.target.closest('[data-act]');
     if (!node) return;
     const act = node.getAttribute('data-act');
@@ -377,7 +530,10 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       case 'hud.pause': if (typeof togglePause === 'function') togglePause(); break;
       case 'hud.codex': if (typeof openOverlay === 'function') openOverlay('help', 'nightmares'); break;
       case 'hud.settings': if (typeof openOverlay === 'function') openOverlay('settings'); break;
-      case 'hud.focusHome': call('focusHome'); break;
+      case 'hud.focusHome':
+        call('focusHome');
+        if (state?.ui?.radarOpen) call('toggleRadar', [false]);
+        break;
       case 'hud.boardBed': call('boardNearbyBed'); break;
       case 'hud.supportRequest': call('answerRoommateRequest', [true]); break;
       case 'hud.ignoreRequest': call('answerRoommateRequest', [false]); break;
@@ -388,6 +544,61 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       case 'hud.shower': call('useShower'); break;
       case 'hud.cancelBuild': call('cancelBuild'); break;
       case 'hud.deselect': call('selectBuilding', [null]); break;
+      case 'hud.openMobileBuild': {
+        selectedNmId = null;
+        if (state?.ui?.quickTarget || state?.ui?.pendingTile || state?.ui?.selectedBuildingId || state?.ui?.radarOpen) {
+          call('clearSelection');
+        }
+        mobileBuildSheet.openArm();
+        update(state);
+        break;
+      }
+      case 'hud.quickBlindBox': {
+        selectedNmId = null;
+        mobileBuildSheet.closeArm();
+        const info = getBlindBoxUiInfo(state);
+        if (info.freeCharges <= 0 && info.cooldown > 0.05) {
+          if (typeof notify === 'function') notify(`盲盒冷却中（还剩 ${Math.ceil(info.cooldown)} 秒）`, 'warn');
+          break;
+        }
+        const reason = disabledReasonForResource(state, info.cost);
+        if (reason) {
+          if (typeof notify === 'function') notify(reason, 'warn');
+          break;
+        }
+        call('startBuild', ['blind_box', {}]);
+        break;
+      }
+      case 'hud.quickBed':
+        selectedNmId = null;
+        mobileBuildSheet.closeArm();
+        call('inspectQuickTarget', [state?.ui?.quickTarget === 'bed' ? null : 'bed']);
+        break;
+      case 'hud.quickDoor':
+        selectedNmId = null;
+        mobileBuildSheet.closeArm();
+        call('inspectQuickTarget', [state?.ui?.quickTarget === 'door' ? null : 'door']);
+        break;
+      case 'hud.closeQuickTarget':
+        call('inspectQuickTarget', [null]);
+        break;
+      case 'hud.closeNmDetail':
+        selectedNmId = null;
+        update(state);
+        break;
+      case 'hud.focusNm': {
+        const target = (state?.activeNightmares || []).find((n) => n && n.id === selectedNmId);
+        if (target?.pos) call('focusMinimapWorld', [{ x: target.pos.x, y: target.pos.y }]);
+        selectedNmId = null;
+        update(state);
+        break;
+      }
+      case 'hud.closeRadar':
+        call('toggleRadar', [false]);
+        break;
+      case 'hud.radarOverview':
+        call('focusMinimapWorld', [{ x: (FLOORPLAN.width - 1) * 0.5, y: (FLOORPLAN.height - 1) * 0.5 }]);
+        break;
       case 'hud.toggleLeft': {
         const opened = el.classList.toggle('hud--left-open');
         if (opened) {
@@ -542,10 +753,23 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       const entry = s.rooms && s.rooms[r.id];
       return !entry || (!entry.locked && !entry.breached);
     }).length;
+    const touchUi = isMobileUiMode(s);
+    if (refs.corridorGuide) {
+      setText(
+        refs.corridorGuide,
+        touchUi
+          ? '左下摇杆 / 点地面跑向空宿舍 · 靠床点右侧「上床」'
+          : 'WASD / 点击地面前往空宿舍 · 靠近床位按 E 上床',
+      );
+    }
     if (refs.corridorAlert) {
-      let alertMsg = `点击空宿舍地面或使用 WASD 跑向空床位（余 ${emptyRooms}/${ROOMS.length} 间空房）。`;
+      let alertMsg = touchUi
+        ? `拖动左下摇杆或点空宿舍跑向床位（余 ${emptyRooms}/${ROOMS.length} 间空房）。`
+        : `点击空宿舍地面或使用 WASD 跑向空床位（余 ${emptyRooms}/${ROOMS.length} 间空房）。`;
       if (stageInfo.nearBedRoomId) {
-        alertMsg = `已靠近 ${getRoom(stageInfo.nearBedRoomId).number} 室冷凝床，按 E 或点击右侧按钮立即上床锁门！`;
+        alertMsg = touchUi
+          ? `已靠近 ${getRoom(stageInfo.nearBedRoomId).number} 室冷凝床，点右侧按钮立即上床锁门！`
+          : `已靠近 ${getRoom(stageInfo.nearBedRoomId).number} 室冷凝床，按 E 或点击右侧按钮立即上床锁门！`;
       } else if (s.phase === 'night') {
         alertMsg = `梦魇已从楼梯间上楼！请立刻冲进空宿舍上床（余 ${emptyRooms} 间），避免被正面撞上。`;
       } else if (stageInfo.prepRemain <= 5) {
@@ -556,14 +780,14 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     if (refs.corridorBoardBtn) {
       if (stageInfo.nearBedRoomId) {
         const numText = getRoom(stageInfo.nearBedRoomId).number;
-        setText(refs.corridorBoardLabel, `上床锁 ${numText} 室 (E)`);
+        setText(refs.corridorBoardLabel, touchUi ? `上床锁 ${numText} 室` : `上床锁 ${numText} 室 (E)`);
         setDisabled(refs.corridorBoardBtn, '');
       } else if (s.player && s.player.currentRoomId) {
         const curNum = getRoom(s.player.currentRoomId).number;
-        setText(refs.corridorBoardLabel, `前往 ${curNum} 床位 (E)`);
+        setText(refs.corridorBoardLabel, touchUi ? `前往 ${curNum} 床位` : `前往 ${curNum} 床位 (E)`);
         setDisabled(refs.corridorBoardBtn, '');
       } else {
-        setText(refs.corridorBoardLabel, '靠近床位按 E 上床');
+        setText(refs.corridorBoardLabel, touchUi ? '靠床一键上床' : '靠近床位按 E 上床');
         setDisabled(refs.corridorBoardBtn, '请先走到任意空宿舍内靠近冷凝床');
       }
     }
@@ -594,6 +818,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     const weakScreenReaderText = `弱点：${weakNames}${resistNames ? `；抗性：${resistNames}` : ''}`;
     const card = document.createElement('div');
     card.className = `nm${nm.secondary ? ' nm--secondary' : ''}`;
+    card.dataset.nmId = nm.id || '';
     card.style.setProperty('--nm-accent', accent);
     card.innerHTML = `
       <div class="nm__head">
@@ -1030,6 +1255,288 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     }
   }
 
+  function paintRadioStrip(s, stageInfo) {
+    const strip = refs.radioStrip;
+    if (!strip) return;
+    if (!stageInfo.boarded || !isMobileUiMode(s)) {
+      strip.hidden = true;
+      lastRadioStripKey = '';
+      return;
+    }
+    const list = (s.roommates || []).filter(Boolean);
+    const owner = list.find((mate) => mate.request && mate.alive !== false);
+    const request = owner && owner.request;
+    const remain = request ? Math.max(0, Math.ceil(num(request.expiresAt, 0) - num(s.now, 0))) : 0;
+    if (!request || remain <= 0) {
+      strip.hidden = true;
+      lastRadioStripKey = '';
+      return;
+    }
+    strip.hidden = false;
+    const reason = disabledReasonForResource(s, request.cost || {});
+    const key = `${owner.id}|${request.id || request.title}|${remain}|${reason ? 1 : 0}`;
+    if (key === lastRadioStripKey) return;
+    lastRadioStripKey = key;
+    strip.style.setProperty('--radio-accent', owner.color || '#ffc75a');
+    strip.innerHTML = `
+      <span class="hud-radio-strip__ico">${icon('radio', '', 15)}</span>
+      <span class="hud-radio-strip__text"><b>${esc(owner.name || '舍友')} 求援</b><small>${costHtml(request.cost || {})} · ${remain}s</small></span>
+      <div class="hud-radio-strip__actions">
+        <button type="button" class="btn btn--primary btn--xs${reason ? ' is-disabled' : ''}" data-act="hud.supportRequest" ${reason ? `aria-disabled="true" data-reason="${esc(reason)}"` : ''}>支援</button>
+        <button type="button" class="btn btn--quiet btn--xs" data-act="hud.ignoreRequest">忽略</button>
+      </div>`;
+  }
+
+  function paintQuickSheet(s, stageInfo) {
+    const sheet = refs.quickSheet;
+    if (!sheet) return;
+    const target = stageInfo.boarded && s?.ui ? s.ui.quickTarget : null;
+    if (target !== 'bed' && target !== 'door') {
+      sheet.hidden = true;
+      lastQuickSheetKey = '';
+      return;
+    }
+    sheet.hidden = false;
+    const vm = buildFacilityViewModel(s);
+    const player = s.player || {};
+    const { bed, door, shower } = vm;
+    const blindInfo = getBlindBoxUiInfo(s);
+    if (target === 'bed') {
+      const gateBlocked = Boolean(bed.gate && num(player.doorLevel, 1) < bed.gate.doorLevel);
+      const bedReason = bed.level >= bed.maxLevel
+        ? '冷凝床已达最高等级'
+        : (gateBlocked ? `需要先将气密门升至 Lv.${bed.gate.doorLevel}` : disabledReasonForResource(s, bed.cost));
+      const doorReason = !door.upgradeCost
+        ? '气密门已满级'
+        : (door.locked ? '臭气锁修中' : disabledReasonForResource(s, door.upgradeCost));
+      const key = `bed|${bed.level}|${door.level}|${Math.floor(num(player.dream))}|${Math.floor(num(player.reagent))}|${door.locked ? 1 : 0}|${blindInfo.regularCost.dream}`;
+      if (key === lastQuickSheetKey) return;
+      lastQuickSheetKey = key;
+      sheet.innerHTML = `
+        <div class="mobile-sheet__head">
+          <div class="mobile-sheet__heading">
+            <span class="mobile-sheet__ico">${icon('bed', '', 17)}</span>
+            <div class="mobile-sheet__titles">
+              <b>冷凝床 · Lv.${bed.level} / ${bed.maxLevel}</b>
+              <small>当前产出 ${fmtRate(bed.income)}/s${bed.level < bed.maxLevel ? ` · 下级 ${fmtRate(bed.nextIncome)}/s` : ' · 已满级'}</small>
+            </div>
+          </div>
+          <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeQuickTarget" aria-label="关闭床位菜单">${icon('close', '', 18)}</button>
+        </div>
+        <div class="mobile-sheet__stats">
+          <span>当前盲盒基准价 <b>${fmtInt(blindInfo.regularCost.dream)}</b> 梦能</span>
+          ${bed.gate ? `<span>下阶门槛 <b>需气密门 Lv.${bed.gate.doorLevel}</b></span>` : ''}
+        </div>
+        <div class="mobile-sheet__actions">
+          ${gateBlocked ? `
+            <button type="button" class="btn btn--ghost mobile-sheet__btn${doorReason ? ' is-disabled' : ''}" data-act="hud.doorUpgrade" ${doorReason ? `aria-disabled="true" data-reason="${esc(doorReason)}"` : ''}>
+              ${icon('door', 'btn__ico', 16)}<span class="btn__label">先升气密门 Lv.${door.level + 1}</span>
+              <span class="btn__cost">${costHtml(door.upgradeCost)}</span>
+            </button>` : ''}
+          <button type="button" class="btn btn--primary mobile-sheet__btn${bedReason ? ' is-disabled' : ''}" data-act="hud.bedUpgrade" ${bedReason ? `aria-disabled="true" data-reason="${esc(bedReason)}"` : ''}>
+            ${icon('upgrade', 'btn__ico', 16)}<span class="btn__label">${bed.level >= bed.maxLevel ? '已达最高级' : `升级冷凝床 Lv.${bed.level + 1}`}</span>
+            <span class="btn__cost">${bed.cost ? costHtml(bed.cost) : ''}</span>
+          </button>
+        </div>`;
+      return;
+    }
+
+    const upReason = !door.upgradeCost
+      ? '气密门已达最高等级'
+      : (door.locked ? '臭气锁修中：暂不可升级' : disabledReasonForResource(s, door.upgradeCost));
+    const repReason = door.hp >= door.maxHp
+      ? '气密门耐久已满'
+      : (door.locked ? '臭气锁修中：暂不可维修' : disabledReasonForResource(s, { dream: door.repairCost }));
+    const shwReason = !shower.ready
+      ? `喷淋冷却中（还剩 ${Math.ceil(shower.cooldown)} 秒）`
+      : (door.hp >= door.maxHp ? '气密门耐久完好，无需喷淋' : '');
+    const key = `door|${door.level}|${Math.round(door.hp)}|${door.maxHp}|${door.locked ? 1 : 0}|${Math.ceil(shower.cooldown)}|${Math.floor(num(player.dream))}|${Math.floor(num(player.reagent))}`;
+    if (key === lastQuickSheetKey) return;
+    lastQuickSheetKey = key;
+    sheet.innerHTML = `
+      <div class="mobile-sheet__head">
+        <div class="mobile-sheet__heading">
+          <span class="mobile-sheet__ico">${icon('door', '', 17)}</span>
+          <div class="mobile-sheet__titles">
+            <b>气密门 · Lv.${door.level} / ${door.maxLevel}</b>
+            <small>${door.locked ? '臭气锁修中，暂无法升级/维修' : `耐久 ${fmtInt(door.hp)} / ${fmtInt(door.maxHp)} · 自动回血`}</small>
+          </div>
+        </div>
+        <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeQuickTarget" aria-label="关闭房门菜单">${icon('close', '', 18)}</button>
+      </div>
+      <div class="mobile-sheet__hp">
+        <span class="bar bar--hp${door.pct <= 0.3 ? ' is-low' : ''}"><i class="bar__fill" style="--v:${(door.pct * 100).toFixed(1)}%"></i></span>
+        <b>${Math.round(door.pct * 100)}%</b>
+      </div>
+      <div class="mobile-sheet__actions mobile-sheet__actions--grid">
+        <button type="button" class="btn btn--primary mobile-sheet__btn${upReason ? ' is-disabled' : ''}" data-act="hud.doorUpgrade" ${upReason ? `aria-disabled="true" data-reason="${esc(upReason)}"` : ''}>
+          ${icon('upgrade', 'btn__ico', 15)}<span class="btn__label">${door.upgradeCost ? `升级 Lv.${door.level + 1}` : '已满级'}</span>
+          <span class="btn__cost">${door.upgradeCost ? costHtml(door.upgradeCost) : ''}</span>
+        </button>
+        <button type="button" class="btn btn--study mobile-sheet__btn${repReason ? ' is-disabled' : ''}" data-act="hud.repair" ${repReason ? `aria-disabled="true" data-reason="${esc(repReason)}"` : ''}>
+          ${icon('wrench', 'btn__ico', 15)}<span class="btn__label">维修</span>
+          <span class="btn__cost">${door.hp < door.maxHp ? costHtml({ dream: door.repairCost }) : ''}</span>
+        </button>
+        <button type="button" class="btn btn--cold mobile-sheet__btn${shwReason ? ' is-disabled' : ''}" data-act="hud.shower" ${shwReason ? `aria-disabled="true" data-reason="${esc(shwReason)}"` : ''}>
+          ${icon('shower', 'btn__ico', 15)}<span class="btn__label">${shower.ready ? '应急喷淋' : `冷却 ${Math.ceil(shower.cooldown)}s`}</span>
+        </button>
+      </div>`;
+  }
+
+  function paintNmDetailSheet(s) {
+    const sheet = refs.nmDetailSheet;
+    if (!sheet) return;
+    if (!selectedNmId) {
+      sheet.hidden = true;
+      lastNmDetailKey = '';
+      return;
+    }
+    const nm = (s.activeNightmares || []).find((n) => n && n.id === selectedNmId && n.state !== 'dead' && num(n.hp, 1) > 0);
+    if (!nm) {
+      selectedNmId = null;
+      sheet.hidden = true;
+      lastNmDetailKey = '';
+      return;
+    }
+    sheet.hidden = false;
+    const def = getNightmare(nm.type);
+    const key = `${nm.id}|${nm.level}|${Math.round(nm.hp)}|${nm.state}`;
+    if (key === lastNmDetailKey) return;
+    lastNmDetailKey = key;
+    const skillsHtml = (def.skills || []).map((sk) => {
+      const lit = num(nm.level, 1) >= sk.level;
+      return `<li class="nm-detail__sk${lit ? ' is-lit' : ''}"><span>Lv.${sk.level}</span><b>${esc(sk.name)}</b><small>${esc(sk.desc)}</small></li>`;
+    }).join('');
+    sheet.innerHTML = `
+      <div class="mobile-sheet__head">
+        <div class="mobile-sheet__heading">
+          <span class="mobile-sheet__ico" style="color:${esc(def.accent)}">${nightmarePortrait(def.id, '', 20)}</span>
+          <div class="mobile-sheet__titles">
+            <b>${esc(def.name)} · Lv.${num(nm.level, 1)}${nm.secondary ? '（增援）' : ''}</b>
+            <small>生命 ${fmtInt(Math.max(0, num(nm.hp)))} / ${fmtInt(Math.max(1, num(nm.maxHp, 1)))} · ${esc(def.mechanic)}</small>
+          </div>
+        </div>
+        <div class="mbuild-sheet__head-actions">
+          <button type="button" class="btn btn--quiet btn--xs" data-act="hud.focusNm">${icon('target', 'btn__ico', 13)}<span class="btn__label">追踪</span></button>
+          <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeNmDetail" aria-label="关闭梦魇详情">${icon('close', '', 18)}</button>
+        </div>
+      </div>
+      <div class="nm-detail__tags">${weaknessTags(def)}</div>
+      <ul class="nm-detail__skills">${skillsHtml}</ul>`;
+  }
+
+  function paintRadarSheet(s) {
+    const sheet = refs.radarSheet;
+    if (!sheet) return;
+    const open = Boolean(s?.ui?.radarOpen);
+    if (!open) {
+      sheet.hidden = true;
+      lastRadarKey = '';
+      return;
+    }
+    sheet.hidden = false;
+    const rooms = s.rooms || {};
+    const nmList = (s.activeNightmares || []).filter((n) => n && n.state !== 'dead' && num(n.hp, 1) > 0 && n.pos);
+    const key = [
+      s.roomId || '',
+      ROOMS.map((r) => `${r.id}:${rooms[r.id]?.ownerType || ''}:${rooms[r.id]?.breached ? 1 : 0}`).join(','),
+      nmList.map((n) => `${n.id}:${Math.round(n.pos.x)},${Math.round(n.pos.y)}`).join(','),
+      s.player?.pos ? `${Math.round(s.player.pos.x)},${Math.round(s.player.pos.y)}` : '',
+    ].join('|');
+    if (key === lastRadarKey) return;
+    lastRadarKey = key;
+
+    const w = FLOORPLAN.width || 68;
+    const h = FLOORPLAN.height || 46;
+    const roomRects = ROOMS.map((room) => {
+      const rs = rooms[room.id];
+      const isPlayer = rs?.ownerType === 'player' || (s.player?.inBed && s.player.roomId === room.id);
+      const isBreached = Boolean(rs?.breached);
+      const mate = !isPlayer && rs?.ownerType === 'roommate'
+        ? (s.roommates || []).find((rm) => rm && rm.id === rs.ownerId)
+        : null;
+      const stroke = isBreached ? '#ff6b57' : (isPlayer ? '#ffc75a' : (mate?.color || '#8c9aa8'));
+      const fill = isBreached ? 'rgba(255,107,87,0.22)' : (isPlayer ? 'rgba(255,199,90,0.24)' : (mate ? 'rgba(99,224,194,0.16)' : 'rgba(140,154,168,0.12)'));
+      const cx = room.origin.x + room.w * 0.5 - 0.5;
+      const cy = room.origin.y + room.h * 0.5 - 0.5;
+      return `
+        <g class="radar-room" data-radar-world="${cx.toFixed(1)},${cy.toFixed(1)}">
+          <rect x="${room.origin.x - 0.5}" y="${room.origin.y - 0.5}" width="${room.w}" height="${room.h}" rx="0.6" fill="${fill}" stroke="${stroke}" stroke-width="0.45" />
+          <text x="${cx}" y="${cy + 0.7}" text-anchor="middle" font-size="2.3" fill="#f3e7cf" font-weight="700">${esc(room.number)}</text>
+        </g>`;
+    }).join('');
+    const stairs = FLOORPLAN.stairs;
+    const stairsSvg = stairs ? `
+      <g class="radar-room" data-radar-world="${(stairs.x + stairs.w * 0.5).toFixed(1)},${(stairs.y + stairs.h * 0.5).toFixed(1)}">
+        <rect x="${stairs.x - 0.5}" y="${stairs.y - 0.5}" width="${stairs.w}" height="${stairs.h}" fill="rgba(16,20,28,0.9)" stroke="#cbbca2" stroke-width="0.4" />
+        <text x="${stairs.x + stairs.w * 0.5 - 0.5}" y="${stairs.y + stairs.h * 0.5 + 0.5}" text-anchor="middle" font-size="2.0" fill="#cbbca2">楼梯</text>
+      </g>` : '';
+    const nmDots = nmList.map((n) => `
+      <circle cx="${n.pos.x}" cy="${n.pos.y}" r="1.4" fill="#ff5a52" stroke="#140709" stroke-width="0.35" data-radar-world="${n.pos.x.toFixed(1)},${n.pos.y.toFixed(1)}" />`).join('');
+    const pDot = s.player?.pos ? `<circle cx="${s.player.pos.x}" cy="${s.player.pos.y}" r="1.3" fill="#ffc75a" stroke="#12100b" stroke-width="0.35" />` : '';
+
+    sheet.innerHTML = `
+      <div class="mobile-sheet__head">
+        <div class="mobile-sheet__heading">
+          <span class="mobile-sheet__ico">${icon('target', '', 17)}</span>
+          <div class="mobile-sheet__titles">
+            <b>楼层雷达 · 点击房间跳转视角</b>
+            <small>红点为活跃梦魇 · 金色为本房位置</small>
+          </div>
+        </div>
+        <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeRadar" aria-label="关闭雷达">${icon('close', '', 18)}</button>
+      </div>
+      <div class="radar-svg-wrap">
+        <svg class="radar-svg" viewBox="-0.5 -0.5 ${w} ${h}" role="img" aria-label="楼层平面雷达">${stairsSvg}${roomRects}${nmDots}${pDot}</svg>
+      </div>
+      <div class="radar-foot">
+        <button type="button" class="btn btn--primary btn--sm" data-act="hud.focusHome">${icon('home', 'btn__ico', 14)}<span class="btn__label">回到本房</span></button>
+        <button type="button" class="btn btn--quiet btn--sm" data-act="hud.radarOverview">${icon('expand', 'btn__ico', 14)}<span class="btn__label">全局视角</span></button>
+      </div>`;
+  }
+
+  function paintMobileBar(s, stageInfo) {
+    const bar = refs.mobileBar;
+    if (!bar) return;
+    const sheetActive = mobileBuildSheet.isOpen()
+      || Boolean(s?.ui?.pendingTile)
+      || Boolean(s?.ui?.quickTarget)
+      || Boolean(s?.ui?.selectedBuildingId)
+      || Boolean(s?.ui?.radarOpen)
+      || Boolean(selectedNmId);
+    const show = Boolean(stageInfo.boarded && isMobileUiMode(s) && !sheetActive);
+    bar.hidden = !show;
+    if (!show) return;
+
+    const vm = buildFacilityViewModel(s);
+    const { bed, door } = vm;
+    const box = getBlindBoxUiInfo(s);
+    if (refs.mobileBuildBtn) {
+      refs.mobileBuildBtn.classList.toggle('is-arming', Boolean(s?.ui?.buildMode));
+    }
+    if (refs.mobileBoxMeta) {
+      const text = box.freeCharges > 0
+        ? `免费×${box.freeCharges}`
+        : (box.cooldown > 0.05 ? `${Math.ceil(box.cooldown)}s` : `${fmtInt(box.cost.dream)}`);
+      setText(refs.mobileBoxMeta, text);
+    }
+    if (refs.mobileBoxBtn) {
+      refs.mobileBoxBtn.classList.toggle('is-free', box.freeCharges > 0);
+    }
+    if (refs.mobileBedLabel) setText(refs.mobileBedLabel, `床 Lv.${bed.level}`);
+    if (refs.mobileBedMeta) {
+      const gateBlocked = Boolean(bed.gate && num(s.player?.doorLevel, 1) < bed.gate.doorLevel);
+      const canUp = bed.cost && !gateBlocked && !disabledReasonForResource(s, bed.cost);
+      setText(refs.mobileBedMeta, bed.level >= bed.maxLevel ? '满级' : (gateBlocked ? `需门${bed.gate.doorLevel}` : (canUp ? '可升级' : `${fmtInt(bed.cost.dream)}`)));
+      if (refs.mobileBedBtn) refs.mobileBedBtn.classList.toggle('is-ready', Boolean(canUp));
+    }
+    if (refs.mobileDoorLabel) setText(refs.mobileDoorLabel, `门 Lv.${door.level}`);
+    if (refs.mobileDoorMeta) {
+      setText(refs.mobileDoorMeta, `${Math.round(door.pct * 100)}%`);
+      if (refs.mobileDoorBtn) refs.mobileDoorBtn.classList.toggle('is-danger', door.pct < 0.65 || door.locked);
+    }
+  }
+
   function paintReactions(s) {
     const active = (s.reactions || []).filter(Boolean);
     const activeIds = active.map((r) => r.id || r.name);
@@ -1127,6 +1634,12 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
   function update(nextState) {
     if (!nextState || typeof nextState !== 'object') return;
     state = nextState;
+    const tapSeq = Number(state?.ui?.canvasTapSeq) || 0;
+    if (tapSeq !== lastTapSeq) {
+      lastTapSeq = tapSeq;
+      mobileBuildSheet.closeArm();
+      selectedNmId = null;
+    }
     const stageInfo = deriveHudStage(state);
     applyStageVisibility(stageInfo);
     paintTop(state, stageInfo);
@@ -1135,6 +1648,18 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     paintCorridor(state, stageInfo);
     paintBanner(state, stageInfo);
     paintPrep(state, stageInfo);
+    paintRadioStrip(state, stageInfo);
+
+    const showJoy = Boolean(
+      !stageInfo.boarded
+      && !state.paused
+      && state.phase !== 'victory'
+      && state.phase !== 'defeat'
+      && state.phase !== 'result'
+      && isMobileUiMode(state),
+    );
+    if (refs.joystick) refs.joystick.hidden = !showJoy;
+    if (!showJoy && joyPointerId !== null) resetJoystick();
 
     if (stageInfo.boarded) {
       paintRoommates(state);
@@ -1143,7 +1668,19 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       paintFacilities(state);
       paintReactions(state);
       dock.update(state);
+      mobileBuildSheet.update(state);
+      paintQuickSheet(state, stageInfo);
+      paintNmDetailSheet(state);
+      paintRadarSheet(state);
+      paintMobileBar(state, stageInfo);
       inspector.update(state);
+    } else {
+      mobileBuildSheet.closeArm();
+      selectedNmId = null;
+      if (refs.quickSheet) refs.quickSheet.hidden = true;
+      if (refs.nmDetailSheet) refs.nmDetailSheet.hidden = true;
+      if (refs.radarSheet) refs.radarSheet.hidden = true;
+      if (refs.mobileBar) refs.mobileBar.hidden = true;
     }
 
     if (lastPhase !== state.phase) {
@@ -1163,6 +1700,24 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       }
       return false;
     }
+    if (state?.ui?.radarOpen) {
+      call('toggleRadar', [false]);
+      return true;
+    }
+    if (selectedNmId) {
+      selectedNmId = null;
+      update(state);
+      return true;
+    }
+    if (state?.ui?.quickTarget) {
+      call('inspectQuickTarget', [null]);
+      return true;
+    }
+    if (state?.ui?.pendingTile) {
+      call('clearSelection');
+      return true;
+    }
+    if (mobileBuildSheet.closeArm()) return true;
     if (dock.handleEscape()) return true;
     if (dock.isPopoverOpen()) return true;
     if (state && state.ui && state.ui.buildMode) {

@@ -620,16 +620,21 @@ function drawWallsAndOutlines(ctx, grid, worldW, worldH, tilePx) {
  */
 export function buildStaticFloorplanCanvas(floorplan = FLOORPLAN, { tilePx = STATIC_TILE_PX, dpr = 1 } = {}) {
   const safeTilePx = Math.max(8, Number(tilePx) || STATIC_TILE_PX);
-  const safeDpr = Math.max(1, Number(dpr) || 1);
+  const requestedDpr = Math.max(1, Number(dpr) || 1);
   const worldW = floorplan?.width || 68;
   const worldH = floorplan?.height || 46;
   const originX = 0.5 * safeTilePx;
   const originY = 0.5 * safeTilePx;
   const cssW = worldW * safeTilePx;
   const cssH = worldH * safeTilePx;
+  // 限制静态离屏底图总像素，防止移动端高 DPR 超出单张 Canvas 显存/像素上限。
+  const maxStaticPixels = 14_000_000;
+  const safeDpr = cssW * requestedDpr * cssH * requestedDpr > maxStaticPixels
+    ? Math.max(1, Math.sqrt(maxStaticPixels / (cssW * cssH)))
+    : requestedDpr;
 
-  const canvas = makeCanvas(cssW * safeDpr, cssH * safeDpr);
-  const ctx = canvas && canvas.getContext ? canvas.getContext('2d', { willReadFrequently: true }) : null;
+  const canvas = makeCanvas(Math.round(cssW * safeDpr), Math.round(cssH * safeDpr));
+  const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
   if (!ctx) {
     return { canvas, tilePx: safeTilePx, dpr: safeDpr, originX, originY, worldW, worldH };
   }
@@ -902,6 +907,22 @@ function drawRoomBedDynamic(ctx, view, state, room, meta, now, reducedMotion, ro
     });
   }
 
+  // 玩家点选床位时的快捷选中高亮框
+  if (playerOccupied && state?.ui?.quickTarget === 'bed') {
+    const pulse = reducedMotion ? 1 : 0.82 + 0.18 * Math.sin(now * 4);
+    sketchRect(ctx, topLeft.x - 1 * s, topLeft.y - 1 * s, bw + 2 * s, bh + 2 * s, {
+      color: '#ffc75a',
+      lineWidth: Math.max(1.6, 2.2 * s),
+      dash: [6 * s, 4 * s],
+      amp: 0.7 * s,
+      alpha: pulse,
+      now: animNow,
+      reducedMotion,
+      doublePass: false,
+      seed: seed + 63,
+    });
+  }
+
   // 占床者与等级角标（固定放在左上角，避免与字符层姓名冲突）
   if (playerOccupied) {
     const bedLvl = state?.player?.bedLevel || 1;
@@ -1088,13 +1109,25 @@ function drawRoomDoorDynamic(ctx, view, state, room, meta, now, simNow, reducedM
     }
 
     if (doorLevel) {
-      const lx = isVertical ? center.x : topLeft.x + tilePx * 0.14 - 10 * s;
-      const ly = isVertical ? center.y - halfW - 8 * s : center.y;
+      const lx = isVertical ? center.x : topLeft.x - 10 * s;
+      const ly = isVertical ? center.y - halfW - 8 * s : center.y - 2 * s;
       drawText(ctx, `门${doorLevel}`, lx, ly, {
         size: Math.max(8, 8.5 * s),
         color: INK.paper,
         weight: 700,
         stroke: 'rgba(8, 9, 12, 0.9)',
+      });
+    }
+    if (isPlayerRoom && state?.ui?.quickTarget === 'door') {
+      const pulse = reducedMotion ? 1 : 0.8 + 0.2 * Math.sin(now * 4.2);
+      sketchCircle(ctx, center.x, center.y, tilePx * 0.52, {
+        color: '#63e0c2',
+        lineWidth: Math.max(1.5, 2.1 * s),
+        dash: [5 * s, 3 * s],
+        alpha: pulse,
+        now: animNow,
+        reducedMotion,
+        seed: seed + 91,
       });
     }
     return;

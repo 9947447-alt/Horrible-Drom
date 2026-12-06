@@ -171,8 +171,13 @@ export function createFxSystem() {
     }
     if (space === 'door') {
       const meta = roomId ? getRoomFloorMeta(roomId) : null;
-      const anchor = meta?.doorPointWorld || state?.doorPoint || { x: 17, y: 11 };
-      const ox = Math.abs(item.x || 0) <= 2 ? (item.x || 0) * 0.4 : 0;
+      const doorPt = meta?.doorPointWorld || state?.doorPoint || { x: 17, y: 11 };
+      const outPt = meta?.doorOutsideWorld;
+      const anchor = item.kind === 'damage' && outPt
+        ? { x: lerp(doorPt.x, outPt.x, 0.72), y: lerp(doorPt.y, outPt.y, 0.72) }
+        : doorPt;
+      const spreadX = item.kind === 'damage' ? (hash01(item.id || item.bornAt || 1) - 0.5) * 0.55 : 0;
+      const ox = (Math.abs(item.x || 0) <= 2 ? (item.x || 0) * 0.4 : 0) + spreadX;
       const oy = Math.abs(item.y || 0) <= 2 ? (item.y || 0) * 0.4 : 0;
       return worldToScreen(view, anchor.x + ox, anchor.y + oy);
     }
@@ -182,8 +187,12 @@ export function createFxSystem() {
         const idx = Math.abs(Math.round(item.y || 0)) % visuals.length;
         const v = visuals[idx];
         const c = nightmareBodyCenter(v);
-        const spread = (hash01(String(item.id || '').length, 7) - 0.5) * 20 * ((view.tilePx || 48) / 48);
-        return { x: c.x + spread, y: c.y - v.radius * 0.9 };
+        const sc = (view.tilePx || 48) / 48;
+        const spread = (hash01(item.id || String(item.id || '').length, 7) - 0.5) * 34 * sc;
+        const offsetY = item.kind === 'damage'
+          ? (v.radius + 36 * sc)
+          : v.radius * 0.9;
+        return { x: c.x + spread, y: c.y - offsetY };
       }
       const n = state?.activeNightmares?.[0];
       if (n?.pos) return worldToScreen(view, n.pos.x, n.pos.y);

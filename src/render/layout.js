@@ -58,14 +58,25 @@ function resolveRoomDef(roomOrId) {
   return null;
 }
 
+function isPortraitMobile(cssW, cssH) {
+  const viewW = Math.max(1, finite(cssW, 1280));
+  const viewH = Math.max(1, finite(cssH, 720));
+  return viewH > viewW && viewW <= 768;
+}
+
 function computeSafeInsets(cssW, cssH) {
   const viewW = Math.max(1, finite(cssW, 1280));
   const viewH = Math.max(1, finite(cssH, 720));
+  if (isPortraitMobile(viewW, viewH)) {
+    const top = Math.min(112, Math.max(90, viewH * 0.13));
+    const bottom = Math.min(92, Math.max(72, viewH * 0.10));
+    return { top, bottom, left: 10, right: 10, viewW, viewH, portrait: true };
+  }
   const top = viewH < 520 ? Math.min(60, viewH * 0.14) : Math.min(84, viewH * 0.13);
   const bottom = viewH < 520 ? Math.min(92, viewH * 0.23) : Math.min(140, viewH * 0.21);
   const left = viewW >= 1000 ? 240 : Math.max(14, viewW * 0.04);
   const right = viewW >= 1000 ? 260 : Math.max(14, viewW * 0.04);
-  return { top, bottom, left, right, viewW, viewH };
+  return { top, bottom, left, right, viewW, viewH, portrait: false };
 }
 
 // ---------------- 相机纯函数 ----------------
@@ -123,14 +134,14 @@ export function clampCamera(cam, _cssW = 1280, _cssH = 720) {
  */
 export function computeRoomFitCamera(roomOrId, cssW = 1280, cssH = 720) {
   const room = resolveRoomDef(roomOrId) || getRoom('room-301');
-  const { top, bottom, left, right, viewW, viewH } = computeSafeInsets(cssW, cssH);
+  const { top, bottom, left, right, viewW, viewH, portrait } = computeSafeInsets(cssW, cssH);
   const minimap = computeMinimapRect(viewW, viewH);
-  const effectiveLeft = Math.max(left, minimap.x + minimap.w + 8);
+  const effectiveLeft = portrait ? left : Math.max(left, minimap.x + minimap.w + 8);
   const safeW = Math.max(120, viewW - effectiveLeft - right);
   const safeH = Math.max(120, viewH - top - bottom);
 
-  const spanW = room.w + 2;
-  const spanH = room.h + 3.2;
+  const spanW = portrait ? room.w + 1.15 : room.w + 2;
+  const spanH = portrait ? room.h + 2.4 : room.h + 3.2;
   const maxAutoZoom = Math.min(TILE.MAX_ZOOM, 1.75);
   const zoom = clamp(
     Math.min(safeW / (spanW * TILE.PX), safeH / (spanH * TILE.PX)),
@@ -188,7 +199,8 @@ export function stepCamera(cam, state, cssW = 1280, cssH = 720, dt = 1 / 60, red
       const pos = state?.player?.pos || FLOORPLAN.playerSpawn;
       next.targetX = finite(pos.x, FLOORPLAN.playerSpawn.x);
       next.targetY = finite(pos.y, FLOORPLAN.playerSpawn.y);
-      next.targetZoom = clamp(1.05, next.minZoom ?? TILE.MIN_ZOOM, next.maxZoom ?? TILE.MAX_ZOOM);
+      const roamZoom = isPortraitMobile(cssW, cssH) ? 0.80 : 1.05;
+      next.targetZoom = clamp(roamZoom, next.minZoom ?? TILE.MIN_ZOOM, next.maxZoom ?? TILE.MAX_ZOOM);
       next.mode = 'follow';
       next.followRoomId = null;
     }
@@ -289,7 +301,8 @@ export function focusHomeCamera(cam, state, cssW = 1280, cssH = 720, opts = {}) 
     const pos = state?.player?.pos || FLOORPLAN.playerSpawn;
     next.targetX = finite(pos.x, FLOORPLAN.playerSpawn.x);
     next.targetY = finite(pos.y, FLOORPLAN.playerSpawn.y);
-    next.targetZoom = clamp(1.05, next.minZoom, next.maxZoom);
+    const roamZoom = isPortraitMobile(cssW, cssH) ? 0.80 : 1.05;
+    next.targetZoom = clamp(roamZoom, next.minZoom, next.maxZoom);
     next.mode = 'follow';
     next.followRoomId = null;
   }
@@ -312,7 +325,9 @@ export function computeMinimapRect(cssW = 1280, cssH = 720) {
   const viewH = Math.max(1, finite(cssH, 720));
   const pad = Math.round(clamp(Math.min(viewW, viewH) * 0.014, 5, 11));
   const x = Math.round(clamp(viewW * 0.011, 4, 14));
-  const y = viewH < 480 ? 54 : 84;
+  const y = isPortraitMobile(viewW, viewH) && viewH >= 640
+    ? 102
+    : (viewH < 480 ? 54 : 84);
   const headerH = viewH < 480 ? 14 : 18;
   const maxRight = viewW * 0.245;
   const maxW = Math.max(24, Math.floor(maxRight - x));
@@ -422,7 +437,7 @@ export function createView({ cssW = 1280, cssH = 720, dpr = 1, camera = null, ro
 
   const minimapRect = Object.freeze(computeMinimapRect(viewW, viewH));
   const insets = computeSafeInsets(viewW, viewH);
-  const safeLeft = Math.max(insets.left, minimapRect.x + minimapRect.w + 8);
+  const safeLeft = insets.portrait ? insets.left : Math.max(insets.left, minimapRect.x + minimapRect.w + 8);
   const safeRight = Math.max(safeLeft + 1, viewW - insets.right);
   const safeTop = insets.top;
   const safeBottom = Math.max(safeTop + 1, viewH - insets.bottom);

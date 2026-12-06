@@ -75,13 +75,20 @@ function writeTutorialSeen(doc) {
 
 function criticalKey(state) {
   if (!state || state.screen !== 'game') return `${state && state.screen}|${state && state.difficulty}`;
-  const build = state.ui && state.ui.buildMode;
+  const uiState = state.ui || {};
+  const build = uiState.buildMode;
+  const pending = uiState.pendingTile;
   return [
     state.phase, state.paused ? 1 : 0,
     isPlayerBoarded(state) ? 1 : 0,
     state.player ? (state.player.currentRoomId || '') : '',
     build ? `${build.type}:${build.stage || ''}` : '',
-    state.ui ? state.ui.selectedBuildingId : '',
+    pending ? `${pending.x},${pending.y}` : '',
+    uiState.quickTarget || '',
+    uiState.radarOpen ? 1 : 0,
+    uiState.continuousBuild ? 1 : 0,
+    uiState.inputMode || '',
+    uiState.selectedBuildingId || '',
     state.acidUnlocked, state.difficulty, state.roomId,
     state.result ? `${state.result.outcome || ''}${state.result.grade || ''}` : '',
   ].join('|');
@@ -128,11 +135,11 @@ export function createUI(options = {}) {
     <div class="hd-screen-host" data-hd-screens></div>
     <div class="hd-overlay-host" data-hd-overlays hidden></div>
     <div class="hd-toasts" data-hd-toasts role="status" aria-live="polite" aria-atomic="false"></div>
-    <div class="hd-rotate-tip" role="status" aria-label="请横屏使用">
+    <div class="hd-rotate-tip" role="status" aria-label="请竖屏使用">
       <div class="hd-rotate-tip__card paper">
         <span class="hd-rotate-tip__icon">${icon('rotate', '', 40)}</span>
-        <b>请横屏守夜</b>
-        <p>旧宿舍的走廊是横向的。旋转设备后，房间与建造栏才能完整展开。</p>
+        <b>请竖屏守夜</b>
+        <p>手机端已专为竖屏设计。请将设备竖直握持，即可展开完整宿舍与建造菜单。</p>
       </div>
     </div>
     <div class="hd-boot" data-hd-boot role="status" aria-label="正在载入界面">

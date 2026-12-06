@@ -2,23 +2,21 @@
   "acceptanceCriteria": [],
   "acknowledgedSkips": [],
   "allowedChangeTypes": [
+    "implementation-only",
     "docs",
-    "guardrails-internal",
-    "other"
+    "tests"
   ],
   "allowedPaths": [
-    ".nojekyll",
+    "src/",
+    "styles/",
+    "tests/",
+    "tools/qa/",
+    "docs/",
     "README.md",
-    "AGENTS.md",
-    "docs/PROJECT_STATE.md",
-    "docs/PR_CHECKLIST.md",
-    "docs/RELEASE-1.0.md",
-    "docs/RELEASE-1.1.md",
     ".agent-guardrails/"
   ],
   "assumptions": [],
   "autoFilledFields": [
-    "evidence paths",
     "security requirements",
     "dependency requirements",
     "performance requirements",
@@ -28,7 +26,7 @@
   "continuityRequirements": [
     "Mention reuse targets and any deliberate continuity break in evidence."
   ],
-  "createdAt": "1792911081086",
+  "createdAt": "1796532222944",
   "dependencyRequirements": [
     "Mention new or upgraded packages, lockfile changes, and dependency impact explicitly."
   ],
@@ -42,16 +40,26 @@
   "expectedPublicSurfaceChanges": [],
   "expectedTestTargets": [],
   "intendedFiles": [
-    ".nojekyll",
-    "README.md",
-    "AGENTS.md",
-    "docs/PROJECT_STATE.md",
-    "docs/PR_CHECKLIST.md",
-    "docs/RELEASE-1.0.md",
-    "docs/RELEASE-1.1.md",
-    ".agent-guardrails/config.json",
-    ".agent-guardrails/task-contract.json",
-    ".agent-guardrails/evidence/current-task.md"
+    "src/app/controller.js",
+    "src/render/layout.js",
+    "src/render/index.js",
+    "src/render/room.js",
+    "src/render/buildings.js",
+    "src/render/characters.js",
+    "src/render/nightmares.js",
+    "src/render/selfcheck.mjs",
+    "src/ui/index.js",
+    "src/ui/hud.js",
+    "src/ui/dock.js",
+    "src/ui/inspector.js",
+    "src/ui/screens.js",
+    "src/ui/overlays.js",
+    "styles/base.css",
+    "styles/hud.css",
+    "styles/screens.css",
+    "styles/overlays.css",
+    "styles/responsive.css",
+    "tools/qa/regress.mjs"
   ],
   "intendedSymbols": [],
   "nfrRequirements": [],
@@ -65,9 +73,10 @@
   "productionProfile": "",
   "protectedPaths": [],
   "requiredCommands": [
-    "QA_URL=http://127.0.0.1:8788 npm test",
     "npm run check",
-    "node src/render/selfcheck.mjs"
+    "npm run check:production",
+    "node src/render/selfcheck.mjs",
+    "npm test"
   ],
   "requiresReviewNotes": false,
   "riskJustification": "",
@@ -80,7 +89,6 @@
   "session": {
     "archaeologyNotes": [],
     "autoFilledFields": [
-      "evidence paths",
       "security requirements",
       "dependency requirements",
       "performance requirements",
@@ -89,24 +97,25 @@
     ],
     "changedFiles": [],
     "contractSource": "preset-defaults",
-    "createdAt": "1792911081086",
+    "createdAt": "1796532222944",
     "evidencePathSuggested": ".agent-guardrails/evidence/current-task.md",
     "finishCheckHints": [
-      "Report the commands you actually ran: QA_URL=http://127.0.0.1:8788 npm test, npm run check, node src/render/selfcheck.mjs",
+      "Report the commands you actually ran: npm run check, npm run check:production, node src/render/selfcheck.mjs, npm test",
       "Keep the evidence note current: .agent-guardrails/evidence/current-task.md",
       "Finish with npx agent-guardrails check --review before handing off or merging."
     ],
     "nextActions": [
       "Implement the smallest change that fits the contract.",
-      "Run required commands: QA_URL=http://127.0.0.1:8788 npm test, npm run check, node src/render/selfcheck.mjs",
+      "Run required commands: npm run check, npm run check:production, node src/render/selfcheck.mjs, npm test",
       "Update evidence: .agent-guardrails/evidence/current-task.md",
       "Run npx agent-guardrails check --review before completing the task."
     ],
-    "repoRoot": "/Users/a0000/Developer/Horrible-Drom-release-1.1",
+    "repoRoot": "/Users/a0000/Developer/Horrible-Drom-v3-p2",
     "requiredCommandsSuggested": [
-      "QA_URL=http://127.0.0.1:8788 npm test",
       "npm run check",
-      "node src/render/selfcheck.mjs"
+      "npm run check:production",
+      "node src/render/selfcheck.mjs",
+      "npm test"
     ],
     "riskDimensions": {
       "continuityRequirements": [
@@ -127,12 +136,12 @@
     },
     "riskSignals": [],
     "selectedFiles": [],
-    "sessionId": "rust-plan-65111-1792911081086",
-    "taskRequest": "Publish v1.1.0 from frozen DS commit e2f979963d3027e8c3f502637d752ca6149e1651, integrating existing hosting/documentation history. Keep src, styles, index.html, package.json and tests byte-identical to DS. Preserve v1.0.0 tag and release/v1.0, deploy release/v1.1 after validation.",
+    "sessionId": "rust-plan-18028-1796532222944",
+    "taskRequest": "Mobile portrait compatibility, touch joystick, mobile-specialized build/facility sheets, nightmare head HUD, and unsupported landscape phone prompt",
     "version": 1
   },
   "smallestViableChange": "",
-  "task": "Publish v1.1.0 from frozen DS commit e2f979963d3027e8c3f502637d752ca6149e1651, integrating existing hosting/documentation history. Keep src, styles, index.html, package.json and tests byte-identical to DS. Preserve v1.0.0 tag and release/v1.0, deploy release/v1.1 after validation.",
+  "task": "Mobile portrait compatibility, touch joystick, mobile-specialized build/facility sheets, nightmare head HUD, and unsupported landscape phone prompt",
   "understandingRequirements": [
     "Explain the main tradeoffs so future maintainers can follow the change."
   ],

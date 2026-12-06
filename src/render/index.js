@@ -27,7 +27,7 @@ import {
   isPointInMinimap,
   minimapPointToWorld,
 } from './layout.js';
-import { FLOORPLAN, getRoom, getTargetWorldPos } from '../content/index.js';
+import { FLOORPLAN, TILE_TYPES, getRoom, getRoomFloorMeta, getTargetWorldPos } from '../content/index.js';
 import { buildStaticFloorplanCanvas, drawRoomsDynamic } from './room.js';
 import {
   drawPlacementHints,
@@ -48,7 +48,7 @@ export function createRenderer(canvas, options = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') {
     throw new Error('createRenderer(canvas): 需要有效的 <canvas> 元素');
   }
-  const ctx = canvas.getContext('2d', { alpha: true, willReadFrequently: true });
+  const ctx = canvas.getContext('2d', { alpha: true });
   if (!ctx) throw new Error('createRenderer: 无法获取 2D 上下文');
 
   const fx = createFxSystem();
@@ -58,6 +58,7 @@ export function createRenderer(canvas, options = {}) {
   let staticDpr = 0;
   let overlayCanvas = null;
   let overlayKey = '';
+  let offscreenIndicators = [];
 
   let lastState = null;
   let lastScreen = null;
@@ -216,6 +217,7 @@ export function createRenderer(canvas, options = {}) {
       reducedMotion,
       nightmareVisuals: [],
       targets: [],
+      offscreenTargets: [],
       pulses: null,
       repairLockUntil: 0,
     };
@@ -282,6 +284,7 @@ export function createRenderer(canvas, options = {}) {
     safeCall(() => drawCharacters(ctx, env));
     // 8. 梦魇与爪牙
     safeCall(() => drawNightmares(ctx, env));
+    offscreenIndicators = Array.isArray(env.offscreenTargets) ? env.offscreenTargets : [];
     // 9. 反应徽标与世界空间特效
     safeCall(() => drawReactionEmblems(ctx, env));
     safeCall(() => fx.drawWorld(ctx, env));
@@ -450,18 +453,54 @@ export function createRenderer(canvas, options = {}) {
         ? (s.buildings || []).find((b) => b && b.tile && b.tile.x === tile.x && b.tile.y === tile.y)
         : null;
 
+      let isDoor = Boolean(hit.isDoor);
+      let resolvedRoomId = hit.roomId || null;
+      if (
+        !isDoor &&
+        !tile &&
+        !building &&
+        s.player?.inBed &&
+        s.player?.roomId &&
+        hit.tileType !== TILE_TYPES.FLOOR
+      ) {
+        const meta = getRoomFloorMeta(s.player.roomId);
+        if (meta?.doorWallWorld && hit.world) {
+          const distToDoor = Math.hypot(hit.world.x - meta.doorWallWorld.x, hit.world.y - meta.doorWallWorld.y);
+          if (distToDoor <= 0.88) {
+            isDoor = true;
+            resolvedRoomId = s.player.roomId;
+          }
+        }
+      }
+
       return {
         world: hit.world,
         worldTile: hit.worldTile,
         tileType: hit.tileType,
-        roomId: hit.roomId || null,
+        roomId: resolvedRoomId,
         localTile: hit.localTile ? { x: hit.localTile.x, y: hit.localTile.y } : null,
         tile,
         buildingId: building ? building.id : null,
         isBed: Boolean(hit.isBed),
-        isDoor: Boolean(hit.isDoor),
+        isDoor,
         inMinimap: false,
       };
+    } catch {
+      return null;
+    }
+  }
+
+  function pickOffscreenIndicator(clientX, clientY) {
+    if (destroyed || !offscreenIndicators.length) return null;
+    try {
+      const css = clientToCss(clientX, clientY);
+      for (const item of offscreenIndicators) {
+        if (!item) continue;
+        if (Math.hypot(css.x - item.x, css.y - item.y) <= (item.r || 26)) {
+          return { id: item.id, worldPos: item.worldPos };
+        }
+      }
+      return null;
     } catch {
       return null;
     }
@@ -603,6 +642,7 @@ export function createRenderer(canvas, options = {}) {
     render,
     pickTile,
     pickMinimap,
+    pickOffscreenIndicator,
     panBy,
     zoomAt,
     focusWorld,

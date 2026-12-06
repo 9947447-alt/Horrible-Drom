@@ -24,7 +24,16 @@ import {
   dot,
 } from './paint.js';
 import { getNightmareLook } from './themes.js';
-import { FLOORPLAN, getNightmare, getRoomFloorMeta } from '../content/index.js';
+import { FLOORPLAN, getNightmare, getRoom, getRoomFloorMeta } from '../content/index.js';
+
+const WEAKNESS_COLORS = {
+  heat: '#ff9a5c',
+  cold: '#8fd8ff',
+  electric: '#ffe27a',
+  wind: '#9ee7d8',
+  corrosion: '#b8e37a',
+  physical: '#d9c9ad',
+};
 
 function getView(env) {
   return env?.view || env?.layout || { cssW: 1280, cssH: 720, camX: 18, camY: 12, zoom: 1, tilePx: 48 };
@@ -200,6 +209,10 @@ export function drawNightmares(ctx, env) {
     );
     drawNightmareEntity(ctx, v, now, reduced, Math.max(v.flash || 0, liveFlash));
   }
+
+  // 统一在顶层绘制可见梦魇头顶等级/血条/状态徽标（防重叠）与屏幕外追踪箭头
+  drawAllNightmareHuds(ctx, visuals, view, env);
+  drawOffscreenNightmareIndicators(ctx, visuals, view, state, env);
 }
 
 // ---------------- 小魇 / 爪牙绘制 ----------------
@@ -482,7 +495,6 @@ function drawEnragedCracks(ctx, v, look, s, now, reduced) {
 function drawNightmareEntity(ctx, v, now, reduced, flash = v.flash || 0) {
   const { n, x, y, angle, scale: s } = v;
   const look = getNightmareLook(n.type);
-  const def = getNightmare(n.type);
 
   ctx.save();
   if (v.hidden) {
@@ -549,10 +561,6 @@ function drawNightmareEntity(ctx, v, now, reduced, flash = v.flash || 0) {
   ctx.restore();
 
   drawStatusOverlays(ctx, v, s, now, reduced);
-
-  if (!v.hidden) {
-    drawNightmareHud(ctx, v, def, look, s);
-  }
 
   ctx.restore();
 }
@@ -1145,29 +1153,216 @@ function drawStatusOverlays(ctx, v, s, now, reduced) {
   }
 }
 
-function drawNightmareHud(ctx, v, def, look, s) {
-  const { x, y, radius, hpRatio, level } = v;
-  const barW = Math.max(36, 46 * s);
-  const barH = Math.max(4, 5 * s);
-  const topY = y - radius - 14 * s;
+function collectNightmareStatuses(v) {
+  const tags = [];
+  if (v.retreat) tags.push({ label: '退', color: '#ff8d6b' });
+  if (v.stunned) tags.push({ label: '晕', color: '#ffe27a' });
+  if (v.burning) tags.push({ label: '灼', color: '#ff9a5c' });
+  if (v.slowed) tags.push({ label: '冷', color: '#8fd8ff' });
+  if (v.shielded) tags.push({ label: '盾', color: '#b49bff' });
+  if (v.sundered && tags.length < 4) tags.push({ label: '破', color: '#d7e36b' });
+  return tags.slice(0, 4);
+}
+
+function drawNightmareHud(ctx, v, def, look, s, hudCenterY) {
+  const { x, y, hpRatio, level } = v;
+  const barW = clamp(58 * s, 48, 78);
+  const barH = clamp(6.5 * s, 5.5, 8.5);
+  const topY = hudCenterY;
+  const pct = Math.round(clamp(hpRatio, 0, 1) * 100);
+  const statuses = collectNightmareStatuses(v);
+  const weaknesses = Array.isArray(def?.weaknesses) ? def.weaknesses.slice(0, 3) : [];
 
   ctx.save();
-  roundRect(ctx, x - barW * 0.5, topY, barW, barH, 2 * s, 'rgba(8,10,16,0.92)');
+  // 若发生防重叠推开，画一条细引线连回本体上方
+  if (y - v.radius - 14 * s - topY > 6) {
+    ctx.strokeStyle = rgba(look.accent || '#f3e7cf', 0.45);
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, topY + barH + 2);
+    ctx.lineTo(x, y - v.radius - 4 * s);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // 血条底框 + 20% 撤退刻度 + 填充
+  roundRect(ctx, x - barW * 0.5, topY, barW, barH, 2.5 * s, 'rgba(8,10,16,0.94)');
   if (hpRatio > 0) {
     const fillColor = v.enraged ? '#ff6b57' : v.finalForm ? (look.finalGlow || look.edge) : look.accent;
     roundRect(ctx, x - barW * 0.5 + 1, topY + 1, Math.max(2, (barW - 2) * hpRatio), barH - 2, 1.5 * s, fillColor);
   }
-  ctx.strokeStyle = v.finalForm ? rgba(look.finalGlow || look.edge, 0.9) : 'rgba(243,231,207,0.68)';
-  ctx.lineWidth = Math.max(0.8, 1 * s);
+  // 20% 残血回巢阈值线
+  const retreatX = x - barW * 0.5 + barW * 0.2;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(retreatX, topY + 1);
+  ctx.lineTo(retreatX, topY + barH - 1);
+  ctx.stroke();
+
+  ctx.strokeStyle = v.finalForm ? rgba(look.finalGlow || look.edge, 0.95) : (v.enraged ? 'rgba(255,107,87,0.9)' : 'rgba(243,231,207,0.75)');
+  ctx.lineWidth = Math.max(0.9, 1.1 * s);
   ctx.strokeRect(x - barW * 0.5, topY, barW, barH);
 
-  const title = `Lv.${level} ${def?.short || v.n.type}`;
-  drawText(ctx, title, x, topY - 7.5 * s, {
-    size: clamp(10 * s, 9, 13),
-    weight: 700,
-    color: v.finalForm ? (look.finalGlow || '#f3e7cf') : '#f3e7cf',
-    stroke: 'rgba(8,10,16,0.92)',
-    strokeWidth: 3,
+  // 名称与等级胶囊 + 血条下方紧凑弱点属性点（避免横向挤压房门标签）
+  const shortName = def?.short || v.n?.type || '梦魇';
+  const title = `Lv.${level} ${shortName}${v.n?.secondary ? '·增' : ''}`;
+  const titleSize = clamp(11 * s, 10.5, 13.5);
+  const titleY = topY - 9 * s;
+  drawText(ctx, title, x, titleY, {
+    size: titleSize,
+    weight: 800,
+    color: v.finalForm ? (look.finalGlow || '#fff0c4') : (v.enraged ? '#ffb4ae' : '#f3e7cf'),
+    stroke: 'rgba(8,10,16,0.95)',
+    strokeWidth: 3.4,
   });
+
+  if (weaknesses.length) {
+    const dotY = topY + barH + 5.5;
+    for (let i = 0; i < weaknesses.length; i += 1) {
+      const wc = WEAKNESS_COLORS[weaknesses[i]] || '#f3e7cf';
+      dot(ctx, x + (i - (weaknesses.length - 1) * 0.5) * 7.5, dotY, 2.3, wc);
+    }
+  }
+
+  // 血量百分比标签（右侧紧贴）
+  drawText(ctx, `${pct}%`, x + barW * 0.5 + 14, topY + barH * 0.5 + 0.5, {
+    size: clamp(9.5 * s, 9.5, 11.5),
+    weight: 700,
+    color: v.enraged ? '#ff9388' : '#e5d9bf',
+    stroke: 'rgba(8,10,16,0.95)',
+    strokeWidth: 2.8,
+  });
+
+  // 状态微标带（灼/冷/晕/盾/退，排在标题上方）
+  if (statuses.length) {
+    const pillW = 14;
+    const pillH = 13;
+    const gap = 3;
+    const totalW = statuses.length * pillW + (statuses.length - 1) * gap;
+    const startX = x - totalW * 0.5;
+    const sy = titleY - 14;
+    for (let i = 0; i < statuses.length; i += 1) {
+      const st = statuses[i];
+      const px = startX + i * (pillW + gap);
+      roundRect(ctx, px, sy, pillW, pillH, 3, 'rgba(8,10,16,0.9)');
+      ctx.strokeStyle = rgba(st.color, 0.88);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px, sy, pillW, pillH);
+      drawText(ctx, st.label, px + pillW * 0.5, sy + pillH * 0.5 + 0.5, {
+        size: 9.5,
+        weight: 800,
+        color: st.color,
+      });
+    }
+  }
+
   ctx.restore();
+}
+
+function drawAllNightmareHuds(ctx, visuals, view) {
+  const placed = [];
+  for (const v of visuals) {
+    if (!v || v.hidden) continue;
+    const s = v.scale || 1;
+    const def = getNightmare(v.n?.type);
+    const look = getNightmareLook(v.n?.type);
+    const barW = clamp(58 * s, 48, 78) + 28;
+    const hudH = 38;
+    let topY = v.y - v.radius - 20 * s;
+
+    // 防双魇或多目标头顶标签重叠
+    for (let guard = 0; guard < 4; guard += 1) {
+      const hit = placed.find((box) => (
+        Math.abs(v.x - box.cx) < (barW + box.w) * 0.5
+        && topY < box.bottom + 4
+        && topY + hudH > box.top - 4
+      ));
+      if (!hit) break;
+      topY = hit.top - hudH - 5;
+    }
+    const minTop = (view?.safe?.y || 68) + 22;
+    topY = Math.max(minTop, topY);
+    placed.push({ cx: v.x, w: barW, top: topY - 22, bottom: topY + 14 });
+    drawNightmareHud(ctx, v, def, look, s, topY);
+  }
+}
+
+function drawOffscreenNightmareIndicators(ctx, visuals, view, state, env) {
+  if (!view || !state?.player?.inBed) return;
+  const cssW = view.cssW || 1280;
+  const cssH = view.cssH || 720;
+  const marginX = 34;
+  const minY = Math.max(76, (view.safe?.y || 76) + 18);
+  const maxY = Math.min(cssH - 98, (view.safe?.y || 76) + (view.safe?.h || cssH - 160) - 22);
+  const cx = cssW * 0.5;
+  const cy = (minY + maxY) * 0.5;
+
+  for (const v of visuals) {
+    if (!v || v.hidden || !v.n) continue;
+    if (v.x >= -10 && v.x <= cssW + 10 && v.y >= minY - 18 && v.y <= cssH - 48) {
+      continue;
+    }
+    const dx = v.x - cx;
+    const dy = v.y - cy;
+    const distLen = Math.hypot(dx, dy);
+    if (distLen < 1) continue;
+    const ux = dx / distLen;
+    const uy = dy / distLen;
+
+    const halfW = Math.max(40, cssW * 0.5 - marginX);
+    const halfH = Math.max(40, (maxY - minY) * 0.5);
+    const tx = Math.abs(ux) > 1e-4 ? halfW / Math.abs(ux) : Infinity;
+    const ty = Math.abs(uy) > 1e-4 ? halfH / Math.abs(uy) : Infinity;
+    const t = Math.min(tx, ty);
+    const px = clamp(cx + ux * t, marginX, cssW - marginX);
+    const py = clamp(cy + uy * t, minY, maxY);
+
+    const def = getNightmare(v.n.type);
+    const look = getNightmareLook(v.n.type);
+    const color = v.enraged ? '#ff6b57' : (look.accent || '#b49bff');
+    const targetRoom = v.n.targetRoomId ? getRoom(v.n.targetRoomId) : null;
+    const stateText = v.retreat
+      ? '回巢'
+      : (v.attacking && targetRoom ? `攻${targetRoom.number}` : '游荡');
+    const label = `Lv.${v.level} ${stateText}`;
+
+    ctx.save();
+    const w = 74;
+    const h = 24;
+    roundRect(ctx, px - w * 0.5, py - h * 0.5, w, h, 6, 'rgba(12,13,18,0.92)');
+    ctx.strokeStyle = rgba(color, 0.9);
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(px - w * 0.5, py - h * 0.5, w, h);
+
+    // 指向外侧梦魇的小三角箭头
+    const ang = Math.atan2(uy, ux);
+    const ax = px + Math.cos(ang) * (w * 0.5 - 6);
+    const ay = py + Math.sin(ang) * (h * 0.5 - 4);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(ax + Math.cos(ang) * 7, ay + Math.sin(ang) * 7);
+    ctx.lineTo(ax + Math.cos(ang + 2.35) * 5, ay + Math.sin(ang + 2.35) * 5);
+    ctx.lineTo(ax + Math.cos(ang - 2.35) * 5, ay + Math.sin(ang - 2.35) * 5);
+    ctx.closePath();
+    ctx.fill();
+
+    drawText(ctx, label, px - 4, py + 0.5, {
+      size: 10.5,
+      weight: 700,
+      color: '#f3e7cf',
+    });
+    ctx.restore();
+
+    if (Array.isArray(env?.offscreenTargets)) {
+      env.offscreenTargets.push({
+        id: v.n.id,
+        x: px,
+        y: py,
+        r: 40,
+        worldPos: { x: v.wx, y: v.wy },
+      });
+    }
+  }
 }

@@ -5,7 +5,8 @@ import {
   CONFIG, ACID_STAGES, SPECIAL_TOWERS, DEVICES, BLIND_BOX_DEF, REACTIONS,
   getBuildDef, getAcidStage, getAcidBuildCost, getAcidStats,
   getSpecialDef, getSpecialStats, getSpecialUpgradeCost,
-  getDeviceDef, getDeviceStats, getDeviceUpgradeCost, getBlindBoxCost, roman,
+  getDeviceDef, getDeviceStats, getDeviceUpgradeCost, getBlindBoxCost,
+  getRoom, getRoomFloorMeta, roman,
 } from '../content/index.js';
 import { icon } from './icons.js';
 import {
@@ -15,11 +16,36 @@ import {
 
 const HOTKEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 
+const DEVICE_SUBCATEGORY = {
+  dream_mine: 'economy',
+  analyzer: 'economy',
+  atm: 'economy',
+  catalyst: 'buff',
+  accelerator: 'buff',
+  prism_relay: 'buff',
+  condenser: 'control',
+  vent: 'control',
+  emp_beacon: 'control',
+  neutralizer: 'defense',
+  repair_bot: 'defense',
+  thorns_grid: 'defense',
+};
+
+export const MOBILE_DOCK_TABS = [
+  { id: 'tower', label: '炮台', icon: 'burst' },
+  { id: 'economy', label: '产能', icon: 'dream_mine' },
+  { id: 'buff', label: '增幅', icon: 'spark' },
+  { id: 'control', label: '控场', icon: 'snow' },
+  { id: 'defense', label: '护门', icon: 'shield' },
+  { id: 'blindbox', label: '盲盒', icon: 'blind_box' },
+];
+
 export function getDockCatalog() {
   const towers = [
     {
       type: 'acid',
       category: 'tower',
+      subCategory: 'tower',
       name: '酸系主炮',
       short: '酸系',
       icon: 'acid',
@@ -30,6 +56,7 @@ export function getDockCatalog() {
     ...SPECIAL_TOWERS.map((def, idx) => ({
       type: def.type,
       category: 'tower',
+      subCategory: 'tower',
       name: def.name,
       short: def.short || def.name,
       icon: def.icon || 'burst',
@@ -42,6 +69,7 @@ export function getDockCatalog() {
   const devices = DEVICES.filter((def) => def.buyable !== false).map((def, idx) => ({
     type: def.type,
     category: 'device',
+    subCategory: DEVICE_SUBCATEGORY[def.type] || 'economy',
     name: def.name,
     short: def.short || def.name,
     icon: def.icon || 'flask',
@@ -52,6 +80,7 @@ export function getDockCatalog() {
   const blindBox = {
     type: BLIND_BOX_DEF.type,
     category: 'blindbox',
+    subCategory: 'blindbox',
     name: BLIND_BOX_DEF.name,
     short: BLIND_BOX_DEF.short || '盲盒',
     icon: BLIND_BOX_DEF.icon || 'blind_box',
@@ -61,6 +90,62 @@ export function getDockCatalog() {
   };
   return towers.concat(devices, [blindBox]);
 }
+
+export function getCatalogBySubCategory(subCategory) {
+  return CATALOG.filter((item) => item.subCategory === subCategory);
+}
+
+export function getNeighborReactionSuggestions(state, tile) {
+  if (!state || !tile || !Number.isInteger(tile.x) || !Number.isInteger(tile.y)) return [];
+  const buildings = (state.buildings || []).filter((b) => b && b.tile);
+  const suggestions = [];
+  const seen = new Set();
+  const room = state.roomId ? getRoom(state.roomId) : null;
+  const meta = room ? getRoomFloorMeta(room.id) : null;
+
+  for (const def of REACTIONS) {
+    if (!def || !Array.isArray(def.requires)) continue;
+    if (def.id === 'neutralization_barrier') {
+      if (meta?.doorPointLocal) {
+        const dDoor = Math.hypot(tile.x - meta.doorPointLocal.x, tile.y - meta.doorPointLocal.y);
+        const range = Number(getDeviceStats('neutralizer', 1)?.range) || 2.8;
+        if (dDoor <= range + 1e-9 && !seen.has(`${def.id}:neutralizer`)) {
+          seen.add(`${def.id}:neutralizer`);
+          suggestions.push({
+            reactionId: def.id,
+            reactionName: def.name,
+            accent: def.accent || '#c7e8a8',
+            buildType: 'neutralizer',
+            buildName: '中和池',
+          });
+        }
+      }
+      continue;
+    }
+    const [aType, bType] = def.requires;
+    for (const b of buildings) {
+      const distTiles = Math.hypot(tile.x - b.tile.x, tile.y - b.tile.y);
+      const isCardinal = distTiles <= 1.05;
+      if (!isCardinal) continue;
+      const partner = b.type === aType ? bType : (b.type === bType ? aType : null);
+      if (!partner) continue;
+      const key = `${def.id}:${partner}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const partnerDef = partner === 'acid' ? { name: '酸系主炮' } : getBuildDef(partner);
+      suggestions.push({
+        reactionId: def.id,
+        reactionName: def.name,
+        accent: def.accent || '#ffc75a',
+        buildType: partner,
+        buildName: partnerDef?.name || partner,
+      });
+    }
+  }
+  return suggestions;
+}
+
+export { getBlindBoxUiInfo };
 
 function getBlindBoxUiInfo(state) {
   const bedLevel = Math.max(1, Number(state && state.player && state.player.bedLevel) || 1);
@@ -681,5 +766,267 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
       if (outsideHandler) document.removeEventListener('pointerdown', outsideHandler, true);
       outsideHandler = null;
     },
+  };
+}
+
+export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous, onClose, notify, getState }) {
+  const el = document.createElement('section');
+  el.className = 'mobile-sheet mbuild-sheet';
+  el.hidden = true;
+  el.setAttribute('role', 'region');
+  el.setAttribute('aria-label', '手机建造面板');
+  el.innerHTML = `
+    <div class="mobile-sheet__head mbuild-sheet__head">
+      <div class="mobile-sheet__heading">
+        <span class="mobile-sheet__ico">${icon('grid', '', 16)}</span>
+        <div class="mobile-sheet__titles">
+          <b data-ms-title>建造装置</b>
+          <small data-ms-sub>按用途分栏 · 点卡片立即选用</small>
+        </div>
+      </div>
+      <div class="mbuild-sheet__head-actions">
+        <button type="button" class="btn btn--quiet btn--xs mbuild-cont" data-ms-cont hidden aria-pressed="false">
+          ${icon('restart', 'btn__ico', 13)}<span class="btn__label">连续放置</span>
+        </button>
+        <button type="button" class="iconbtn mobile-sheet__close" data-ms-close aria-label="关闭建造面板">
+          ${icon('close', '', 18)}
+        </button>
+      </div>
+    </div>
+    <div class="mbuild-rxn" data-ms-rxn hidden></div>
+    <div class="mbuild-tabs" role="tablist" aria-label="建造细分分类">
+      ${MOBILE_DOCK_TABS.map((tab, idx) => `
+        <button type="button" class="mbuild-tab${idx === 0 ? ' is-active' : ''}" data-ms-tab="${esc(tab.id)}" role="tab" aria-selected="${idx === 0 ? 'true' : 'false'}">
+          <span class="mbuild-tab__ico">${icon(tab.icon, '', 14)}</span>
+          <span class="mbuild-tab__label">${esc(tab.label)}</span>
+        </button>`).join('')}
+    </div>
+    <div class="mbuild-stages" data-ms-stages hidden></div>
+    <div class="mbuild-grid" data-ms-grid></div>`;
+
+  const titleEl = el.querySelector('[data-ms-title]');
+  const subEl = el.querySelector('[data-ms-sub]');
+  const contBtn = el.querySelector('[data-ms-cont]');
+  const rxnEl = el.querySelector('[data-ms-rxn]');
+  const tabs = Array.from(el.querySelectorAll('[data-ms-tab]'));
+  const stagesEl = el.querySelector('[data-ms-stages]');
+  const gridEl = el.querySelector('[data-ms-grid]');
+
+  let activeSub = 'tower';
+  let selectedAcidStage = null;
+  let armOpen = false;
+  let state = null;
+  let lastRenderKey = '';
+
+  function currentState() {
+    return (typeof getState === 'function' ? getState() : state) || state;
+  }
+
+  function buildMobileCardHtml(item, s, stageChoice) {
+    const info = cardBuildInfo(item, s, stageChoice);
+    const reason = unavailableReason(item, s, stageChoice);
+    const title = item.type === 'acid' ? info.stageName : info.name;
+    const costNode = info.cost && (info.cost.dream || info.cost.reagent)
+      ? costHtml(info.cost)
+      : `<span class="cost cost--free">${item.type === 'blind_box' ? '免费开启' : '—'}</span>`;
+    return `
+      <button type="button" class="mbuild-card${reason ? ' is-poor' : ''}" data-mbuild-type="${esc(item.type)}"
+        data-reason="${esc(reason || '')}" style="--card-accent:${esc(info.accent)}"
+        aria-label="${esc(title)}，${esc(info.meta)}">
+        <span class="mbuild-card__top">
+          <span class="mbuild-card__ico">${icon(info.icon, '', 18)}</span>
+          <b class="mbuild-card__name">${esc(title)}</b>
+          ${info.badge ? `<span class="mbuild-card__badge">${esc(info.badge)}</span>` : ''}
+        </span>
+        <span class="mbuild-card__meta">${esc(info.meta)}</span>
+        <span class="mbuild-card__foot">
+          <span class="mbuild-card__cost">${costNode}</span>
+          ${reason ? `<span class="mbuild-card__reason">${esc(reason)}</span>` : ''}
+        </span>
+      </button>`;
+  }
+
+  function renderContent(s, pendingTile) {
+    const isTileMode = Boolean(pendingTile);
+    const stageChoice = resolveAcidStageChoice(s, selectedAcidStage);
+    const unlocked = Math.max(1, Math.min(ACID_STAGES.length, Number(s?.acidUnlocked) || 1));
+    const dream = Math.floor(Number(s?.player?.dream) || 0);
+    const reagent = Math.floor(Number(s?.player?.reagent) || 0);
+    const continuous = Boolean(s?.ui?.continuousBuild);
+    const buildingCount = (s?.buildings || []).length;
+    const cdSec = Math.ceil(Math.max(0, (Number(s?.player?.blindBoxReadyAt) || 0) - (Number(s?.now) || 0)));
+    const freeBoxes = Number(s?.player?.freeBlindBoxes) || 0;
+
+    const key = [
+      isTileMode ? `T:${pendingTile.x},${pendingTile.y}` : 'A',
+      activeSub,
+      stageChoice,
+      unlocked,
+      dream,
+      reagent,
+      continuous ? 1 : 0,
+      buildingCount,
+      cdSec,
+      freeBoxes,
+      Number(s?.player?.bedLevel) || 1,
+    ].join('|');
+    if (key === lastRenderKey) return;
+    lastRenderKey = key;
+
+    if (titleEl) {
+      titleEl.textContent = isTileMode ? `建造于 (${pendingTile.x}, ${pendingTile.y})` : '选择要放置的设施';
+    }
+    if (subEl) {
+      subEl.textContent = isTileMode ? '点选以下装置，立即放置到已选空格' : '选好设施后点击房间内任意空格建造';
+    }
+    if (contBtn) {
+      contBtn.hidden = isTileMode;
+      contBtn.classList.toggle('is-on', continuous);
+      contBtn.setAttribute('aria-pressed', continuous ? 'true' : 'false');
+    }
+
+    tabs.forEach((tab) => {
+      const on = tab.getAttribute('data-ms-tab') === activeSub;
+      tab.classList.toggle('is-active', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+
+    if (rxnEl) {
+      const suggestions = isTileMode ? getNeighborReactionSuggestions(s, pendingTile) : [];
+      if (suggestions.length) {
+        rxnEl.hidden = false;
+        rxnEl.innerHTML = `<span class="mbuild-rxn__label">${icon('spark', '', 13)} 邻格可触发</span>` + suggestions.slice(0, 3).map((sug) => `
+          <button type="button" class="mbuild-rxn__chip" data-ms-suggest="${esc(sug.buildType)}" style="--rxn-accent:${esc(sug.accent)}">
+            <b>${esc(sug.buildName)}</b><small>→ ${esc(sug.reactionName)}</small>
+          </button>`).join('');
+      } else {
+        rxnEl.hidden = true;
+        rxnEl.innerHTML = '';
+      }
+    }
+
+    if (stagesEl) {
+      if (activeSub === 'tower' && unlocked >= 2) {
+        stagesEl.hidden = false;
+        stagesEl.innerHTML = ACID_STAGES.slice(0, unlocked).map((st) => {
+          const on = st.stage === stageChoice;
+          const reason = disabledReasonForResource(s, st.buildCost);
+          return `
+            <button type="button" class="mbuild-stage-pill${on ? ' is-current' : ''}${reason ? ' is-poor' : ''}"
+              data-ms-acid="${st.stage}" style="--stage-accent:${esc(st.accent)}">
+              <span>${roman(st.stage)} · ${esc(st.short)}</span>
+              <b>${costText(st.buildCost).replace('梦能 ', '').replace(' · 试剂 ', '/')}</b>
+            </button>`;
+        }).join('');
+      } else {
+        stagesEl.hidden = true;
+        stagesEl.innerHTML = '';
+      }
+    }
+
+    if (gridEl) {
+      const items = getCatalogBySubCategory(activeSub);
+      gridEl.innerHTML = items.map((item) => buildMobileCardHtml(item, s, stageChoice)).join('');
+    }
+  }
+
+  el.addEventListener('click', (event) => {
+    const s = currentState();
+    if (event.target.closest('[data-ms-close]')) {
+      armOpen = false;
+      if (typeof onClose === 'function') onClose();
+      return;
+    }
+    if (event.target.closest('[data-ms-cont]')) {
+      if (typeof onToggleContinuous === 'function') {
+        onToggleContinuous(!Boolean(s?.ui?.continuousBuild));
+      }
+      return;
+    }
+    const tab = event.target.closest('[data-ms-tab]');
+    if (tab) {
+      const nextSub = tab.getAttribute('data-ms-tab');
+      if (nextSub && nextSub !== activeSub) {
+        activeSub = nextSub;
+        lastRenderKey = '';
+        renderContent(s, s?.ui?.pendingTile || null);
+      }
+      return;
+    }
+    const suggest = event.target.closest('[data-ms-suggest]');
+    if (suggest) {
+      const suggestType = suggest.getAttribute('data-ms-suggest');
+      const item = CATALOG.find((entry) => entry.type === suggestType);
+      if (item && item.subCategory) {
+        activeSub = item.subCategory;
+        lastRenderKey = '';
+        renderContent(s, s?.ui?.pendingTile || null);
+      }
+      return;
+    }
+    const acidPill = event.target.closest('[data-ms-acid]');
+    if (acidPill) {
+      selectedAcidStage = Number(acidPill.getAttribute('data-ms-acid')) || 1;
+      lastRenderKey = '';
+      renderContent(s, s?.ui?.pendingTile || null);
+      return;
+    }
+    const card = event.target.closest('[data-mbuild-type]');
+    if (card) {
+      const type = card.getAttribute('data-mbuild-type');
+      const reason = card.getAttribute('data-reason');
+      if (reason) {
+        if (typeof notify === 'function') notify(reason, 'warn');
+        return;
+      }
+      const pending = s?.ui?.pendingTile || null;
+      const options = type === 'acid' ? { stage: resolveAcidStageChoice(s, selectedAcidStage) } : {};
+      if (pending && typeof onBuildAt === 'function') {
+        armOpen = false;
+        onBuildAt(type, options, pending);
+      } else if (typeof onBuild === 'function') {
+        armOpen = false;
+        onBuild(type, options);
+      }
+    }
+  });
+
+  function openArm(preferredSub) {
+    if (preferredSub && MOBILE_DOCK_TABS.some((t) => t.id === preferredSub)) {
+      activeSub = preferredSub;
+    }
+    armOpen = true;
+    lastRenderKey = '';
+    update(currentState());
+  }
+
+  function closeArm() {
+    if (!armOpen) return false;
+    armOpen = false;
+    update(currentState());
+    return true;
+  }
+
+  function update(nextState) {
+    state = nextState || state;
+    const s = currentState();
+    const pending = s?.ui?.pendingTile || null;
+    if (pending) armOpen = false;
+    const shouldShow = Boolean(s?.player?.inBed && (pending || armOpen) && !s?.ui?.selectedBuildingId && !s?.ui?.quickTarget);
+    el.hidden = !shouldShow;
+    if (shouldShow) {
+      renderContent(s, pending);
+    } else {
+      lastRenderKey = '';
+    }
+  }
+
+  return {
+    el,
+    openArm,
+    closeArm,
+    isArmOpen: () => armOpen,
+    isOpen: () => !el.hidden,
+    update,
   };
 }

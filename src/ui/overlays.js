@@ -341,6 +341,15 @@ function operationsPanel(ctx) {
         <p class="ops-note">拖拽画布或滚轮缩放观察三楼全貌；点击左上角小地图可快速跳转视角。</p>
       </section>
       <section class="ops-card">
+        <h3>${icon('target', '', 16)} 手机竖屏手势</h3>
+        <ul class="ops-list ops-list--rules">
+          <li><span>走位</span><b>走廊期用左下虚拟摇杆，或点地面自动寻路并靠床一键上床</b></li>
+          <li><span>建造</span><b>点房内空格直接打开 6 分类建造网格；点底部「建造」支持连续放置</b></li>
+          <li><span>床门</span><b>点自己的冷凝床或气密门直接弹出快捷升级/维修/喷淋菜单</b></li>
+          <li><span>镜头</span><b>单指拖移、双指捏合缩放；轻点左上小地图可打开放大楼层雷达</b></li>
+        </ul>
+      </section>
+      <section class="ops-card">
         <h3>${icon('target', '', 16)} 守夜规则</h3>
         <ul class="ops-list ops-list--rules">
           <li><span>目标</span><b>击退本局全部梦魇（无天亮倒计时）</b></li>
@@ -520,7 +529,7 @@ function renderAbout(ctx) {
       </section>
       <section class="about-card">
         <h3>${icon('users', '', 16)} 制作</h3>
-        <p>个人原创项目 · v5.1</p>
+        <p>个人原创项目 · v6.0</p>
         <p>玩法骨架致敬经典“守门发育”类型，名称、美术、文案、数值与系统均为原创实现。</p>
       </section>
     </div>`;
@@ -793,13 +802,45 @@ const TUTORIAL_STEPS = [
   },
 ];
 
+const TUTORIAL_STEPS_MOBILE = [
+  {
+    icon: 'target', title: '未知抢房',
+    body: '熄灯前 30 秒与 5 名 AI 舍友同场抢房（留有 6 间空宿舍），用左下虚拟摇杆或点地面冲进空房，靠近床点「上床」锁门。',
+    note: '进房前完全看不到内部起始设施，上床瞬间随机揭晓（含 12 种稀有特殊设施）；抽到 N 级废品可直接拆除。',
+  },
+  {
+    icon: 'dream', title: '倍增发育',
+    body: '冷凝床 Lv.1–10 产梦能与升级均 2 倍递进，气密门 Lv.1–12 具备自动缓慢回血；点底栏「盲盒」可全池抽奖。',
+    note: '床升级前气密门需先达 2 / 4 / 5 / 7 / 8 / 10 / 11 级；盲盒冷却 12 秒且随床位翻倍定价。',
+  },
+  {
+    icon: 'grid', title: '点格直建',
+    body: '直接点房间空格即可弹出 6 类建造面板，也可点底栏「建造」选购；点击已建装置可看稀有度、升级、研究或拆除。',
+    note: '每个房间均有缺角与内隔断，选空格时面板上方会自动提示邻格可触发的反应链。',
+  },
+  TUTORIAL_STEPS[3],
+  {
+    icon: 'door', title: '防线与回血猎杀',
+    body: '梦魇残血会无限次退回楼梯间回血，可用灼烧（-40% 治疗）或在撤退途中拦截击杀！点床或门即可升级、维修与喷淋。',
+    note: '点左上小地图可展开整层雷达，点顶部梦魇条可看技能弱点；右上随时暂停或重看本手册。',
+  },
+];
+
+function isTouchTutorialContext(ctx) {
+  if (ctx?.state?.ui?.inputMode === 'touch') return true;
+  if (typeof window === 'undefined') return false;
+  if (window.innerWidth <= 768 && window.innerHeight > window.innerWidth) return true;
+  return Boolean(window.matchMedia?.('(hover: none), (pointer: coarse)')?.matches);
+}
+
 function renderTutorial(ctx) {
+  const steps = isTouchTutorialContext(ctx) ? TUTORIAL_STEPS_MOBILE : TUTORIAL_STEPS;
   let step = 0;
   const body = `
     <div class="tutorial">
       <div class="tutorial__art" data-tut-art>${icon('target', '', 44)}</div>
       <div class="tutorial__content">
-        <p class="tutorial__step" data-tut-step>第 1 / ${TUTORIAL_STEPS.length} 页</p>
+        <p class="tutorial__step" data-tut-step>第 1 / ${steps.length} 页</p>
         <h3 class="tutorial__title" data-tut-title></h3>
         <p class="tutorial__body" data-tut-body></p>
         <p class="tutorial__note" data-tut-note></p>
@@ -830,24 +871,24 @@ function renderTutorial(ctx) {
   const skipBtn = root.querySelector('[data-tut-skip]');
 
   function paint() {
-    const current = TUTORIAL_STEPS[step];
+    const current = steps[step];
     if (art) art.innerHTML = icon(current.icon, '', 44);
-    if (stepEl) stepEl.textContent = `第 ${step + 1} / ${TUTORIAL_STEPS.length} 页`;
+    if (stepEl) stepEl.textContent = `第 ${step + 1} / ${steps.length} 页`;
     if (titleEl) titleEl.textContent = current.title;
     if (bodyEl) bodyEl.textContent = current.body;
     if (noteEl) noteEl.textContent = current.note;
     if (dots) {
-      dots.innerHTML = TUTORIAL_STEPS.map((_, i) => `<i class="${i === step ? 'is-on' : ''}"></i>`).join('');
+      dots.innerHTML = steps.map((_, i) => `<i class="${i === step ? 'is-on' : ''}"></i>`).join('');
     }
     if (backBtn) backBtn.hidden = step === 0;
     if (nextBtn) {
       const label = nextBtn.querySelector('.btn__label') || nextBtn;
-      label.textContent = step === TUTORIAL_STEPS.length - 1 ? '开始布防' : '下一页';
+      label.textContent = step === steps.length - 1 ? '开始布防' : '下一页';
     }
   }
   backBtn.addEventListener('click', () => { if (step > 0) { step -= 1; paint(); } });
   nextBtn.addEventListener('click', () => {
-    if (step < TUTORIAL_STEPS.length - 1) { step += 1; paint(); }
+    if (step < steps.length - 1) { step += 1; paint(); }
     else ctx.closeOverlay();
   });
   skipBtn.addEventListener('click', () => ctx.closeOverlay());

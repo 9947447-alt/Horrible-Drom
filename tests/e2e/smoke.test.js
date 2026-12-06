@@ -9,9 +9,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { openBrowser, CHROME, sleepMs } from '../../tools/qa/browser.mjs';
-import { ROOMS, REACTIONS, SPECIAL_TOWERS, getRoomFloorMeta } from '../../src/content/index.js';
+import { ROOMS, REACTIONS, SPECIAL_TOWERS, TILE_TYPES, getFloorTile, getRoomFloorMeta } from '../../src/content/index.js';
+import { computeMinimapRect } from '../../src/render/layout.js';
 
 const META_301 = getRoomFloorMeta('room-301');
+const FLOOR_TILES_301 = [];
+{
+  const r301 = ROOMS.find((r) => r.id === 'room-301');
+  for (let y = 0; y < r301.h; y += 1) {
+    for (let x = 0; x < r301.w; x += 1) {
+      if (getFloorTile(META_301.origin.x + x, META_301.origin.y + y).type === TILE_TYPES.FLOOR) {
+        FLOOR_TILES_301.push({ x, y });
+      }
+    }
+  }
+}
 
 const BASE = process.env.QA_URL || 'http://127.0.0.1:8787';
 
@@ -321,6 +333,215 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
       assert.deepEqual(external, []);
       const bad = browser.responses.filter((r) => r.status >= 400);
       assert.deepEqual(bad, []);
+    });
+
+    await t.test('v6.0 手机端：横屏拦截 + 竖屏 390x844 全链路触控操作', async () => {
+      async function touchTap(x, y) {
+        await browser.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x, y, radiusX: 6, radiusY: 6, force: 1, id: 1 }],
+        });
+        await sleepMs(45);
+        await browser.send('Input.dispatchTouchEvent', {
+          type: 'touchEnd',
+          touchPoints: [],
+        });
+        await sleepMs(180);
+      }
+
+      async function touchTapSelector(selector) {
+        const pt = await browser.evalJs(`(() => {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          if (!el) return null;
+          const st = getComputedStyle(el);
+          if (st.display === 'none' || st.visibility === 'hidden') return null;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) return null;
+          return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+        })()`);
+        assert.ok(pt, `未找到可触控元素: ${selector}`);
+        await touchTap(pt.x, pt.y);
+      }
+
+      // 1) 横屏手机 844x390 展示“请竖屏守夜”阻止提示
+      await browser.evalJs(`window.__HORRIBLE_DORM.goMenu(); true`);
+      await browser.waitFor(`Boolean(document.querySelector('.screen--menu'))`, { timeout: 4000 });
+      await browser.setViewport(844, 390, { mobile: true });
+      const landscapeTip = await browser.evalJs(`(() => {
+        const el = document.querySelector('.hd-rotate-tip');
+        if (!el) return null;
+        return { display: getComputedStyle(el).display, text: el.textContent.trim() };
+      })()`);
+      assert.equal(landscapeTip?.display, 'flex');
+      assert.ok(landscapeTip?.text.includes('请竖屏守夜'), `横屏提示文本应包含请竖屏守夜: ${landscapeTip?.text}`);
+
+      // 2) 切回竖屏 390x844 完整走菜单 -> 选房 -> 走廊摇杆走位
+      await browser.setViewport(390, 844, { mobile: true });
+      const portraitMenu = await browser.evalJs(`(() => {
+        const tip = document.querySelector('.hd-rotate-tip');
+        return {
+          tipDisplay: tip ? getComputedStyle(tip).display : null,
+          overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      })()`);
+      assert.equal(portraitMenu.tipDisplay, 'none');
+      assert.equal(portraitMenu.overflowX, false);
+
+      await touchTapSelector('[data-menu="start"]');
+      await browser.waitFor(`Boolean(document.querySelector('[data-diff-rooms]'))`, { timeout: 4000 });
+      await touchTapSelector('[data-diff-rooms]');
+      await browser.waitFor(`Boolean(document.querySelector('.screen--room'))`, { timeout: 4000 });
+
+      const roomGridCols = await browser.evalJs(`(() => {
+        const cards = [...document.querySelectorAll('.room-card')];
+        if (cards.length < 2) return null;
+        const r0 = cards[0].getBoundingClientRect();
+        const r1 = cards[1].getBoundingClientRect();
+        return { count: cards.length, colGap: r1.left - r0.left, sameRow: Math.abs(r1.top - r0.top) < 8 };
+      })()`);
+      assert.equal(roomGridCols.count, ROOMS.length);
+      assert.ok(roomGridCols.sameRow && roomGridCols.colGap > 80, '竖屏选房应呈现双列网格');
+
+      await touchTapSelector('[data-room-pick="room-301"]');
+      await touchTapSelector('[data-room-confirm]');
+      await browser.waitFor(`window.__HORRIBLE_DORM.state.screen === 'game'`, { timeout: 5000 });
+      if (await browser.evalJs(`Boolean(document.querySelector('[data-tut-skip]'))`)) {
+        await touchTapSelector('[data-tut-skip]');
+        await browser.waitFor(`!document.querySelector('.panel--tutorial')`, { timeout: 3000 });
+      }
+
+      // 3) 走廊阶段：验证虚拟摇杆真实触控走位 + 触屏模式
+      await browser.evalJs(`window.__HORRIBLE_DORM.startRun(null, 'normal', { autoBed: false }); true`);
+      await sleepMs(220);
+      const joyRect = await browser.evalJs(`(() => {
+        const z = document.querySelector('.hud-joystick__zone');
+        if (!z) return null;
+        const r = z.getBoundingClientRect();
+        return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5, hidden: document.querySelector('.hud-joystick').hidden };
+      })()`);
+      assert.ok(joyRect && joyRect.hidden === false, '竖屏走廊阶段应显示虚拟摇杆');
+      const pos0 = await browser.evalJs(`({ ...window.__HORRIBLE_DORM.state.player.pos })`);
+      await browser.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: joyRect.x, y: joyRect.y, radiusX: 8, radiusY: 8, force: 1, id: 2 }],
+      });
+      for (let i = 1; i <= 5; i += 1) {
+        await browser.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: joyRect.x + i * 7, y: joyRect.y - i * 3, radiusX: 8, radiusY: 8, force: 1, id: 2 }],
+        });
+        await sleepMs(45);
+      }
+      await sleepMs(220);
+      await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleepMs(120);
+      const afterJoy = await browser.evalJs(`({
+        pos: { ...window.__HORRIBLE_DORM.state.player.pos },
+        inputMode: window.__HORRIBLE_DORM.state.ui?.inputMode,
+      })`);
+      assert.ok(
+        Math.hypot(afterJoy.pos.x - pos0.x, afterJoy.pos.y - pos0.y) > 0.3,
+        `虚拟摇杆拖动应产生位移: before=${JSON.stringify(pos0)} after=${JSON.stringify(afterJoy.pos)}`,
+      );
+      assert.equal(afterJoy.inputMode, 'touch');
+
+      // 4) 进入 301 上床守夜，检查竖屏双层顶栏与底部快捷栏
+      await browser.evalJs(`window.__HORRIBLE_DORM.startRun('room-301', 'normal', { autoBed: true }); window.__HORRIBLE_DORM.setDream(2500); window.__HORRIBLE_DORM.setReagent(800); window.__HORRIBLE_DORM.focusHome({ immediate: true }); true`);
+      await sleepMs(260);
+
+      const defendMetrics = await browser.evalJs(`(() => {
+        const dock = document.querySelector('.dock');
+        const bar = document.querySelector('.hud-mobile-bar');
+        const top = document.querySelector('.hud-top');
+        return {
+          dockDisplay: dock ? getComputedStyle(dock).display : null,
+          barDisplay: bar ? getComputedStyle(bar).display : null,
+          barHidden: bar ? bar.hidden : true,
+          topHeight: top ? top.getBoundingClientRect().height : 999,
+          overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      })()`);
+      assert.equal(defendMetrics.dockDisplay, 'none', '竖屏防守态应隐藏桌面 Dock');
+      assert.equal(defendMetrics.barDisplay, 'grid', '竖屏防守态应显示底部快捷栏');
+      assert.equal(defendMetrics.barHidden, false);
+      assert.ok(defendMetrics.topHeight <= 112, `竖屏 2 行顶栏高度不应超过 112px，实际 ${defendMetrics.topHeight}`);
+      assert.equal(defendMetrics.overflowX, false);
+
+      // 5) 点房内空格子 -> 打开 6 类建造面板 -> 建造后自动收起
+      const roomTiles = await browser.evalJs(`(() => {
+        const s = window.__HORRIBLE_DORM.state;
+        const layout = window.__HORRIBLE_DORM.renderer.getLayout();
+        const occupied = new Set((s.buildings || []).map((b) => b.tile.x + ',' + b.tile.y));
+        const pts = [];
+        for (const t of ${JSON.stringify(FLOOR_TILES_301)}) {
+          if (occupied.has(t.x + ',' + t.y)) continue;
+          const sc = layout.projectTile(t.x, t.y);
+          if (sc.x > 40 && sc.x < 350 && sc.y > 135 && sc.y < 690) {
+            pts.push({ x: t.x, y: t.y, sx: sc.x, sy: sc.y });
+          }
+        }
+        return pts;
+      })()`);
+      assert.ok(roomTiles.length >= 2, `room-301 应至少有 2 个屏幕安全区空格: ${roomTiles.length}`);
+      const count0 = await browser.evalJs(`window.__HORRIBLE_DORM.state.buildings.length`);
+      await touchTap(roomTiles[0].sx, roomTiles[0].sy);
+      await browser.waitFor(`(() => { const el = document.querySelector('.mbuild-sheet'); return el && !el.hidden; })()`, { timeout: 3000 });
+      assert.equal(await browser.evalJs(`document.querySelectorAll('.mbuild-tab').length`), 6);
+
+      await touchTapSelector('[data-ms-tab="defense"]');
+      await touchTapSelector('[data-ms-tab="tower"]');
+      await touchTapSelector('[data-mbuild-type="acid"]');
+      await sleepMs(180);
+      assert.equal(await browser.evalJs(`window.__HORRIBLE_DORM.state.buildings.length`), count0 + 1);
+      assert.equal(await browser.evalJs(`(() => { const el = document.querySelector('.mbuild-sheet'); return !el || el.hidden; })()`), true, '点空格建造后应立即自动收起面板');
+
+      // 6) 底栏[建造] + 连续放置开关 -> 连建后保持建造模式 -> 取消
+      await touchTapSelector('[data-act="hud.openMobileBuild"]');
+      await browser.waitFor(`(() => { const el = document.querySelector('.mbuild-sheet'); return el && !el.hidden; })()`, { timeout: 3000 });
+      await touchTapSelector('[data-ms-cont]');
+      await touchTapSelector('[data-ms-tab="economy"]');
+      await touchTapSelector('[data-mbuild-type="analyzer"]');
+      await browser.waitFor(`(() => { const b = document.querySelector('.hud-banner'); return b && !b.hidden; })()`, { timeout: 3000 });
+      await touchTap(roomTiles[1].sx, roomTiles[1].sy);
+      await sleepMs(180);
+      assert.equal(await browser.evalJs(`window.__HORRIBLE_DORM.state.buildings.length`), count0 + 2);
+      assert.equal(await browser.evalJs(`(() => { const b = document.querySelector('.hud-banner'); return Boolean(b && !b.hidden); })()`), true, '开启连续放置后应保留当前建造模式');
+      await touchTapSelector('[data-act="hud.cancelBuild"]');
+
+      // 7) 点门 / 点床直达快捷菜单并升级（先升门再升床，确保不触发等级门槛）
+      const doorPt = await browser.evalJs(`window.__HORRIBLE_DORM.renderer.getLayout().worldToScreen(${META_301.doorWallWorld.x}, ${META_301.doorWallWorld.y})`);
+      await touchTap(doorPt.x, doorPt.y);
+      await browser.waitFor(`(() => { const el = document.querySelector('.mobile-sheet--facility'); return el && !el.hidden; })()`, { timeout: 3000 });
+      await touchTapSelector('.mobile-sheet--facility [data-act="hud.doorUpgrade"]');
+      assert.equal(await browser.evalJs(`window.__HORRIBLE_DORM.state.player.doorLevel`), 2);
+      await touchTapSelector('.mobile-sheet--facility [data-act="hud.closeQuickTarget"]');
+
+      const bedPt = await browser.evalJs(`window.__HORRIBLE_DORM.renderer.getLayout().worldToScreen(${META_301.bedCenterWorld.x}, ${META_301.bedCenterWorld.y})`);
+      await touchTap(bedPt.x, bedPt.y);
+      await browser.waitFor(`(() => { const el = document.querySelector('.mobile-sheet--facility'); return el && !el.hidden; })()`, { timeout: 3000 });
+      await touchTapSelector('.mobile-sheet--facility [data-act="hud.bedUpgrade"]');
+      assert.equal(await browser.evalJs(`window.__HORRIBLE_DORM.state.player.bedLevel`), 2);
+      await touchTapSelector('.mobile-sheet--facility [data-act="hud.closeQuickTarget"]');
+
+      // 8) 点小地图展开放大平面雷达
+      const mm = computeMinimapRect(390, 844);
+      await touchTap(mm.x + mm.w * 0.5, mm.y + mm.h * 0.5);
+      await browser.waitFor(`(() => { const el = document.querySelector('.mobile-sheet--radar'); return el && !el.hidden; })()`, { timeout: 3000 });
+      assert.ok(await browser.evalJs(`document.querySelectorAll('.radar-room').length`) >= 6);
+      await touchTapSelector('[data-act="hud.closeRadar"]');
+
+      // 9) 唤醒梦魇后点击顶部梦魇卡打开完整技能弱点抽屉
+      await browser.evalJs(`window.__HORRIBLE_DORM.advance(32); true`);
+      await browser.waitFor(`Boolean(document.querySelector('.nm[data-nm-id]'))`, { timeout: 4000 });
+      await touchTapSelector('.nm[data-nm-id]');
+      await browser.waitFor(`(() => { const el = document.querySelector('.mobile-sheet--nm'); return el && !el.hidden; })()`, { timeout: 3000 });
+      assert.equal(await browser.evalJs(`document.querySelectorAll('.nm-detail__sk').length`), 5);
+      await touchTapSelector('[data-act="hud.closeNmDetail"]');
+
+      await browser.setViewport(1280, 720, { mobile: false });
+      assert.deepEqual(browser.consoleErrors, []);
+      assert.deepEqual(browser.exceptions, []);
+      assert.deepEqual(browser.responses.filter((r) => r.status >= 400), []);
     });
   } finally {
     await browser.close();

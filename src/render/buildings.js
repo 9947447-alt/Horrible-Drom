@@ -226,10 +226,35 @@ export function drawPlacementHints(ctx, env) {
   const s = tilePx / 48;
   const ui = state.ui || {};
   const buildMode = ui.buildMode;
+  const pendingTile = !buildMode ? ui.pendingTile : null;
   const hover = ui.hoverTile;
   const selectedId = ui.selectedBuildingId;
   const reduced = Boolean(env.reducedMotion);
   const now = env.now || 0;
+
+  // 0. 移动端/直触选定待建造空格高亮
+  if (pendingTile && Number.isInteger(pendingTile.x) && Number.isInteger(pendingTile.y) && isBuildableTile(room, pendingTile) && !occupied(state, pendingTile.x, pendingTile.y)) {
+    const wp = buildingWorldCenter(room, pendingTile);
+    const cp = worldToScreen(view, wp.x, wp.y);
+    const half = tilePx * 0.46;
+    const pulse = reduced ? 1 : 0.78 + 0.22 * Math.sin(now * 4.2);
+    ctx.save();
+    sketchRect(ctx, cp.x - half, cp.y - half, half * 2, half * 2, {
+      fill: 'rgba(99,224,194,0.2)',
+      color: '#63e0c2',
+      lineWidth: Math.max(1.6, 2.2 * s),
+      seed: pendingTile.x * 23 + pendingTile.y * 37,
+      amp: 0.85,
+      alpha: pulse,
+      now,
+      reducedMotion: reduced,
+    });
+    const plusR = Math.max(4.5, tilePx * 0.16);
+    sketchLine(ctx, cp.x - plusR, cp.y, cp.x + plusR, cp.y, { color: '#eafff8', lineWidth: Math.max(1.4, 1.8 * s), reducedMotion: true, doublePass: false });
+    sketchLine(ctx, cp.x, cp.y - plusR, cp.x, cp.y + plusR, { color: '#eafff8', lineWidth: Math.max(1.4, 1.8 * s), reducedMotion: true, doublePass: false });
+    drawCompactBadge(ctx, cp.x, cp.y - tilePx * 0.36, '待建', '#63e0c2', s * 0.88);
+    ctx.restore();
+  }
 
   // 1. 建造模式：所有可建造格淡线框
   if (buildMode) {
