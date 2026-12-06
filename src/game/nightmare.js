@@ -66,7 +66,7 @@ export function recomputeNightmareStats(state, nightmare) {
   const frenzyStacks = Math.min(40, Math.floor(extraXp / (CONFIG.nightmare.frenzyXpStep || 900)));
   const frenzyDmgMult = 1 + frenzyStacks * (CONFIG.nightmare.frenzyDamagePerStack || 0.08);
   const frenzySpeedMult = 1 + frenzyStacks * (CONFIG.nightmare.frenzySpeedPerStack || 0.04);
-  const lateIntervalMult = level >= 10 ? Math.max(0.76, 1 - (level - 9) * 0.045) : 1;
+  const lateIntervalMult = level >= 6 ? Math.max(0.70, 1 - (level - 5) * 0.033) : 1;
 
   const maxHp =
     CONFIG.nightmare.baseHp *

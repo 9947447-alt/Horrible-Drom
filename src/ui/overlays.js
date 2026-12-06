@@ -520,7 +520,7 @@ function renderAbout(ctx) {
       </section>
       <section class="about-card">
         <h3>${icon('users', '', 16)} 制作</h3>
-        <p>个人原创项目 · v5.0</p>
+        <p>个人原创项目 · v5.1</p>
         <p>玩法骨架致敬经典“守门发育”类型，名称、美术、文案、数值与系统均为原创实现。</p>
       </section>
     </div>`;
