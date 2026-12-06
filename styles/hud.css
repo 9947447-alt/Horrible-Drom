@@ -2081,18 +2081,20 @@
 /* 走廊虚拟摇杆 */
 .hd-ui .hud-joystick {
   position: fixed;
-  left: calc(14px + var(--safe-left));
-  bottom: calc(124px + var(--safe-bottom));
+  left: calc(4px + var(--safe-left));
+  bottom: calc(114px + var(--safe-bottom));
   z-index: 26;
   pointer-events: auto;
+  touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .hd-ui .hud-joystick__zone {
   position: relative;
-  width: 116px;
-  height: 116px;
+  width: 136px;
+  height: 136px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2101,7 +2103,7 @@
 
 .hd-ui .hud-joystick__ring {
   position: absolute;
-  inset: 4px;
+  inset: 14px;
   border-radius: 50%;
   border: 1.5px dashed rgba(235, 226, 204, 0.34);
   background: radial-gradient(circle, rgba(20, 19, 22, 0.56) 0%, rgba(12, 11, 14, 0.78) 72%, rgba(94, 242, 214, 0.08) 100%);
@@ -2134,7 +2136,7 @@
 
 .hd-ui .hud-joystick__label {
   position: absolute;
-  bottom: -18px;
+  bottom: -8px;
   left: 50%;
   transform: translateX(-50%);
   font-size: 12px;
@@ -2242,6 +2244,9 @@
   background: var(--hatch-sketch), linear-gradient(180deg, rgba(25, 22, 19, 0.98), rgba(12, 11, 13, 0.99));
   box-shadow: var(--shadow-panel);
   pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .hd-ui .mobile-sheet__head {

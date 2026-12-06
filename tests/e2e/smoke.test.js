@@ -543,6 +543,266 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
       assert.deepEqual(browser.exceptions, []);
       assert.deepEqual(browser.responses.filter((r) => r.status >= 400), []);
     });
+
+    await t.test('v6.1 手机触控稳定性回归：防点穿 / 高频刷新不吞点击 / 微抖 / 指针不泄漏 / 走廊镜头跟随 / 建造模式点床', async () => {
+      let nextTouchId = 100;
+      async function touchTapHold(x, y, holdMs = 130) {
+        const id = nextTouchId++;
+        await browser.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x, y, radiusX: 10, radiusY: 10, force: 1, id }],
+        });
+        await sleepMs(holdMs);
+        await browser.send('Input.dispatchTouchEvent', {
+          type: 'touchEnd',
+          touchPoints: [],
+        });
+        await sleepMs(160);
+      }
+
+      await browser.setViewport(390, 844, { mobile: true });
+      await browser.evalJs(`(() => {
+        const d = window.__HORRIBLE_DORM;
+        d.startRun('room-301', 'normal', { autoBed: true });
+        d.setDream(50000);
+        d.setReagent(5000);
+        d.state.player.bedLevel = 10;
+        d.state.player.doorLevel = 6;
+        d.focusHome({ immediate: true });
+        return true;
+      })()`);
+      await sleepMs(260);
+      if (await browser.evalJs(`Boolean(document.querySelector('[data-tut-skip]'))`)) {
+        await browser.evalJs(`document.querySelector('[data-tut-skip]').click(); true`);
+        await sleepMs(120);
+      }
+
+      // 1) 防点穿：下半屏空格点击只打开建造面板，不直接穿透建塔
+      const lowerFreePt = await browser.evalJs(`(() => {
+        const d = window.__HORRIBLE_DORM;
+        d.renderer.zoomAt(195, 422, 1.35);
+        d.renderer.panBy(0, 320);
+        const s = d.state;
+        const l = d.renderer.getLayout(s);
+        const occ = new Set((s.buildings || []).map((b) => b.tile.x + ',' + b.tile.y));
+        const candidates = [];
+        for (const t of ${JSON.stringify(FLOOR_TILES_301)}) {
+          if (occ.has(t.x + ',' + t.y)) continue;
+          const sc = l.projectTile(t.x, t.y);
+          if (sc.x > 40 && sc.x < 350 && sc.y > 600 && sc.y < 785) {
+            const hit = d.renderer.pickTile(sc.x, sc.y, s);
+            if (hit && hit.tile && !hit.buildingId && !hit.isBed && !hit.isDoor) {
+              candidates.push({ tile: t, sx: sc.x, sy: sc.y });
+            }
+          }
+        }
+        candidates.sort((a, b) => b.sy - a.sy);
+        return candidates[0] || null;
+      })()`);
+      assert.ok(lowerFreePt, '应能在下半屏找到可测空格');
+      const countBeforeTapThrough = await browser.evalJs(`window.__HORRIBLE_DORM.state.buildings.length`);
+      await touchTapHold(lowerFreePt.sx, lowerFreePt.sy, 60);
+      await browser.waitFor(`(() => { const el = document.querySelector('.mbuild-sheet'); return el && !el.hidden; })()`, { timeout: 3000 });
+      assert.equal(await browser.evalJs(`window.__HORRIBLE_DORM.state.buildings.length`), countBeforeTapThrough, '轻点下半屏空格不应穿透触发建造卡片');
+      assert.ok(await browser.evalJs(`Boolean(window.__HORRIBLE_DORM.state.ui.pendingTile)`), '应保留 pendingTile 等待用户手动选卡');
+
+      // 1b) 下半屏已有设施防点穿：点击后只打开档案卡，不穿透触发升级或拆除
+      const lowerBuiltInfo = await browser.evalJs(`(() => {
+        const d = window.__HORRIBLE_DORM;
+        d.actions.clearSelection();
+        d.build('acid', { stage: 1 }, ${JSON.stringify(lowerFreePt.tile)});
+        const b = d.state.buildings.find((x) => x.tile.x === ${lowerFreePt.tile.x} && x.tile.y === ${lowerFreePt.tile.y});
+        if (!b) return null;
+        return { id: b.id, level: b.level, sx: ${lowerFreePt.sx}, sy: ${lowerFreePt.sy} };
+      })()`);
+      assert.ok(lowerBuiltInfo, '应能在下半屏位置放置测试炮台');
+      await touchTapHold(lowerBuiltInfo.sx, lowerBuiltInfo.sy, 60);
+      await browser.waitFor(`(() => { const el = document.querySelector('.inspector'); return el && !el.hidden; })()`, { timeout: 3000 });
+      const afterTapBuilt = await browser.evalJs(`(() => {
+        const b = window.__HORRIBLE_DORM.state.buildings.find((x) => x.id === ${JSON.stringify(lowerBuiltInfo.id)});
+        return b ? { id: b.id, level: b.level } : null;
+      })()`);
+      assert.deepEqual(afterTapBuilt, { id: lowerBuiltInfo.id, level: lowerBuiltInfo.level }, '轻点下半屏已有建筑不应穿透触发升级或拆除');
+      await browser.evalJs(`window.__HORRIBLE_DORM.actions.clearSelection(); window.__HORRIBLE_DORM.focusHome({ immediate: true }); true`);
+      await sleepMs(150);
+
+      // 2) 高频刷新不吞点击：高产出下真实人手按压 140ms 连续建造与升级
+      let buildSuccess = 0;
+      const tileForTest = lowerFreePt.tile;
+      for (let i = 0; i < 5; i += 1) {
+        await browser.evalJs(`(() => {
+          const d = window.__HORRIBLE_DORM;
+          d.state.buildings = d.state.buildings.filter((b) => b.isStarter);
+          d.actions.selectBuildTile(${JSON.stringify(tileForTest)});
+          return true;
+        })()`);
+        await sleepMs(100);
+        const beforeCount = await browser.evalJs(`window.__HORRIBLE_DORM.state.buildings.length`);
+        const pt = await browser.evalJs(`(() => {
+          const el = document.querySelector('.mbuild-sheet [data-mbuild-type="acid"]');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+        })()`);
+        assert.ok(pt, '建造卡片应可见');
+        await touchTapHold(pt.x, pt.y, 140);
+        if (await browser.evalJs(`window.__HORRIBLE_DORM.state.buildings.length`) === beforeCount + 1) buildSuccess += 1;
+      }
+      assert.equal(buildSuccess, 5, '高梦能每秒产出下 5/5 次 140ms 触控建造应全部命中');
+
+      // 2b) 床位快捷菜单高产出下连续升级 4/4 成功
+      await browser.evalJs(`(() => {
+        const d = window.__HORRIBLE_DORM;
+        d.state.player.bedLevel = 6;
+        d.state.player.doorLevel = 12;
+        d.actions.inspectQuickTarget('bed');
+        return true;
+      })()`);
+      await sleepMs(120);
+      let bedUpSuccess = 0;
+      for (let i = 0; i < 4; i += 1) {
+        const lv0 = await browser.evalJs(`window.__HORRIBLE_DORM.state.player.bedLevel`);
+        const pt = await browser.evalJs(`(() => {
+          const el = document.querySelector('.mobile-sheet--facility [data-act="hud.bedUpgrade"]');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+        })()`);
+        assert.ok(pt, '床位升级按钮应可见');
+        await touchTapHold(pt.x, pt.y, 140);
+        if (await browser.evalJs(`window.__HORRIBLE_DORM.state.player.bedLevel`) === lv0 + 1) bedUpSuccess += 1;
+      }
+      assert.equal(bedUpSuccess, 4, '高产出下连续 4/4 次 140ms 触控升级床位应全部成功');
+      await browser.evalJs(`window.__HORRIBLE_DORM.actions.clearSelection(); true`);
+
+      // 2c) 战斗中梦魇掉血移动期间点梦魇详情关闭不吞点击
+      await browser.evalJs(`window.__HORRIBLE_DORM.advance(32); true`);
+      await browser.waitFor(`Boolean(document.querySelector('.nm[data-nm-id]'))`, { timeout: 4000 });
+      const nmCardPt = await browser.evalJs(`(() => {
+        const el = document.querySelector('.nm[data-nm-id]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+      })()`);
+      await touchTapHold(nmCardPt.x, nmCardPt.y, 140);
+      await browser.waitFor(`(() => { const el = document.querySelector('.mobile-sheet--nm'); return el && !el.hidden; })()`, { timeout: 3000 });
+      const closeNmPt = await browser.evalJs(`(() => {
+        const el = document.querySelector('[data-act="hud.closeNmDetail"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+      })()`);
+      await touchTapHold(closeNmPt.x, closeNmPt.y, 140);
+      assert.equal(await browser.evalJs(`Boolean(document.querySelector('.mobile-sheet--nm')?.hidden)`), true, '战斗高频刷新下关闭梦魇详情应一次生效');
+
+      // 3) 生理微抖不误判拖拽（起止位移<=4px，往返累计>=16px）
+      await browser.evalJs(`(() => {
+        const d = window.__HORRIBLE_DORM;
+        d.actions.clearSelection();
+        d.focusHome({ immediate: true });
+        d.state.buildings = d.state.buildings.filter((b) => b.isStarter);
+        return true;
+      })()`);
+      await sleepMs(160);
+      const jitterPt = await browser.evalJs(`(() => {
+        const d = window.__HORRIBLE_DORM;
+        const s = d.state;
+        const occ = new Set((s.buildings || []).map((b) => b.tile.x + ',' + b.tile.y));
+        const t = ${JSON.stringify(FLOOR_TILES_301)}.find((item) => !occ.has(item.x + ',' + item.y));
+        const sc = d.renderer.getLayout().projectTile(t.x, t.y);
+        return { x: t.x, y: t.y, sx: sc.x, sy: sc.y };
+      })()`);
+      const jitId = nextTouchId++;
+      await browser.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: jitterPt.sx, y: jitterPt.sy, radiusX: 10, radiusY: 10, force: 1, id: jitId }],
+      });
+      for (const [dx, dy] of [[4, 0], [0, 0], [4, 1], [0, 1], [3, 0]]) {
+        await sleepMs(20);
+        await browser.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: jitterPt.sx + dx, y: jitterPt.sy + dy, radiusX: 10, radiusY: 10, force: 1, id: jitId }],
+        });
+      }
+      await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleepMs(180);
+      assert.equal(await browser.evalJs(`Boolean(document.querySelector('.mbuild-sheet') && !document.querySelector('.mbuild-sheet').hidden)`), true, '微抖轻点应仍打开建造面板');
+
+      // 4) 幽灵指针不泄漏：按住画布期间暂停 -> 抬手 -> 恢复后再单指点击正常
+      await browser.evalJs(`window.__HORRIBLE_DORM.actions.clearSelection(); true`);
+      const ghostId = nextTouchId++;
+      await browser.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: 180, y: 360, radiusX: 10, radiusY: 10, force: 1, id: ghostId }],
+      });
+      await sleepMs(40);
+      await browser.evalJs(`window.__HORRIBLE_DORM.actions.pause(); true`);
+      await sleepMs(60);
+      await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleepMs(60);
+      await browser.evalJs(`window.__HORRIBLE_DORM.actions.resume(); true`);
+      await sleepMs(140);
+      await touchTapHold(jitterPt.sx, jitterPt.sy, 60);
+      assert.equal(await browser.evalJs(`Boolean(document.querySelector('.mbuild-sheet') && !document.querySelector('.mbuild-sheet').hidden)`), true, '暂停前未释放的指针不应泄漏锁死后续单指点击');
+
+      // 5) 建造模式下点击冷凝床应直接打开床位菜单而非报错提示不能建
+      await browser.evalJs(`window.__HORRIBLE_DORM.actions.startBuild('acid', {}); true`);
+      await sleepMs(100);
+      const bedPt = await browser.evalJs(`window.__HORRIBLE_DORM.renderer.getLayout().worldToScreen(${META_301.bedCenterWorld.x}, ${META_301.bedCenterWorld.y})`);
+      await touchTapHold(bedPt.x, bedPt.y, 80);
+      assert.equal(await browser.evalJs(`window.__HORRIBLE_DORM.state.ui.quickTarget`), 'bed', '建造模式下点击冷凝床应打开床位快捷菜单');
+      await browser.evalJs(`window.__HORRIBLE_DORM.actions.clearSelection(); true`);
+
+      // 6) 走廊拖图后推摇杆自动恢复镜头跟随 + 持摇杆暂停复位不漂移
+      await browser.evalJs(`window.__HORRIBLE_DORM.startRun(null, 'normal', { autoBed: false }); true`);
+      await sleepMs(220);
+      const dragId = nextTouchId++;
+      await browser.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: 200, y: 360, radiusX: 10, radiusY: 10, force: 1, id: dragId }],
+      });
+      await sleepMs(30);
+      await browser.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: 110, y: 360, radiusX: 10, radiusY: 10, force: 1, id: dragId }],
+      });
+      await sleepMs(30);
+      await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleepMs(100);
+      assert.equal(await browser.evalJs(`window.__HORRIBLE_DORM.renderer.getCamera().manualPan`), true);
+
+      const joyCenter = await browser.evalJs(`(() => {
+        const r = document.querySelector('.hud-joystick__zone').getBoundingClientRect();
+        return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+      })()`);
+      const jMoveId = nextTouchId++;
+      await browser.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: joyCenter.x, y: joyCenter.y, radiusX: 10, radiusY: 10, force: 1, id: jMoveId }],
+      });
+      await browser.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: joyCenter.x + 36, y: joyCenter.y, radiusX: 10, radiusY: 10, force: 1, id: jMoveId }],
+      });
+      await sleepMs(260);
+      assert.equal(await browser.evalJs(`window.__HORRIBLE_DORM.renderer.getCamera().manualPan`), false, '推摇杆走位应自动恢复镜头跟随');
+      await browser.evalJs(`window.__HORRIBLE_DORM.actions.pause(); true`);
+      await sleepMs(60);
+      await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleepMs(60);
+      await browser.evalJs(`window.__HORRIBLE_DORM.actions.resume(); true`);
+      await sleepMs(120);
+      const driftBefore = await browser.evalJs(`({ ...window.__HORRIBLE_DORM.state.player.pos })`);
+      await sleepMs(300);
+      const driftAfter = await browser.evalJs(`({ ...window.__HORRIBLE_DORM.state.player.pos })`);
+      assert.ok(Math.hypot(driftAfter.x - driftBefore.x, driftAfter.y - driftBefore.y) < 0.01, '暂停期间释放摇杆恢复后不应持续漂移');
+      assert.deepEqual(await browser.evalJs(`window.__HORRIBLE_DORM.state.player.moveInput`), { x: 0, y: 0 });
+
+      await browser.setViewport(1280, 720, { mobile: false });
+      assert.deepEqual(browser.consoleErrors, []);
+      assert.deepEqual(browser.exceptions, []);
+      assert.deepEqual(browser.responses.filter((r) => r.status >= 400), []);
+    });
   } finally {
     await browser.close();
     await sleepMs(100);

@@ -191,7 +191,7 @@ export function createMenuScreen() {
       </main>
 
       <footer class="menu-foot">
-        <span>Horrible Dorm: Reaction · v6.0</span>
+        <span>Horrible Dorm: Reaction · v6.1</span>
         <span class="menu-foot__sep">/</span>
         <span>幻想化学塔防 · 惊悚手绘线稿档案</span>
         <span class="menu-foot__right">熄灯后请勿滞留走廊</span>

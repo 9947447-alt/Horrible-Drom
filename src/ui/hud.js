@@ -378,6 +378,13 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
   let lastQuickSheetKey = '';
   let lastNmDetailKey = '';
   let lastRadarKey = '';
+  let radioStripRefs = null;
+  let quickSheetRefs = null;
+  let nmDetailRefs = null;
+  let radarRefs = null;
+  let lastBedCostHtml = '';
+  let lastDoorUpCostHtml = '';
+  let lastRepairCostHtml = '';
   let lastTapSeq = 0;
   let selectedNmId = null;
   let joyPointerId = null;
@@ -445,7 +452,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     const dx = clientX - cx;
     const dy = clientY - cy;
     const dist = Math.hypot(dx, dy);
-    const maxR = Math.max(28, rect.width * 0.36);
+    const maxR = Math.min(42, Math.max(28, rect.width * 0.32));
     const deadzone = 7;
     const clampedR = Math.min(maxR, dist);
     const kx = dist > 1e-4 ? (dx / dist) * clampedR : 0;
@@ -460,9 +467,17 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     }
   }
 
+  const onJoyWindowBlur = () => {
+    if (joyPointerId !== null) resetJoystick();
+  };
+  const onJoyVisChange = () => {
+    if (typeof document !== 'undefined' && document.hidden && joyPointerId !== null) resetJoystick();
+  };
+
   if (refs.joystickZone) {
     refs.joystickZone.addEventListener('pointerdown', (event) => {
       if (!state || state.screen !== 'game' || isPlayerBoarded(state) || state.paused) return;
+      if (joyPointerId !== null && joyPointerId !== event.pointerId) return;
       event.preventDefault();
       event.stopPropagation();
       joyPointerId = event.pointerId;
@@ -489,6 +504,9 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     };
     refs.joystickZone.addEventListener('pointerup', endJoy);
     refs.joystickZone.addEventListener('pointercancel', endJoy);
+    refs.joystickZone.addEventListener('lostpointercapture', endJoy);
+    if (typeof window !== 'undefined') window.addEventListener('blur', onJoyWindowBlur);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onJoyVisChange);
   }
 
   el.addEventListener('click', (event) => {
@@ -909,7 +927,11 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
           extra.push({ label: '受制', icon: 'bolt', tone: 'light' });
         }
         const all = active.concat(extra);
-        cardRefs.status.innerHTML = all.map((st) => `<span class="status status--${st.tone}" data-tip="状态 · ${esc(st.label)}">${icon(st.icon, '', 12)}</span>`).join('');
+        const statusKey = all.map((st) => `${st.icon}:${st.tone}`).join('|');
+        if (cardRefs.lastStatusKey !== statusKey) {
+          cardRefs.lastStatusKey = statusKey;
+          cardRefs.status.innerHTML = all.map((st) => `<span class="status status--${st.tone}" data-tip="状态 · ${esc(st.label)}">${icon(st.icon, '', 12)}</span>`).join('');
+        }
       }
     });
   }
@@ -1178,7 +1200,11 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
 
     if (refs.bedLevel) setText(refs.bedLevel, String(bed.level));
     if (refs.bedRate) setText(refs.bedRate, `${fmtRate(bed.income)}/s`);
-    if (refs.bedCost) refs.bedCost.innerHTML = bed.cost ? costHtml(bed.cost) : '';
+    const nextBedCostHtml = bed.cost ? costHtml(bed.cost) : '';
+    if (refs.bedCost && nextBedCostHtml !== lastBedCostHtml) {
+      lastBedCostHtml = nextBedCostHtml;
+      refs.bedCost.innerHTML = nextBedCostHtml;
+    }
     if (refs.bedNote) {
       if (bed.level >= bed.maxLevel) {
         setText(refs.bedNote, '已达最高等级');
@@ -1207,7 +1233,11 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       refs.doorBar.classList.toggle('is-low', door.pct <= 0.3);
     }
 
-    if (refs.doorUpCost) refs.doorUpCost.innerHTML = door.upgradeCost ? costHtml(door.upgradeCost) : '';
+    const nextDoorUpCostHtml = door.upgradeCost ? costHtml(door.upgradeCost) : '';
+    if (refs.doorUpCost && nextDoorUpCostHtml !== lastDoorUpCostHtml) {
+      lastDoorUpCostHtml = nextDoorUpCostHtml;
+      refs.doorUpCost.innerHTML = nextDoorUpCostHtml;
+    }
     if (refs.doorUpBtn) {
       refs.doorUpBtn.setAttribute('data-clean-tip', '升级气密门：提高耐久上限');
       let reason = '';
@@ -1217,7 +1247,11 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       setDisabled(refs.doorUpBtn, reason);
     }
 
-    if (refs.repairCost) refs.repairCost.innerHTML = door.hp < door.maxHp ? costHtml({ dream: door.repairCost }) : '';
+    const nextRepairCostHtml = door.hp < door.maxHp ? costHtml({ dream: door.repairCost }) : '';
+    if (refs.repairCost && nextRepairCostHtml !== lastRepairCostHtml) {
+      lastRepairCostHtml = nextRepairCostHtml;
+      refs.repairCost.innerHTML = nextRepairCostHtml;
+    }
     if (refs.repairBtn) {
       refs.repairBtn.setAttribute('data-clean-tip', `维修气密门：按缺失耐久计费，至少 ${CONFIG.repair.minCost} 梦能`);
       let reason = '';
@@ -1258,33 +1292,46 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
   function paintRadioStrip(s, stageInfo) {
     const strip = refs.radioStrip;
     if (!strip) return;
-    if (!stageInfo.boarded || !isMobileUiMode(s)) {
-      strip.hidden = true;
-      lastRadioStripKey = '';
-      return;
-    }
     const list = (s.roommates || []).filter(Boolean);
     const owner = list.find((mate) => mate.request && mate.alive !== false);
     const request = owner && owner.request;
     const remain = request ? Math.max(0, Math.ceil(num(request.expiresAt, 0) - num(s.now, 0))) : 0;
-    if (!request || remain <= 0) {
-      strip.hidden = true;
-      lastRadioStripKey = '';
+    if (!stageInfo.boarded || !isMobileUiMode(s) || !request || remain <= 0) {
+      if (!strip.hidden) strip.hidden = true;
+      if (lastRadioStripKey) {
+        lastRadioStripKey = '';
+        radioStripRefs = null;
+        strip.innerHTML = '';
+      }
       return;
+    }
+    const key = `${owner.id}|${request.id || request.title}`;
+    if (key !== lastRadioStripKey || !radioStripRefs) {
+      lastRadioStripKey = key;
+      strip.style.setProperty('--radio-accent', owner.color || '#ffc75a');
+      strip.innerHTML = `
+        <span class="hud-radio-strip__ico">${icon('radio', '', 15)}</span>
+        <span class="hud-radio-strip__text"><b>${esc(owner.name || '舍友')} 求援</b><small><span data-rs-cost></span> · <span data-rs-secs></span></small></span>
+        <div class="hud-radio-strip__actions">
+          <button type="button" class="btn btn--primary btn--xs" data-act="hud.supportRequest">支援</button>
+          <button type="button" class="btn btn--quiet btn--xs" data-act="hud.ignoreRequest">忽略</button>
+        </div>`;
+      radioStripRefs = {
+        costEl: strip.querySelector('[data-rs-cost]'),
+        secsEl: strip.querySelector('[data-rs-secs]'),
+        supportBtn: strip.querySelector('[data-act="hud.supportRequest"]'),
+        lastCostHtml: '',
+      };
     }
     strip.hidden = false;
     const reason = disabledReasonForResource(s, request.cost || {});
-    const key = `${owner.id}|${request.id || request.title}|${remain}|${reason ? 1 : 0}`;
-    if (key === lastRadioStripKey) return;
-    lastRadioStripKey = key;
-    strip.style.setProperty('--radio-accent', owner.color || '#ffc75a');
-    strip.innerHTML = `
-      <span class="hud-radio-strip__ico">${icon('radio', '', 15)}</span>
-      <span class="hud-radio-strip__text"><b>${esc(owner.name || '舍友')} 求援</b><small>${costHtml(request.cost || {})} · ${remain}s</small></span>
-      <div class="hud-radio-strip__actions">
-        <button type="button" class="btn btn--primary btn--xs${reason ? ' is-disabled' : ''}" data-act="hud.supportRequest" ${reason ? `aria-disabled="true" data-reason="${esc(reason)}"` : ''}>支援</button>
-        <button type="button" class="btn btn--quiet btn--xs" data-act="hud.ignoreRequest">忽略</button>
-      </div>`;
+    const nextCostHtml = costHtml(request.cost || {});
+    if (radioStripRefs.costEl && radioStripRefs.lastCostHtml !== nextCostHtml) {
+      radioStripRefs.lastCostHtml = nextCostHtml;
+      radioStripRefs.costEl.innerHTML = nextCostHtml;
+    }
+    if (radioStripRefs.secsEl) setText(radioStripRefs.secsEl, `${remain}s`);
+    if (radioStripRefs.supportBtn) setDisabled(radioStripRefs.supportBtn, reason);
   }
 
   function paintQuickSheet(s, stageInfo) {
@@ -1292,8 +1339,12 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     if (!sheet) return;
     const target = stageInfo.boarded && s?.ui ? s.ui.quickTarget : null;
     if (target !== 'bed' && target !== 'door') {
-      sheet.hidden = true;
-      lastQuickSheetKey = '';
+      if (!sheet.hidden) sheet.hidden = true;
+      if (lastQuickSheetKey) {
+        lastQuickSheetKey = '';
+        quickSheetRefs = null;
+        sheet.innerHTML = '';
+      }
       return;
     }
     sheet.hidden = false;
@@ -1309,35 +1360,79 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       const doorReason = !door.upgradeCost
         ? '气密门已满级'
         : (door.locked ? '臭气锁修中' : disabledReasonForResource(s, door.upgradeCost));
-      const key = `bed|${bed.level}|${door.level}|${Math.floor(num(player.dream))}|${Math.floor(num(player.reagent))}|${door.locked ? 1 : 0}|${blindInfo.regularCost.dream}`;
-      if (key === lastQuickSheetKey) return;
-      lastQuickSheetKey = key;
-      sheet.innerHTML = `
-        <div class="mobile-sheet__head">
-          <div class="mobile-sheet__heading">
-            <span class="mobile-sheet__ico">${icon('bed', '', 17)}</span>
-            <div class="mobile-sheet__titles">
-              <b>冷凝床 · Lv.${bed.level} / ${bed.maxLevel}</b>
-              <small>当前产出 ${fmtRate(bed.income)}/s${bed.level < bed.maxLevel ? ` · 下级 ${fmtRate(bed.nextIncome)}/s` : ' · 已满级'}</small>
+      const structKey = `bed|${gateBlocked ? 1 : 0}`;
+      if (structKey !== lastQuickSheetKey || !quickSheetRefs || quickSheetRefs.target !== 'bed') {
+        lastQuickSheetKey = structKey;
+        sheet.innerHTML = `
+          <div class="mobile-sheet__head">
+            <div class="mobile-sheet__heading">
+              <span class="mobile-sheet__ico">${icon('bed', '', 17)}</span>
+              <div class="mobile-sheet__titles">
+                <b data-qs-title></b>
+                <small data-qs-sub></small>
+              </div>
             </div>
+            <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeQuickTarget" aria-label="关闭床位菜单">${icon('close', '', 18)}</button>
           </div>
-          <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeQuickTarget" aria-label="关闭床位菜单">${icon('close', '', 18)}</button>
-        </div>
-        <div class="mobile-sheet__stats">
-          <span>当前盲盒基准价 <b>${fmtInt(blindInfo.regularCost.dream)}</b> 梦能</span>
-          ${bed.gate ? `<span>下阶门槛 <b>需气密门 Lv.${bed.gate.doorLevel}</b></span>` : ''}
-        </div>
-        <div class="mobile-sheet__actions">
-          ${gateBlocked ? `
-            <button type="button" class="btn btn--ghost mobile-sheet__btn${doorReason ? ' is-disabled' : ''}" data-act="hud.doorUpgrade" ${doorReason ? `aria-disabled="true" data-reason="${esc(doorReason)}"` : ''}>
-              ${icon('door', 'btn__ico', 16)}<span class="btn__label">先升气密门 Lv.${door.level + 1}</span>
-              <span class="btn__cost">${costHtml(door.upgradeCost)}</span>
-            </button>` : ''}
-          <button type="button" class="btn btn--primary mobile-sheet__btn${bedReason ? ' is-disabled' : ''}" data-act="hud.bedUpgrade" ${bedReason ? `aria-disabled="true" data-reason="${esc(bedReason)}"` : ''}>
-            ${icon('upgrade', 'btn__ico', 16)}<span class="btn__label">${bed.level >= bed.maxLevel ? '已达最高级' : `升级冷凝床 Lv.${bed.level + 1}`}</span>
-            <span class="btn__cost">${bed.cost ? costHtml(bed.cost) : ''}</span>
-          </button>
-        </div>`;
+          <div class="mobile-sheet__stats">
+            <span>当前盲盒基准价 <b data-qs-box></b> 梦能</span>
+            <span data-qs-gate hidden>下阶门槛 <b data-qs-gate-lv></b></span>
+          </div>
+          <div class="mobile-sheet__actions">
+            ${gateBlocked ? `
+              <button type="button" class="btn btn--ghost mobile-sheet__btn" data-act="hud.doorUpgrade">
+                ${icon('door', 'btn__ico', 16)}<span class="btn__label" data-qs-door-label></span>
+                <span class="btn__cost" data-qs-door-cost></span>
+              </button>` : ''}
+            <button type="button" class="btn btn--primary mobile-sheet__btn" data-act="hud.bedUpgrade">
+              ${icon('upgrade', 'btn__ico', 16)}<span class="btn__label" data-qs-bed-label></span>
+              <span class="btn__cost" data-qs-bed-cost></span>
+            </button>
+          </div>`;
+        quickSheetRefs = {
+          target: 'bed',
+          titleEl: sheet.querySelector('[data-qs-title]'),
+          subEl: sheet.querySelector('[data-qs-sub]'),
+          boxEl: sheet.querySelector('[data-qs-box]'),
+          gateEl: sheet.querySelector('[data-qs-gate]'),
+          gateLvEl: sheet.querySelector('[data-qs-gate-lv]'),
+          doorBtn: sheet.querySelector('[data-act="hud.doorUpgrade"]'),
+          doorLabelEl: sheet.querySelector('[data-qs-door-label]'),
+          doorCostEl: sheet.querySelector('[data-qs-door-cost]'),
+          bedBtn: sheet.querySelector('[data-act="hud.bedUpgrade"]'),
+          bedLabelEl: sheet.querySelector('[data-qs-bed-label]'),
+          bedCostEl: sheet.querySelector('[data-qs-bed-cost]'),
+          lastDoorCostHtml: '',
+          lastBedCostHtml: '',
+        };
+      }
+      setText(quickSheetRefs.titleEl, `冷凝床 · Lv.${bed.level} / ${bed.maxLevel}`);
+      setText(quickSheetRefs.subEl, `当前产出 ${fmtRate(bed.income)}/s${bed.level < bed.maxLevel ? ` · 下级 ${fmtRate(bed.nextIncome)}/s` : ' · 已满级'}`);
+      setText(quickSheetRefs.boxEl, fmtInt(blindInfo.regularCost.dream));
+      if (quickSheetRefs.gateEl) {
+        quickSheetRefs.gateEl.hidden = !bed.gate;
+        if (bed.gate && quickSheetRefs.gateLvEl) {
+          setText(quickSheetRefs.gateLvEl, `需气密门 Lv.${bed.gate.doorLevel}`);
+        }
+      }
+      if (quickSheetRefs.doorBtn) {
+        setText(quickSheetRefs.doorLabelEl, door.upgradeCost ? `先升气密门 Lv.${door.level + 1}` : '气密门已满级');
+        const nextDoorCostHtml = door.upgradeCost ? costHtml(door.upgradeCost) : '';
+        if (quickSheetRefs.doorCostEl && quickSheetRefs.lastDoorCostHtml !== nextDoorCostHtml) {
+          quickSheetRefs.lastDoorCostHtml = nextDoorCostHtml;
+          quickSheetRefs.doorCostEl.innerHTML = nextDoorCostHtml;
+        }
+        setDisabled(quickSheetRefs.doorBtn, doorReason);
+      }
+      if (quickSheetRefs.bedBtn) {
+        setText(quickSheetRefs.bedLabelEl, bed.level >= bed.maxLevel ? '已达最高级' : `升级冷凝床 Lv.${bed.level + 1}`);
+        const nextBedCostHtml = bed.cost ? costHtml(bed.cost) : '';
+        if (quickSheetRefs.bedCostEl && quickSheetRefs.lastBedCostHtml !== nextBedCostHtml) {
+          quickSheetRefs.lastBedCostHtml = nextBedCostHtml;
+          quickSheetRefs.bedCostEl.innerHTML = nextBedCostHtml;
+        }
+        setDisabled(quickSheetRefs.bedBtn, bedReason);
+      }
       return;
     }
 
@@ -1350,79 +1445,128 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     const shwReason = !shower.ready
       ? `喷淋冷却中（还剩 ${Math.ceil(shower.cooldown)} 秒）`
       : (door.hp >= door.maxHp ? '气密门耐久完好，无需喷淋' : '');
-    const key = `door|${door.level}|${Math.round(door.hp)}|${door.maxHp}|${door.locked ? 1 : 0}|${Math.ceil(shower.cooldown)}|${Math.floor(num(player.dream))}|${Math.floor(num(player.reagent))}`;
-    if (key === lastQuickSheetKey) return;
-    lastQuickSheetKey = key;
-    sheet.innerHTML = `
-      <div class="mobile-sheet__head">
-        <div class="mobile-sheet__heading">
-          <span class="mobile-sheet__ico">${icon('door', '', 17)}</span>
-          <div class="mobile-sheet__titles">
-            <b>气密门 · Lv.${door.level} / ${door.maxLevel}</b>
-            <small>${door.locked ? '臭气锁修中，暂无法升级/维修' : `耐久 ${fmtInt(door.hp)} / ${fmtInt(door.maxHp)} · 自动回血`}</small>
+    if (lastQuickSheetKey !== 'door' || !quickSheetRefs || quickSheetRefs.target !== 'door') {
+      lastQuickSheetKey = 'door';
+      sheet.innerHTML = `
+        <div class="mobile-sheet__head">
+          <div class="mobile-sheet__heading">
+            <span class="mobile-sheet__ico">${icon('door', '', 17)}</span>
+            <div class="mobile-sheet__titles">
+              <b data-qs-title></b>
+              <small data-qs-sub></small>
+            </div>
           </div>
+          <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeQuickTarget" aria-label="关闭房门菜单">${icon('close', '', 18)}</button>
         </div>
-        <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeQuickTarget" aria-label="关闭房门菜单">${icon('close', '', 18)}</button>
-      </div>
-      <div class="mobile-sheet__hp">
-        <span class="bar bar--hp${door.pct <= 0.3 ? ' is-low' : ''}"><i class="bar__fill" style="--v:${(door.pct * 100).toFixed(1)}%"></i></span>
-        <b>${Math.round(door.pct * 100)}%</b>
-      </div>
-      <div class="mobile-sheet__actions mobile-sheet__actions--grid">
-        <button type="button" class="btn btn--primary mobile-sheet__btn${upReason ? ' is-disabled' : ''}" data-act="hud.doorUpgrade" ${upReason ? `aria-disabled="true" data-reason="${esc(upReason)}"` : ''}>
-          ${icon('upgrade', 'btn__ico', 15)}<span class="btn__label">${door.upgradeCost ? `升级 Lv.${door.level + 1}` : '已满级'}</span>
-          <span class="btn__cost">${door.upgradeCost ? costHtml(door.upgradeCost) : ''}</span>
-        </button>
-        <button type="button" class="btn btn--study mobile-sheet__btn${repReason ? ' is-disabled' : ''}" data-act="hud.repair" ${repReason ? `aria-disabled="true" data-reason="${esc(repReason)}"` : ''}>
-          ${icon('wrench', 'btn__ico', 15)}<span class="btn__label">维修</span>
-          <span class="btn__cost">${door.hp < door.maxHp ? costHtml({ dream: door.repairCost }) : ''}</span>
-        </button>
-        <button type="button" class="btn btn--cold mobile-sheet__btn${shwReason ? ' is-disabled' : ''}" data-act="hud.shower" ${shwReason ? `aria-disabled="true" data-reason="${esc(shwReason)}"` : ''}>
-          ${icon('shower', 'btn__ico', 15)}<span class="btn__label">${shower.ready ? '应急喷淋' : `冷却 ${Math.ceil(shower.cooldown)}s`}</span>
-        </button>
-      </div>`;
+        <div class="mobile-sheet__hp">
+          <span class="bar bar--hp" data-qs-hp-bar><i class="bar__fill" data-qs-hp-fill style="--v:100%"></i></span>
+          <b data-qs-hp-pct>100%</b>
+        </div>
+        <div class="mobile-sheet__actions mobile-sheet__actions--grid">
+          <button type="button" class="btn btn--primary mobile-sheet__btn" data-act="hud.doorUpgrade">
+            ${icon('upgrade', 'btn__ico', 15)}<span class="btn__label" data-qs-up-label></span>
+            <span class="btn__cost" data-qs-up-cost></span>
+          </button>
+          <button type="button" class="btn btn--study mobile-sheet__btn" data-act="hud.repair">
+            ${icon('wrench', 'btn__ico', 15)}<span class="btn__label">维修</span>
+            <span class="btn__cost" data-qs-rep-cost></span>
+          </button>
+          <button type="button" class="btn btn--cold mobile-sheet__btn" data-act="hud.shower">
+            ${icon('shower', 'btn__ico', 15)}<span class="btn__label" data-qs-shw-label></span>
+          </button>
+        </div>`;
+      quickSheetRefs = {
+        target: 'door',
+        titleEl: sheet.querySelector('[data-qs-title]'),
+        subEl: sheet.querySelector('[data-qs-sub]'),
+        hpBarEl: sheet.querySelector('[data-qs-hp-bar]'),
+        hpFillEl: sheet.querySelector('[data-qs-hp-fill]'),
+        hpPctEl: sheet.querySelector('[data-qs-hp-pct]'),
+        upBtn: sheet.querySelector('[data-act="hud.doorUpgrade"]'),
+        upLabelEl: sheet.querySelector('[data-qs-up-label]'),
+        upCostEl: sheet.querySelector('[data-qs-up-cost]'),
+        repBtn: sheet.querySelector('[data-act="hud.repair"]'),
+        repCostEl: sheet.querySelector('[data-qs-rep-cost]'),
+        shwBtn: sheet.querySelector('[data-act="hud.shower"]'),
+        shwLabelEl: sheet.querySelector('[data-qs-shw-label]'),
+        lastUpCostHtml: '',
+        lastRepCostHtml: '',
+      };
+    }
+    setText(quickSheetRefs.titleEl, `气密门 · Lv.${door.level} / ${door.maxLevel}`);
+    setText(quickSheetRefs.subEl, door.locked ? '臭气锁修中，暂无法升级/维修' : `耐久 ${fmtInt(door.hp)} / ${fmtInt(door.maxHp)} · 自动回血`);
+    if (quickSheetRefs.hpBarEl) quickSheetRefs.hpBarEl.classList.toggle('is-low', door.pct <= 0.3);
+    if (quickSheetRefs.hpFillEl) quickSheetRefs.hpFillEl.style.setProperty('--v', `${(door.pct * 100).toFixed(1)}%`);
+    setText(quickSheetRefs.hpPctEl, `${Math.round(door.pct * 100)}%`);
+    if (quickSheetRefs.upBtn) {
+      setText(quickSheetRefs.upLabelEl, door.upgradeCost ? `升级 Lv.${door.level + 1}` : '已满级');
+      const nextUpCostHtml = door.upgradeCost ? costHtml(door.upgradeCost) : '';
+      if (quickSheetRefs.upCostEl && quickSheetRefs.lastUpCostHtml !== nextUpCostHtml) {
+        quickSheetRefs.lastUpCostHtml = nextUpCostHtml;
+        quickSheetRefs.upCostEl.innerHTML = nextUpCostHtml;
+      }
+      setDisabled(quickSheetRefs.upBtn, upReason);
+    }
+    if (quickSheetRefs.repBtn) {
+      const nextRepCostHtml = door.hp < door.maxHp ? costHtml({ dream: door.repairCost }) : '';
+      if (quickSheetRefs.repCostEl && quickSheetRefs.lastRepCostHtml !== nextRepCostHtml) {
+        quickSheetRefs.lastRepCostHtml = nextRepCostHtml;
+        quickSheetRefs.repCostEl.innerHTML = nextRepCostHtml;
+      }
+      setDisabled(quickSheetRefs.repBtn, repReason);
+    }
+    if (quickSheetRefs.shwBtn) {
+      setText(quickSheetRefs.shwLabelEl, shower.ready ? '应急喷淋' : `冷却 ${Math.ceil(shower.cooldown)}s`);
+      setDisabled(quickSheetRefs.shwBtn, shwReason);
+    }
   }
 
   function paintNmDetailSheet(s) {
     const sheet = refs.nmDetailSheet;
     if (!sheet) return;
-    if (!selectedNmId) {
-      sheet.hidden = true;
-      lastNmDetailKey = '';
-      return;
-    }
-    const nm = (s.activeNightmares || []).find((n) => n && n.id === selectedNmId && n.state !== 'dead' && num(n.hp, 1) > 0);
+    const nm = selectedNmId
+      ? (s.activeNightmares || []).find((n) => n && n.id === selectedNmId && n.state !== 'dead' && num(n.hp, 1) > 0)
+      : null;
     if (!nm) {
       selectedNmId = null;
-      sheet.hidden = true;
-      lastNmDetailKey = '';
+      if (!sheet.hidden) sheet.hidden = true;
+      if (lastNmDetailKey) {
+        lastNmDetailKey = '';
+        nmDetailRefs = null;
+        sheet.innerHTML = '';
+      }
       return;
     }
     sheet.hidden = false;
     const def = getNightmare(nm.type);
-    const key = `${nm.id}|${nm.level}|${Math.round(nm.hp)}|${nm.state}`;
-    if (key === lastNmDetailKey) return;
-    lastNmDetailKey = key;
-    const skillsHtml = (def.skills || []).map((sk) => {
-      const lit = num(nm.level, 1) >= sk.level;
-      return `<li class="nm-detail__sk${lit ? ' is-lit' : ''}"><span>Lv.${sk.level}</span><b>${esc(sk.name)}</b><small>${esc(sk.desc)}</small></li>`;
-    }).join('');
-    sheet.innerHTML = `
-      <div class="mobile-sheet__head">
-        <div class="mobile-sheet__heading">
-          <span class="mobile-sheet__ico" style="color:${esc(def.accent)}">${nightmarePortrait(def.id, '', 20)}</span>
-          <div class="mobile-sheet__titles">
-            <b>${esc(def.name)} · Lv.${num(nm.level, 1)}${nm.secondary ? '（增援）' : ''}</b>
-            <small>生命 ${fmtInt(Math.max(0, num(nm.hp)))} / ${fmtInt(Math.max(1, num(nm.maxHp, 1)))} · ${esc(def.mechanic)}</small>
+    const key = `${nm.id}|${nm.level}|${nm.secondary ? 1 : 0}`;
+    if (key !== lastNmDetailKey || !nmDetailRefs) {
+      lastNmDetailKey = key;
+      const skillsHtml = (def.skills || []).map((sk) => {
+        const lit = num(nm.level, 1) >= sk.level;
+        return `<li class="nm-detail__sk${lit ? ' is-lit' : ''}"><span>Lv.${sk.level}</span><b>${esc(sk.name)}</b><small>${esc(sk.desc)}</small></li>`;
+      }).join('');
+      sheet.innerHTML = `
+        <div class="mobile-sheet__head">
+          <div class="mobile-sheet__heading">
+            <span class="mobile-sheet__ico" style="color:${esc(def.accent)}">${nightmarePortrait(def.id, '', 20)}</span>
+            <div class="mobile-sheet__titles">
+              <b>${esc(def.name)} · Lv.${num(nm.level, 1)}${nm.secondary ? '（增援）' : ''}</b>
+              <small data-nm-detail-sub></small>
+            </div>
+          </div>
+          <div class="mbuild-sheet__head-actions">
+            <button type="button" class="btn btn--quiet btn--xs" data-act="hud.focusNm">${icon('target', 'btn__ico', 13)}<span class="btn__label">追踪</span></button>
+            <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeNmDetail" aria-label="关闭梦魇详情">${icon('close', '', 18)}</button>
           </div>
         </div>
-        <div class="mbuild-sheet__head-actions">
-          <button type="button" class="btn btn--quiet btn--xs" data-act="hud.focusNm">${icon('target', 'btn__ico', 13)}<span class="btn__label">追踪</span></button>
-          <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeNmDetail" aria-label="关闭梦魇详情">${icon('close', '', 18)}</button>
-        </div>
-      </div>
-      <div class="nm-detail__tags">${weaknessTags(def)}</div>
-      <ul class="nm-detail__skills">${skillsHtml}</ul>`;
+        <div class="nm-detail__tags">${weaknessTags(def)}</div>
+        <ul class="nm-detail__skills">${skillsHtml}</ul>`;
+      nmDetailRefs = { subEl: sheet.querySelector('[data-nm-detail-sub]') };
+    }
+    if (nmDetailRefs?.subEl) {
+      setText(nmDetailRefs.subEl, `生命 ${fmtInt(Math.max(0, num(nm.hp)))} / ${fmtInt(Math.max(1, num(nm.maxHp, 1)))} · ${def.mechanic}`);
+    }
   }
 
   function paintRadarSheet(s) {
@@ -1430,25 +1574,72 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     if (!sheet) return;
     const open = Boolean(s?.ui?.radarOpen);
     if (!open) {
-      sheet.hidden = true;
-      lastRadarKey = '';
+      if (!sheet.hidden) sheet.hidden = true;
+      if (lastRadarKey) {
+        lastRadarKey = '';
+        radarRefs = null;
+        sheet.innerHTML = '';
+      }
       return;
     }
     sheet.hidden = false;
     const rooms = s.rooms || {};
     const nmList = (s.activeNightmares || []).filter((n) => n && n.state !== 'dead' && num(n.hp, 1) > 0 && n.pos);
-    const key = [
-      s.roomId || '',
-      ROOMS.map((r) => `${r.id}:${rooms[r.id]?.ownerType || ''}:${rooms[r.id]?.breached ? 1 : 0}`).join(','),
-      nmList.map((n) => `${n.id}:${Math.round(n.pos.x)},${Math.round(n.pos.y)}`).join(','),
-      s.player?.pos ? `${Math.round(s.player.pos.x)},${Math.round(s.player.pos.y)}` : '',
-    ].join('|');
-    if (key === lastRadarKey) return;
-    lastRadarKey = key;
-
     const w = FLOORPLAN.width || 68;
     const h = FLOORPLAN.height || 46;
-    const roomRects = ROOMS.map((room) => {
+    if (lastRadarKey !== 'radar-v1' || !radarRefs) {
+      lastRadarKey = 'radar-v1';
+      const roomRects = ROOMS.map((room) => {
+        const cx = room.origin.x + room.w * 0.5 - 0.5;
+        const cy = room.origin.y + room.h * 0.5 - 0.5;
+        return `
+          <g class="radar-room" data-radar-world="${cx.toFixed(1)},${cy.toFixed(1)}">
+            <rect data-radar-room-rect="${esc(room.id)}" x="${room.origin.x - 0.5}" y="${room.origin.y - 0.5}" width="${room.w}" height="${room.h}" rx="0.6" fill="rgba(140,154,168,0.12)" stroke="#8c9aa8" stroke-width="0.45" />
+            <text x="${cx}" y="${cy + 0.7}" text-anchor="middle" font-size="2.3" fill="#f3e7cf" font-weight="700">${esc(room.number)}</text>
+          </g>`;
+      }).join('');
+      const stairs = FLOORPLAN.stairs;
+      const stairsSvg = stairs ? `
+        <g class="radar-room" data-radar-world="${(stairs.x + stairs.w * 0.5).toFixed(1)},${(stairs.y + stairs.h * 0.5).toFixed(1)}">
+          <rect x="${stairs.x - 0.5}" y="${stairs.y - 0.5}" width="${stairs.w}" height="${stairs.h}" fill="rgba(16,20,28,0.9)" stroke="#cbbca2" stroke-width="0.4" />
+          <text x="${stairs.x + stairs.w * 0.5 - 0.5}" y="${stairs.y + stairs.h * 0.5 + 0.5}" text-anchor="middle" font-size="2.0" fill="#cbbca2">楼梯</text>
+        </g>` : '';
+      sheet.innerHTML = `
+        <div class="mobile-sheet__head">
+          <div class="mobile-sheet__heading">
+            <span class="mobile-sheet__ico">${icon('target', '', 17)}</span>
+            <div class="mobile-sheet__titles">
+              <b>楼层雷达 · 点击房间跳转视角</b>
+              <small>红点为活跃梦魇 · 金色为本房位置</small>
+            </div>
+          </div>
+          <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeRadar" aria-label="关闭雷达">${icon('close', '', 18)}</button>
+        </div>
+        <div class="radar-svg-wrap">
+          <svg class="radar-svg" viewBox="-0.5 -0.5 ${w} ${h}" role="img" aria-label="楼层平面雷达">${stairsSvg}${roomRects}<g data-radar-dyn></g></svg>
+        </div>
+        <div class="radar-foot">
+          <button type="button" class="btn btn--primary btn--sm" data-act="hud.focusHome">${icon('home', 'btn__ico', 14)}<span class="btn__label">回到本房</span></button>
+          <button type="button" class="btn btn--quiet btn--sm" data-act="hud.radarOverview">${icon('expand', 'btn__ico', 14)}<span class="btn__label">全局视角</span></button>
+        </div>`;
+      const roomRectMap = new Map();
+      ROOMS.forEach((room) => {
+        const rectNode = sheet.querySelector(`[data-radar-room-rect="${room.id}"]`);
+        if (rectNode) roomRectMap.set(room.id, rectNode);
+      });
+      radarRefs = {
+        roomRectMap,
+        dynEl: sheet.querySelector('[data-radar-dyn]'),
+        lastRoomStyle: new Map(),
+        lastDynSig: '',
+        nmDots: new Map(),
+        playerDot: null,
+      };
+    }
+
+    ROOMS.forEach((room) => {
+      const rectNode = radarRefs.roomRectMap.get(room.id);
+      if (!rectNode) return;
       const rs = rooms[room.id];
       const isPlayer = rs?.ownerType === 'player' || (s.player?.inBed && s.player.roomId === room.id);
       const isBreached = Boolean(rs?.breached);
@@ -1457,42 +1648,56 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
         : null;
       const stroke = isBreached ? '#ff6b57' : (isPlayer ? '#ffc75a' : (mate?.color || '#8c9aa8'));
       const fill = isBreached ? 'rgba(255,107,87,0.22)' : (isPlayer ? 'rgba(255,199,90,0.24)' : (mate ? 'rgba(99,224,194,0.16)' : 'rgba(140,154,168,0.12)'));
-      const cx = room.origin.x + room.w * 0.5 - 0.5;
-      const cy = room.origin.y + room.h * 0.5 - 0.5;
-      return `
-        <g class="radar-room" data-radar-world="${cx.toFixed(1)},${cy.toFixed(1)}">
-          <rect x="${room.origin.x - 0.5}" y="${room.origin.y - 0.5}" width="${room.w}" height="${room.h}" rx="0.6" fill="${fill}" stroke="${stroke}" stroke-width="0.45" />
-          <text x="${cx}" y="${cy + 0.7}" text-anchor="middle" font-size="2.3" fill="#f3e7cf" font-weight="700">${esc(room.number)}</text>
-        </g>`;
-    }).join('');
-    const stairs = FLOORPLAN.stairs;
-    const stairsSvg = stairs ? `
-      <g class="radar-room" data-radar-world="${(stairs.x + stairs.w * 0.5).toFixed(1)},${(stairs.y + stairs.h * 0.5).toFixed(1)}">
-        <rect x="${stairs.x - 0.5}" y="${stairs.y - 0.5}" width="${stairs.w}" height="${stairs.h}" fill="rgba(16,20,28,0.9)" stroke="#cbbca2" stroke-width="0.4" />
-        <text x="${stairs.x + stairs.w * 0.5 - 0.5}" y="${stairs.y + stairs.h * 0.5 + 0.5}" text-anchor="middle" font-size="2.0" fill="#cbbca2">楼梯</text>
-      </g>` : '';
-    const nmDots = nmList.map((n) => `
-      <circle cx="${n.pos.x}" cy="${n.pos.y}" r="1.4" fill="#ff5a52" stroke="#140709" stroke-width="0.35" data-radar-world="${n.pos.x.toFixed(1)},${n.pos.y.toFixed(1)}" />`).join('');
-    const pDot = s.player?.pos ? `<circle cx="${s.player.pos.x}" cy="${s.player.pos.y}" r="1.3" fill="#ffc75a" stroke="#12100b" stroke-width="0.35" />` : '';
+      const styleSig = `${fill}|${stroke}`;
+      if (radarRefs.lastRoomStyle.get(room.id) !== styleSig) {
+        radarRefs.lastRoomStyle.set(room.id, styleSig);
+        rectNode.setAttribute('fill', fill);
+        rectNode.setAttribute('stroke', stroke);
+      }
+    });
 
-    sheet.innerHTML = `
-      <div class="mobile-sheet__head">
-        <div class="mobile-sheet__heading">
-          <span class="mobile-sheet__ico">${icon('target', '', 17)}</span>
-          <div class="mobile-sheet__titles">
-            <b>楼层雷达 · 点击房间跳转视角</b>
-            <small>红点为活跃梦魇 · 金色为本房位置</small>
-          </div>
-        </div>
-        <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeRadar" aria-label="关闭雷达">${icon('close', '', 18)}</button>
-      </div>
-      <div class="radar-svg-wrap">
-        <svg class="radar-svg" viewBox="-0.5 -0.5 ${w} ${h}" role="img" aria-label="楼层平面雷达">${stairsSvg}${roomRects}${nmDots}${pDot}</svg>
-      </div>
-      <div class="radar-foot">
-        <button type="button" class="btn btn--primary btn--sm" data-act="hud.focusHome">${icon('home', 'btn__ico', 14)}<span class="btn__label">回到本房</span></button>
-        <button type="button" class="btn btn--quiet btn--sm" data-act="hud.radarOverview">${icon('expand', 'btn__ico', 14)}<span class="btn__label">全局视角</span></button>
-      </div>`;
+    const dynEl = radarRefs.dynEl;
+    if (dynEl) {
+      const doc = sheet.ownerDocument;
+      const dynSig = `${nmList.map((n) => n.id).join(',')}|${s.player?.pos ? 1 : 0}`;
+      if (dynSig !== radarRefs.lastDynSig) {
+        radarRefs.lastDynSig = dynSig;
+        radarRefs.nmDots.clear();
+        radarRefs.playerDot = null;
+        dynEl.textContent = '';
+        if (doc?.createElementNS) {
+          nmList.forEach((n) => {
+            const c = doc.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            c.setAttribute('r', '1.4');
+            c.setAttribute('fill', '#ff5a52');
+            c.setAttribute('stroke', '#140709');
+            c.setAttribute('stroke-width', '0.35');
+            dynEl.appendChild(c);
+            radarRefs.nmDots.set(n.id, c);
+          });
+          if (s.player?.pos) {
+            const p = doc.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            p.setAttribute('r', '1.3');
+            p.setAttribute('fill', '#ffc75a');
+            p.setAttribute('stroke', '#12100b');
+            p.setAttribute('stroke-width', '0.35');
+            dynEl.appendChild(p);
+            radarRefs.playerDot = p;
+          }
+        }
+      }
+      nmList.forEach((n) => {
+        const c = radarRefs.nmDots.get(n.id);
+        if (!c) return;
+        c.setAttribute('cx', n.pos.x.toFixed(2));
+        c.setAttribute('cy', n.pos.y.toFixed(2));
+        c.setAttribute('data-radar-world', `${n.pos.x.toFixed(1)},${n.pos.y.toFixed(1)}`);
+      });
+      if (radarRefs.playerDot && s.player?.pos) {
+        radarRefs.playerDot.setAttribute('cx', s.player.pos.x.toFixed(2));
+        radarRefs.playerDot.setAttribute('cy', s.player.pos.y.toFixed(2));
+      }
+    }
   }
 
   function paintMobileBar(s, stageInfo) {
@@ -1741,6 +1946,8 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
   }
 
   function destroy() {
+    if (typeof window !== 'undefined') window.removeEventListener('blur', onJoyWindowBlur);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onJoyVisChange);
     dock.destroy();
   }
 

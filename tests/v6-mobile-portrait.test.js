@@ -268,3 +268,33 @@ test('梦魇头顶 HUD 叠层防重与离屏边缘指示器热区逻辑正确', 
   drawNightmares(createFullMockCtx(), envCorridor);
   assert.equal(envCorridor.offscreenTargets.length, 0, '走廊未上床阶段不应输出离屏边缘指示器');
 });
+
+test('走廊手动拖图后恢复自动跟随时相机平缓回位，且触控防重建与版本契约完备', async () => {
+  const { panCamera } = await import('../src/render/layout.js');
+  const { readFileSync } = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const corridorState = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 21, autoBed: false });
+  const cam = createCameraState();
+  focusHomeCamera(cam, corridorState, 390, 844, { immediate: true });
+  const panned = panCamera(cam, 120, -40, 390, 844);
+  assert.equal(panned.manualPan, true, '手动拖图应置 manualPan 为 true');
+  assert.ok(Math.hypot(panned.x - corridorState.player.pos.x, panned.y - corridorState.player.pos.y) > 1.5);
+
+  // 模拟 resumeFollow：取消 manualPan 后 stepCamera 应向玩家当前位置靠拢
+  panned.manualPan = false;
+  panned.mode = 'follow';
+  const beforeDist = Math.hypot(panned.x - corridorState.player.pos.x, panned.y - corridorState.player.pos.y);
+  for (let i = 0; i < 30; i += 1) stepCamera(panned, corridorState, 390, 844, 1 / 60, false);
+  const afterDist = Math.hypot(panned.x - corridorState.player.pos.x, panned.y - corridorState.player.pos.y);
+  assert.ok(afterDist < beforeDist * 0.25, `恢复跟随后应迅速向玩家靠拢: ${beforeDist} -> ${afterDist}`);
+
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const controllerSrc = readFileSync(path.join(root, 'src/app/controller.js'), 'utf8');
+  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.equal(pkg.version, '6.1.0');
+  assert.match(controllerSrc, /GHOST_CLICK_WINDOW_MS/);
+  assert.match(controllerSrc, /lostpointercapture/);
+  assert.match(controllerSrc, /maxDisp/);
+});

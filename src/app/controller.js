@@ -10,8 +10,11 @@ import {
 } from '../content/index.js';
 
 const DRAG_THRESHOLD_MOUSE = 6;
-const DRAG_THRESHOLD_TOUCH = 13;
+const DRAG_THRESHOLD_TOUCH = 16;
 const PINCH_COOLDOWN_MS = 120;
+const STALE_POINTER_MS = 15000;
+const GHOST_CLICK_WINDOW_MS = 450;
+const GHOST_CLICK_RADIUS_PX = 36;
 
 function nowMs() {
   return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -147,6 +150,7 @@ export function createController(canvas, uiRoot) {
   let pinchState = null;
   let gestureZoomed = false;
   let lastPinchEndAt = 0;
+  let lastCanvasTouchTap = null;
 
   const audio = createAudio(settings);
   const renderer = createRenderer(canvas);
@@ -205,6 +209,9 @@ export function createController(canvas, uiRoot) {
       dx *= inv;
       dy *= inv;
     }
+    if ((dx !== 0 || dy !== 0) && !state.player?.inBed) {
+      renderer.resumeFollow?.();
+    }
     engine.setPlayerMoveInput?.(state, dx, dy);
   }
 
@@ -214,6 +221,7 @@ export function createController(canvas, uiRoot) {
     pinchState = null;
     gestureZoomed = false;
     lastPinchEndAt = 0;
+    lastCanvasTouchTap = null;
     canvas.style.cursor = 'default';
   }
 
@@ -276,6 +284,7 @@ export function createController(canvas, uiRoot) {
       if (state.screen !== 'game') return;
       if (state.phase !== 'prep' && state.phase !== 'night') return;
       clearMoveKeys(true);
+      clearPointerInteractions();
       pausedByUI = true;
       state.paused = true;
       audio.setPaused(true);
@@ -285,6 +294,7 @@ export function createController(canvas, uiRoot) {
       pausedByUI = false;
       state.paused = false;
       clearMoveKeys(true);
+      clearPointerInteractions();
       audio.setPaused(false);
       audio.play('click');
     },
@@ -314,6 +324,9 @@ export function createController(canvas, uiRoot) {
       renderer.focusHome?.(state, { immediate: false });
     },
     setMoveInput(dx, dy) {
+      if (Math.hypot(Number(dx) || 0, Number(dy) || 0) > 1e-4 && !state.player?.inBed) {
+        renderer.resumeFollow?.();
+      }
       return engine.setPlayerMoveInput?.(state, dx, dy);
     },
     moveToWorld(worldPos) {
@@ -321,6 +334,8 @@ export function createController(canvas, uiRoot) {
       if (result && result.ok === false) {
         audio.play('error');
         ui?.notify(result.error || '无法前往该位置。', 'error');
+      } else if (!state.player?.inBed) {
+        renderer.resumeFollow?.();
       }
       return result;
     },
@@ -660,6 +675,7 @@ export function createController(canvas, uiRoot) {
     if (!isEndedPhase(state.phase)) return;
     resultHandled = true;
     clearMoveKeys(false);
+    clearPointerInteractions();
     const outcome = state.result?.outcome || (state.phase === 'victory' ? 'victory' : 'defeat');
     const grade = state.result?.grade || '';
     records = recordRun(records, {
@@ -863,16 +879,16 @@ export function createController(canvas, uiRoot) {
       }
 
       if (state.ui.buildMode) {
-        if (hit.tile) {
-          actions.placeAt(hit.tile);
-          return;
-        }
         if (hit.isBed && hit.roomId === state.player.roomId) {
           actions.inspectQuickTarget('bed');
           return;
         }
         if (hit.isDoor && hit.roomId === state.player.roomId) {
           actions.inspectQuickTarget('door');
+          return;
+        }
+        if (hit.tile) {
+          actions.placeAt(hit.tile);
           return;
         }
         actions.cancelBuild();
@@ -910,16 +926,28 @@ export function createController(canvas, uiRoot) {
     if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 1) return;
 
     if (event.pointerType === 'touch') {
+      event.preventDefault();
       ensureUiState().inputMode = 'touch';
     } else if (event.pointerType === 'mouse' && state.ui?.inputMode === 'touch') {
       ensureUiState().inputMode = 'pointer';
     }
+
+    const now = nowMs();
+    for (const [id, info] of activePointers.entries()) {
+      if (now - (info.updatedAt || 0) > STALE_POINTER_MS) {
+        activePointers.delete(id);
+        if (dragState && dragState.pointerId === id) dragState = null;
+      }
+    }
+    if (activePointers.size < 2) pinchState = null;
+    if (activePointers.size === 0) gestureZoomed = false;
 
     activePointers.set(event.pointerId, {
       x: event.clientX,
       y: event.clientY,
       startX: event.clientX,
       startY: event.clientY,
+      updatedAt: now,
       button: event.button,
       pointerType: event.pointerType,
     });
@@ -955,7 +983,7 @@ export function createController(canvas, uiRoot) {
             startY: event.clientY,
             lastX: event.clientX,
             lastY: event.clientY,
-            totalDist: 0,
+            maxDisp: 0,
             isMiddle: false,
             pointerType: event.pointerType,
           };
@@ -968,7 +996,7 @@ export function createController(canvas, uiRoot) {
           startY: event.clientY,
           lastX: event.clientX,
           lastY: event.clientY,
-          totalDist: 0,
+          maxDisp: 0,
           isMiddle: false,
           pointerType: event.pointerType,
         };
@@ -986,7 +1014,7 @@ export function createController(canvas, uiRoot) {
       startY: event.clientY,
       lastX: event.clientX,
       lastY: event.clientY,
-      totalDist: 0,
+      maxDisp: 0,
       isMiddle,
       pointerType: event.pointerType,
     };
@@ -998,6 +1026,7 @@ export function createController(canvas, uiRoot) {
     if (tracked) {
       tracked.x = event.clientX;
       tracked.y = event.clientY;
+      tracked.updatedAt = nowMs();
     }
 
     if (state.screen !== 'game') return;
@@ -1028,13 +1057,14 @@ export function createController(canvas, uiRoot) {
       const dy = event.clientY - dragState.lastY;
       dragState.lastX = event.clientX;
       dragState.lastY = event.clientY;
-      dragState.totalDist += Math.hypot(dx, dy);
+      const disp = Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY);
+      dragState.maxDisp = Math.max(dragState.maxDisp || 0, disp);
       const threshold = (dragState.pointerType || event.pointerType) === 'touch'
         ? DRAG_THRESHOLD_TOUCH
         : DRAG_THRESHOLD_MOUSE;
 
       if (dragState.type === 'minimap-tap') {
-        if (dragState.totalDist > threshold) {
+        if (dragState.maxDisp > threshold) {
           dragState.type = 'pan';
           renderer.panBy?.(event.clientX - dragState.startX, event.clientY - dragState.startY);
         }
@@ -1047,7 +1077,7 @@ export function createController(canvas, uiRoot) {
         return;
       }
 
-      if (dragState.type === 'pending' && dragState.totalDist > threshold) {
+      if (dragState.type === 'pending' && dragState.maxDisp > threshold) {
         dragState.type = 'pan';
         canvas.style.cursor = 'grabbing';
         renderer.panBy?.(event.clientX - dragState.startX, event.clientY - dragState.startY);
@@ -1080,13 +1110,9 @@ export function createController(canvas, uiRoot) {
   }
 
   function finishPointer(event, isCancel) {
-    try {
-      if (canvas.hasPointerCapture?.(event.pointerId)) {
-        canvas.releasePointerCapture(event.pointerId);
-      }
-    } catch {
-      /* ignore capture release errors */
-    }
+    const tracked = activePointers.get(event.pointerId);
+    const drag = (dragState && dragState.pointerId === event.pointerId) ? dragState : null;
+    if (drag) dragState = null;
 
     const wasPinch = gestureZoomed;
     activePointers.delete(event.pointerId);
@@ -1096,23 +1122,35 @@ export function createController(canvas, uiRoot) {
       gestureZoomed = false;
     }
 
-    if (dragState && dragState.pointerId === event.pointerId) {
-      const threshold = (dragState.pointerType || event.pointerType) === 'touch'
+    try {
+      if (canvas.hasPointerCapture?.(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      /* ignore capture release errors */
+    }
+
+    if (drag) {
+      const pointerType = drag.pointerType || tracked?.pointerType || event.pointerType;
+      const threshold = pointerType === 'touch'
         ? DRAG_THRESHOLD_TOUCH
         : DRAG_THRESHOLD_MOUSE;
-      const tapMinimap = dragState.type === 'minimap-tap' && !isCancel && dragState.totalDist <= threshold;
+      const maxDisp = Number(drag.maxDisp) || 0;
+      const tapMinimap = drag.type === 'minimap-tap' && !isCancel && maxDisp <= threshold;
       const shouldClick =
         !isCancel &&
-        !dragState.isMiddle &&
-        dragState.type === 'pending' &&
+        !drag.isMiddle &&
+        drag.type === 'pending' &&
         !wasPinch &&
         (nowMs() - lastPinchEndAt >= PINCH_COOLDOWN_MS) &&
-        dragState.totalDist <= threshold &&
-        (event.button === 0 || event.pointerType !== 'mouse');
-      dragState = null;
+        maxDisp <= threshold &&
+        (event.button === 0 || pointerType !== 'mouse');
       canvas.style.cursor = 'default';
       if (activePointers.size === 0) gestureZoomed = false;
 
+      if ((tapMinimap || shouldClick) && pointerType === 'touch') {
+        lastCanvasTouchTap = { x: event.clientX, y: event.clientY, at: nowMs() };
+      }
       if (tapMinimap && state.screen === 'game' && !state.paused && !isEndedPhase(state.phase)) {
         actions.toggleRadar();
         return;
@@ -1123,7 +1161,10 @@ export function createController(canvas, uiRoot) {
       return;
     }
 
-    if (activePointers.size === 0) gestureZoomed = false;
+    if (activePointers.size === 0) {
+      gestureZoomed = false;
+      canvas.style.cursor = 'default';
+    }
   }
 
   function onPointerUp(event) {
@@ -1132,6 +1173,42 @@ export function createController(canvas, uiRoot) {
 
   function onPointerCancel(event) {
     finishPointer(event, true);
+  }
+
+  function onCanvasLostPointerCapture(event) {
+    if (!event) return;
+    if (activePointers.has(event.pointerId) || dragState?.pointerId === event.pointerId) {
+      finishPointer(event, true);
+    }
+  }
+
+  function onCanvasTouchEnd(event) {
+    if (state.screen === 'game' && !state.paused && !isEndedPhase(state.phase)) {
+      event.preventDefault();
+    }
+  }
+
+  function onWindowPointerEnd(event) {
+    if (!event) return;
+    if (activePointers.has(event.pointerId) || dragState?.pointerId === event.pointerId) {
+      finishPointer(event, true);
+    }
+  }
+
+  function onWindowClickCapture(event) {
+    if (!lastCanvasTouchTap) return;
+    const dt = nowMs() - lastCanvasTouchTap.at;
+    if (dt > GHOST_CLICK_WINDOW_MS) {
+      lastCanvasTouchTap = null;
+      return;
+    }
+    if (event.clientX === 0 && event.clientY === 0) return;
+    if (event.target === canvas) return;
+    if (Math.hypot(event.clientX - lastCanvasTouchTap.x, event.clientY - lastCanvasTouchTap.y) <= GHOST_CLICK_RADIUS_PX) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      lastCanvasTouchTap = null;
+    }
   }
 
   function onPointerLeave() {
@@ -1170,6 +1247,7 @@ export function createController(canvas, uiRoot) {
 
   function onWindowPointerDown(event) {
     if (!event || !state) return;
+    lastCanvasTouchTap = null;
     const uiState = ensureUiState();
     if (event.pointerType === 'touch') uiState.inputMode = 'touch';
     else if (event.pointerType === 'mouse' && uiState.inputMode === 'touch') uiState.inputMode = 'pointer';
@@ -1182,16 +1260,22 @@ export function createController(canvas, uiRoot) {
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerCancel);
+    canvas.addEventListener('lostpointercapture', onCanvasLostPointerCapture);
+    canvas.addEventListener('touchend', onCanvasTouchEnd, { passive: false });
     canvas.addEventListener('pointerleave', onPointerLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('pointerdown', onWindowPointerDown, true);
+    window.addEventListener('click', onWindowClickCapture, true);
+    window.addEventListener('pointerup', onWindowPointerEnd);
+    window.addEventListener('pointercancel', onWindowPointerEnd);
     window.addEventListener('resize', onResize);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pointerdown', unlockAudio, { once: true });
+    window.addEventListener('touchend', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
     lastFrame = nowMs();
     rafId = requestAnimationFrame(frame);
@@ -1206,16 +1290,22 @@ export function createController(canvas, uiRoot) {
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);
     canvas.removeEventListener('pointercancel', onPointerCancel);
+    canvas.removeEventListener('lostpointercapture', onCanvasLostPointerCapture);
+    canvas.removeEventListener('touchend', onCanvasTouchEnd);
     canvas.removeEventListener('pointerleave', onPointerLeave);
     canvas.removeEventListener('wheel', onWheel);
     canvas.removeEventListener('contextmenu', onContextMenu);
     window.removeEventListener('pointerdown', onWindowPointerDown, true);
+    window.removeEventListener('click', onWindowClickCapture, true);
+    window.removeEventListener('pointerup', onWindowPointerEnd);
+    window.removeEventListener('pointercancel', onWindowPointerEnd);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', onBlur);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('pointerdown', unlockAudio);
+    window.removeEventListener('touchend', unlockAudio);
     window.removeEventListener('keydown', unlockAudio);
     ui.destroy?.();
     renderer.destroy?.();

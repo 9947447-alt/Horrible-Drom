@@ -87,9 +87,18 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
         if (reason) refs.upBtn.setAttribute('data-reason', reason);
         else refs.upBtn.removeAttribute('data-reason');
         const label = refs.upBtn.querySelector('[data-label]');
-        if (label) label.textContent = isMax ? '已满级' : `升级 ${cost && cost.nextLevel ? roman(cost.nextLevel) : ''}`;
+        if (label) {
+          const nextLabel = isMax ? '已满级' : `升级 ${cost && cost.nextLevel ? roman(cost.nextLevel) : ''}`;
+          if (label.textContent !== nextLabel) label.textContent = nextLabel;
+        }
         const costEl = refs.upBtn.querySelector('[data-cost]');
-        if (costEl) costEl.innerHTML = isMax ? '' : costChip(cost);
+        if (costEl) {
+          const nextCostHtml = isMax ? '' : costChip(cost);
+          if (refs.upCostHtml !== nextCostHtml) {
+            refs.upCostHtml = nextCostHtml;
+            costEl.innerHTML = nextCostHtml;
+          }
+        }
       }
     }
 
@@ -105,8 +114,19 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
         if (reason) refs.evoBtn.setAttribute('data-reason', reason);
         else refs.evoBtn.removeAttribute('data-reason');
         const costEl = refs.evoBtn.querySelector('[data-cost]');
-        if (costEl) costEl.innerHTML = costChip(cost);
+        if (costEl) {
+          const nextCostHtml = costChip(cost);
+          if (refs.evoCostHtml !== nextCostHtml) {
+            refs.evoCostHtml = nextCostHtml;
+            costEl.innerHTML = nextCostHtml;
+          }
+        }
       }
+    }
+
+    if (refs.disruptSecEl) {
+      const secText = `${vm.disruptedLeft.toFixed(1)}s`;
+      if (refs.disruptSecEl.textContent !== secText) refs.disruptSecEl.textContent = secText;
     }
 
     if (refs.sellBtn) {
@@ -117,7 +137,10 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
       refs.sellBtn.setAttribute('data-tip', tip);
       refs.sellBtn.setAttribute('title', tip);
       const refundEl = refs.sellBtn.querySelector('[data-refund]');
-      if (refundEl) refundEl.textContent = reagent > 0 ? `+${refund} / +${reagent}试` : `+${refund}`;
+      if (refundEl) {
+        const nextRefundText = reagent > 0 ? `+${refund} / +${reagent}试` : `+${refund}`;
+        if (refundEl.textContent !== nextRefundText) refundEl.textContent = nextRefundText;
+      }
     }
   }
 
@@ -131,7 +154,7 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
 
     const statusChips = [
       vm.rarityLabel ? `<span class="mini-chip mini-chip--rarity" style="--rarity-accent:${esc(vm.accent)}" data-tip="特殊设施 · 不可直接购买，仅随机起始或盲盒开出">${esc(vm.rarityLabel)}</span>` : '',
-      vm.disrupted ? `<span class="mini-chip mini-chip--warn" data-tip="被梦魇技能干扰">${icon('alert', '', 12)} 干扰 ${vm.disruptedLeft.toFixed(1)}s</span>` : '',
+      vm.disrupted ? `<span class="mini-chip mini-chip--warn" data-tip="被梦魇技能干扰">${icon('alert', '', 12)} 干扰 <span data-insp-disrupt-sec>${vm.disruptedLeft.toFixed(1)}s</span></span>` : '',
       vm.isStarter ? '<span class="mini-chip" data-tip="房间自带装置">起始</span>' : '',
       vm.overheat ? '<span class="mini-chip mini-chip--warn" data-tip="连续射击过热">过热</span>' : '',
     ].join('');
@@ -191,6 +214,9 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
       evoBtn: el.querySelector('[data-insp="evolve"]'),
       sellBtn: el.querySelector('[data-insp="sell"]'),
       closeBtn: el.querySelector('[data-insp="deselect"]'),
+      disruptSecEl: el.querySelector('[data-insp-disrupt-sec]'),
+      upCostHtml: '',
+      evoCostHtml: '',
     };
     paintButtons();
   }
@@ -235,9 +261,9 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
       return;
     }
     const now = num(state && state.now, 0);
-    const disruptedFlag = num(building.disabledUntil, 0) > now ? Math.ceil(num(building.disabledUntil, 0) - now) : 0;
+    const isDisrupted = num(building.disabledUntil, 0) > now ? 1 : 0;
     const activeIds = activeReactionsForBuilding(state, building).map((r) => r.id).join(',');
-    const key = `${building.id}|${building.type}|${building.level}|${building.stage}|${activeIds}|${disruptedFlag}|${building.overheat ? 1 : 0}`;
+    const key = `${building.id}|${building.type}|${building.level}|${building.stage}|${activeIds}|${isDisrupted}|${building.overheat ? 1 : 0}`;
     if (key !== currentKey) {
       currentKey = key;
       rebuild();

@@ -556,6 +556,15 @@ export function createRenderer(canvas, options = {}) {
     return getCamera();
   }
 
+  function resumeFollow() {
+    if (destroyed || !camera) return getCamera();
+    if (camera.manualPan && !lastState?.player?.inBed) {
+      camera = { ...camera, manualPan: false, mode: 'follow' };
+      refreshView(lastState);
+    }
+    return getCamera();
+  }
+
   function getCamera() {
     return { ...camera };
   }
@@ -647,6 +656,7 @@ export function createRenderer(canvas, options = {}) {
     zoomAt,
     focusWorld,
     focusHome,
+    resumeFollow,
     getCamera,
     getLayout,
     destroy,

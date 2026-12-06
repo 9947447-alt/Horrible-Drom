@@ -120,6 +120,10 @@
   border: 0;
   background: none;
   padding: 0;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .hd-ui ul,
