@@ -3,8 +3,9 @@
 
 import {
   CONFIG, DIFFICULTIES, NIGHTMARES, REACTIONS, ACID_STAGES, SPECIAL_TOWERS, DEVICES,
+  SPECIAL_FACILITIES, BLIND_BOX_DEF,
   ACHIEVEMENTS, ACHIEVEMENT_LOOKUP, DAILY_LOOKUP, getDailyPlan,
-  getRoom, getDeviceStats, roman,
+  getRoom, getDeviceStats, getSpecialFacilityStats, roman,
 } from '../content/index.js';
 import { icon, nightmarePortrait } from './icons.js';
 import {
@@ -256,7 +257,43 @@ function buildCatalogPanel() {
         </span>
       </li>`;
   }).join('');
+  const blindBoxCost = BLIND_BOX_DEF.buildCost || { dream: CONFIG.blindBox?.baseCost || 80 };
+  const specialFacRows = SPECIAL_FACILITIES.map((def) => {
+    const stats = getSpecialFacilityStats(def.type, 1);
+    const effect = deviceEffectLine(def.type, stats);
+    return `
+      <li class="catalog-row" style="--catalog-accent:${esc(def.accent)}">
+        <span class="catalog-row__icon">${icon(def.icon || 'spark', '', 17)}</span>
+        <span class="catalog-row__main">
+          <b><span class="catalog-row__rarity" style="--rarity-accent:${esc(def.accent)}">${esc(def.rarity)}</span> ${esc(def.name)}</b>
+          <small>${esc(def.mechanic)} · ${esc(def.desc)}</small>
+        </span>
+        <span class="catalog-row__meta">
+          <span class="catalog-row__type">${esc(effect || def.rarityLabel)}</span>
+          <span class="catalog-row__cost"><span class="cost cost--free">仅随机起始 / 盲盒</span></span>
+        </span>
+      </li>`;
+  }).join('');
   return `
+    <section class="codex-section">
+      <h3 class="codex-section__title">${icon('blind_box', '', 16)} 未知试剂盲盒（快捷键 B）</h3>
+      <p class="codex-section__note">消耗 80×2^(床级-1) 梦能（12 秒冷却），全物品池随机开出 SSR/SR/R/N 特殊设施、随床位缩放的常规炮台/设备，或即时梦能/试剂/门维修/超频补给。</p>
+      <ul class="catalog-list">
+        <li class="catalog-row" style="--catalog-accent:${esc(BLIND_BOX_DEF.accent)}">
+          <span class="catalog-row__icon">${icon('blind_box', '', 17)}</span>
+          <span class="catalog-row__main"><b>${esc(BLIND_BOX_DEF.name)}</b><small>${esc(BLIND_BOX_DEF.desc)}</small></span>
+          <span class="catalog-row__meta">
+            <span class="catalog-row__type">SSR 5% · SR 13% · R 7% · N 15% · 常规 42% · 补给 18%</span>
+            <span class="catalog-row__cost">${costHtml(blindBoxCost)} 起</span>
+          </span>
+        </li>
+      </ul>
+    </section>
+    <section class="codex-section">
+      <h3 class="codex-section__title">${icon('spark', '', 16)} 特殊设施 · 12 种（不可购买 · 可拆除）</h3>
+      <p class="codex-section__note">进房上床时随机揭晓房内起始设施，或由盲盒开出；无法直接购买，均支持按稀有度估算价值拆除。</p>
+      <ul class="catalog-list">${specialFacRows}</ul>
+    </section>
     <section class="codex-section">
       <h3 class="codex-section__title">${icon('acid', '', 16)} 酸系主炮 · 六阶段进化</h3>
       <p class="codex-section__note">已解锁的阶段可以直接起建新塔；每座塔可从 I 级升至 III，再研究进入下一阶段。</p>
@@ -296,7 +333,7 @@ function operationsPanel(ctx) {
         <ul class="ops-list">
           <li><span>${keycap('WASD')}</span><b>走廊移动 / 点击地面自动寻路</b></li>
           <li><span>${keycap('E')}</span><b>靠近空宿舍冷凝床上床锁门</b></li>
-          <li><span>${keycap('1')}–${keycap('0')}</span><b>选择实验台建造卡</b></li>
+          <li><span>${keycap('1')}–${keycap('0')} / ${keycap('B')}</span><b>选择炮台、设备或开启试剂盲盒</b></li>
           <li><span>${keycap('Q')} / ${keycap('R')}</span><b>应急喷淋 / 维修气密门</b></li>
           <li><span>${keycap('H')} / ${keycap('Space')}</span><b>镜头回本房 / 暂停继续</b></li>
           <li><span>${keycap('Esc')}</span><b>取消建造 / 关闭档案卡 / 暂停</b></li>
@@ -308,19 +345,19 @@ function operationsPanel(ctx) {
         <ul class="ops-list ops-list--rules">
           <li><span>目标</span><b>击退本局全部梦魇（无天亮倒计时）</b></li>
           <li><span>失败</span><b>气密门被破后在房内被梦魇撞上，或走廊滞留遇魇</b></li>
-          <li><span>抢房</span><b>开局 ${CONFIG.prepDuration} 秒自由跑图抢占空宿舍，熄灯后梦魇上楼</b></li>
-          <li><span>资源</span><b>上床后冷凝床产梦能，层析仪产试剂</b></li>
-          <li><span>成长</span><b>梦魇靠挠门与淘汰舍友升级，后期持续狂暴</b></li>
+          <li><span>抢房</span><b>5 名 AI 舍友同场竞速，留有 6 间空房；起始设施进房揭晓</b></li>
+          <li><span>资源</span><b>上床后冷凝床 2 倍递增产梦能，层析仪产试剂，可开盲盒抽奖</b></li>
+          <li><span>成长</span><b>梦魇无限次数残血回楼梯间回血（灼烧可降 40% 治疗）</b></li>
           <li><span>噩梦</span><b>第 5 分 20 秒追加第二只梦魇，深渊提前至 4 分 40 秒</b></li>
         </ul>
       </section>
       <section class="ops-card">
         <h3>${icon('spark', '', 16)} 构筑提示</h3>
         <ul class="ops-list ops-list--rules">
-          <li><span>床门</span><b>床升级到 4/6/8 前，门需先到 2/4/6 级</b></li>
+          <li><span>床门</span><b>床共 10 级、门共 12 级；升床前门需达到 2/4/5/7/8/10/11 级</b></li>
           <li><span>酸系</span><b>塔到 III 级后“研究”可解锁下一阶段并提升全局阶段</b></li>
-          <li><span>反应</span><b>催化台是酸系核心；冷凝器 + 通风柜负责减速反隐</b></li>
-          <li><span>门体</span><b>中和池靠近门可回血；R 维修、Q 喷淋应急</b></li>
+          <li><span>盲盒</span><b>按 B 或切换盲盒页签，可开出特殊设施、高阶炮台与补给</b></li>
+          <li><span>门体</span><b>气密门可自动缓慢回血；中和池/R 维修/Q 喷淋可应急保门</b></li>
         </ul>
         ${ctx && typeof ctx.openTutorial === 'function' ? btn({ label: '重新查看首次教程', iconName: 'question', cls: 'btn btn--quiet btn--sm', extra: 'data-help-tutorial="1"' }) : ''}
       </section>
@@ -483,7 +520,7 @@ function renderAbout(ctx) {
       </section>
       <section class="about-card">
         <h3>${icon('users', '', 16)} 制作</h3>
-        <p>个人原创项目 · v3.0</p>
+        <p>个人原创项目 · v5.0</p>
         <p>玩法骨架致敬经典“守门发育”类型，名称、美术、文案、数值与系统均为原创实现。</p>
       </section>
     </div>`;
@@ -730,18 +767,18 @@ function renderResult(ctx) {
 // ---------- 首次教程 ----------
 const TUTORIAL_STEPS = [
   {
-    icon: 'target', title: '抢房锁门',
-    body: '熄灯前只有 30 秒：用 WASD 或点击地面冲进空宿舍，靠近冷凝床按 E 上床锁门。',
-    note: '未上床前不会产出梦能，熄灯后梦魇会从楼梯间上楼巡逻追击。',
+    icon: 'target', title: '未知抢房',
+    body: '熄灯前 30 秒与 5 名 AI 舍友同场抢房（留有 6 间空宿舍），用 WASD 或点击地面冲进空房，靠近床按 E 上床锁门。',
+    note: '进房前完全看不到内部起始设施，上床瞬间随机揭晓（含 12 种稀有特殊设施）；抽到 N 级废品可直接拆除。',
   },
   {
-    icon: 'dream', title: '躺平发育',
-    body: '冷凝床每秒产出梦能，层析仪产出试剂。升级床位与气密门同步拉升防线上限。',
-    note: '床升级到 4 / 6 / 8 级前，气密门需要先到 2 / 4 / 6 级。',
+    icon: 'dream', title: '倍增发育',
+    body: '冷凝床 Lv.1–10 产梦能与升级均 2 倍递进，气密门 Lv.1–12 具备自动缓慢回血；按 B 或用「盲盒」页签可全池抽奖。',
+    note: '床升级前气密门需先达 2 / 4 / 5 / 7 / 8 / 10 / 11 级；盲盒冷却 12 秒且随床位翻倍定价。',
   },
   {
     icon: 'grid', title: '实验台建塔',
-    body: '用底部建造抽屉（1–0）选择装置，再点击房间空格放置。选中已建装置可查看档案卡、升级、研究或拆除。',
+    body: '用底部建造抽屉（1–0 / B）选择装置并点击房间空格放置。选中已建装置可查看稀有度、升级、研究或拆除。',
     note: '每个房间均有缺角与内隔断，提前规划好炮台与设备位置。',
   },
   {
@@ -750,8 +787,8 @@ const TUTORIAL_STEPS = [
     note: '酸塔升到 III 后可“研究”进入下一阶段，并解锁更高级的新塔。',
   },
   {
-    icon: 'door', title: '防线与镜头',
-    body: '按 R 维修气密门，按 Q 应急喷淋；拖拽或滚轮缩放可看全楼，按 H 或点「回本房」镜头复位。',
+    icon: 'door', title: '防线与回血猎杀',
+    body: '梦魇残血会无限次退回楼梯间回血，可用灼烧（-40% 治疗）或在撤退途中拦截击杀！R 修门、Q 喷淋、H 回房。',
     note: '按 Space 暂停，Esc 取消建造或关闭面板；本手册可在右上角随时重看。',
   },
 ];

@@ -20,6 +20,8 @@ export {
   useShower,
   getIncomeRates,
   getShowerRemaining,
+  getPlayerBlindBoxInfo,
+  computeDoorMaxHp,
 } from './economy.js';
 export { getDamageMultiplier } from './damage.js';
 export {

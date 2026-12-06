@@ -1,4 +1,4 @@
-// 创建一局新游戏（GameState 初始化）。
+// 创建一局新游戏（GameState 初始化）：5 名 AI 队友、保留 6 间空房、12 间纯随机隐藏起始设施。
 
 import {
   CONFIG,
@@ -7,16 +7,17 @@ import {
   NIGHTMARES,
   ROOMS,
   ROOMMATE_NAMES,
-  getBuildCost,
   getDailyEffects,
   getRoom,
   getRoomFloorMeta,
+  rollStarterForRoom,
 } from '../content/index.js';
 import { getInternals } from './internals.js';
 import { pushEvent } from './fx.js';
 import { recomputeReactions } from './reactions.js';
 import { doorInfo } from './geometry.js';
-import { normalizeSeed } from './rng.js';
+import { refreshPlayerDoorMaxHp, refreshRoommateDoorMaxHp } from './economy.js';
+import { createRng, normalizeSeed } from './rng.js';
 import { getNextLevelXp } from './pressure.js';
 import { buildStarterBuilding } from './build.js';
 import { createRoommateStarterBuilding } from './roommates.js';
@@ -29,21 +30,45 @@ export const DEFAULT_SETTINGS = {
   shake: true,
 };
 
-// 室友性格（trait）与内容 ROOMMATE_NAMES 一一对应，缺失时按顺序回退。
-const TRAIT_FALLBACK = ['economist', 'gunner', 'turtle', 'chemist', 'lucky'];
+const TRAIT_ORDER = ['economist', 'gunner', 'turtle', 'chemist', 'lucky'];
+const SPREAD_SPAWN_INDICES = [0, 3, 4, 7, 1];
 
-function buildRoommates(playerRoomId, autoBed, dailyEffects) {
+function pickFiveRoommates(seed) {
+  const count = CONFIG.roommates.count || 5;
+  const rng = createRng(normalizeSeed(`${seed}:roommates:roster`));
+  const selected = [];
+  const usedNames = new Set();
+
+  for (let i = 0; i < count; i += 1) {
+    const trait = TRAIT_ORDER[i % TRAIT_ORDER.length];
+    const pool = ROOMMATE_NAMES.filter(
+      (entry) => entry.trait === trait && !usedNames.has(entry.name),
+    );
+    const fallback = ROOMMATE_NAMES.filter((entry) => !usedNames.has(entry.name));
+    const list = pool.length ? pool : fallback;
+    const entry = list[Math.floor(rng() * list.length) % list.length] || ROOMMATE_NAMES[i];
+    usedNames.add(entry.name);
+    selected.push(entry);
+  }
+  return selected;
+}
+
+function buildRoommates(playerRoomId, autoBed, dailyEffects, seed, rooms) {
   const otherRooms = ROOMS.filter((room) => room.id !== playerRoomId);
   const initialDoorMaxHp = Math.max(
     1,
     Math.round((CONFIG.door.hp[1] || CONFIG.roommates.baseDoorHp) * (dailyEffects?.doorHpMult || 1)),
   );
-  return ROOMMATE_NAMES.map((entry, index) => {
+  const roster = pickFiveRoommates(seed);
+  return roster.map((entry, index) => {
     const id = `r-${index + 1}`;
-    const spawn = FLOORPLAN.roommateSpawns[index] || FLOORPLAN.playerSpawn;
+    const spawnIdx = SPREAD_SPAWN_INDICES[index % SPREAD_SPAWN_INDICES.length];
+    const spawn = FLOORPLAN.roommateSpawns[spawnIdx] || FLOORPLAN.roommateSpawns[index] || FLOORPLAN.playerSpawn;
     const room = autoBed ? (otherRooms[index] || ROOMS[index] || ROOMS[0]) : null;
     const meta = room ? getRoomFloorMeta(room.id) : null;
-    const starter = autoBed && room ? createRoommateStarterBuilding(room, id) : null;
+    const roomStarter = room && rooms?.[room.id]?.starter ? rooms[room.id].starter : null;
+    if (roomStarter) roomStarter.revealed = Boolean(autoBed);
+    const starter = autoBed && room ? createRoommateStarterBuilding(room, id, roomStarter) : null;
     return {
       id,
       roomId: room ? room.id : null,
@@ -66,8 +91,7 @@ function buildRoommates(playerRoomId, autoBed, dailyEffects) {
       showerReadyAt: 0,
       offense: CONFIG.roommates.baseOffense,
       threat: 0.6,
-      // v2.1 室友网络
-      trait: entry.trait || TRAIT_FALLBACK[index % TRAIT_FALLBACK.length],
+      trait: entry.trait || TRAIT_ORDER[index % TRAIT_ORDER.length],
       bond: 0,
       request: null,
       relic: null,
@@ -103,19 +127,6 @@ function buildNightmarePreview({ seed, difficulty, nightmareId, secondaryNightma
   return { mainId, secondaryId };
 }
 
-/**
- * 创建一局。
- * @param {object} options
- * @param {string} [options.roomId] 宿舍 id（autoBed=true 时使用）
- * @param {string} [options.difficulty] easy | normal | nightmare | abyss（daily 模式固定 normal）
- * @param {number|string} [options.seed] 随机种子
- * @param {object} [options.settings] 音量等设置，合并到 state.settings
- * @param {string} [options.nightmareId] 可选：指定主魇（选房预览用）
- * @param {string} [options.secondaryNightmareId] 可选：指定副魇
- * @param {'classic'|'daily'} [options.mode] v2.1：经典 / 每日挑战
- * @param {object} [options.daily] v2.1：每日计划 { key, seed, modifierIds, label }
- * @param {boolean} [options.autoBed=false] v3.0：true 时直接上床开局（兼容旧单测/平衡模拟），默认 false 走走廊开局
- */
 export function createRun({
   roomId,
   difficulty,
@@ -130,7 +141,6 @@ export function createRun({
   const immediateBed = Boolean(autoBed);
   const room = immediateBed ? getRoom(roomId) : null;
   const meta = room ? getRoomFloorMeta(room.id) : null;
-  // 每日挑战以普通难度为基础；其种子来自 daily.seed，保证同一天所有人同一局。
   const dailyMode = mode === 'daily';
   const normalizedDaily = dailyMode ? normalizeDaily(daily) : null;
   const dailyEffects = getDailyEffects(normalizedDaily ? normalizedDaily.modifierIds : []);
@@ -139,15 +149,25 @@ export function createRun({
   const rawSeed = dailyMode && normalizedDaily.seed !== undefined ? normalizedDaily.seed : seed;
   const numericSeed = normalizeSeed(rawSeed ?? 1);
   const door = room ? doorInfo(room) : null;
-  const baseDoorHp = CONFIG.door.hp[1] || 1;
+  const baseDoorHp = CONFIG.door.hp[1] || 200;
   const initialDoorMaxHp = Math.max(1, Math.round(baseDoorHp * dailyEffects.doorHpMult));
-  const roommates = buildRoommates(room ? room.id : null, immediateBed, dailyEffects);
   const rooms = createRoomStates(room ? room.id : null, immediateBed, initialDoorMaxHp);
+
+  // 为全部 12 间宿舍生成纯随机起始设施（进房前隐藏：revealed = false）
+  const starterRng = createRng(normalizeSeed(`${numericSeed}:starters`));
+  for (const r of ROOMS) {
+    rooms[r.id].starter = rollStarterForRoom(r, starterRng);
+  }
+  if (immediateBed && room && rooms[room.id]?.starter) {
+    rooms[room.id].starter.revealed = true;
+  }
+
+  const roommates = buildRoommates(room ? room.id : null, immediateBed, dailyEffects, numericSeed, rooms);
 
   if (immediateBed) {
     for (const rm of roommates) {
       if (rm.inBed && rm.roomId && rooms[rm.roomId]) {
-        rooms[rm.roomId] = {
+        Object.assign(rooms[rm.roomId], {
           roomId: rm.roomId,
           locked: true,
           breached: false,
@@ -155,11 +175,12 @@ export function createRun({
           ownerId: rm.id,
           doorHp: rm.doorHp,
           doorMaxHp: rm.maxDoorHp,
-        };
+        });
       }
     }
   }
 
+  const playerStarter = room ? (rooms[room.id]?.starter || room.starter) : null;
   const state = {
     version: CONFIG.version,
     screen: 'game',
@@ -174,7 +195,6 @@ export function createRun({
     nightElapsed: 0,
     clock: 0,
     dawnAt: null,
-    // v2.1：经典 / 每日挑战与每日修饰词效果（classic 时全部为默认值）
     mode: dailyMode ? 'daily' : 'classic',
     daily: normalizedDaily
       ? {
@@ -210,10 +230,12 @@ export function createRun({
       doorHp: initialDoorMaxHp,
       doorMaxHp: initialDoorMaxHp,
       showerReadyAt: 0,
+      blindBoxReadyAt: 0,
+      freeBlindBoxes: 0,
       threat: 1,
     },
     acidUnlocked: 1,
-    buildings: room ? [buildStarterBuilding(room)] : [],
+    buildings: room ? [buildStarterBuilding(room, playerStarter)] : [],
     reactions: [],
     activeNightmares: [],
     minions: [],
@@ -234,16 +256,13 @@ export function createRun({
       builds: 0,
       reactions: 0,
       repairs: 0,
-      // v2.1 室友网络统计
       roommateSupports: 0,
       relics: 0,
     },
     result: null,
     settings: { ...DEFAULT_SETTINGS, ...(settings || {}) },
-    // 门位置（上床后绑定；未上床时为 null）
     doorTile: door ? door.tile : null,
     doorPoint: door ? door.point : null,
-    // 选房预览：本局将出现的梦魇（确定性的“剧透”）
     nightmarePreview: buildNightmarePreview({
       seed: numericSeed,
       difficulty: difficultyId,
@@ -252,14 +271,17 @@ export function createRun({
     }),
   };
 
-  // 初始化随机源与内部计时
   getInternals(state);
   if (immediateBed) {
+    refreshPlayerDoorMaxHp(state, true);
+    for (const rm of state.roommates) {
+      if (rm.inBed) refreshRoommateDoorMaxHp(state, rm, true);
+    }
     pushEvent(state, '熄灯前的最后准备：先躺上冷凝床，再决定门与炮台。', 'warning', 0);
     recomputeReactions(state);
   } else {
     assignRoommateTargets(state);
-    pushEvent(state, '熄灯倒计时 30 秒：快找一间空宿舍走进去躺上冷凝床！', 'warning', 0);
+    pushEvent(state, '熄灯倒计时 30 秒：设施进房揭晓，快选一间空宿舍上床！', 'warning', 0);
   }
   return state;
 }

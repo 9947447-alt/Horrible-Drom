@@ -23,8 +23,10 @@ import {
   getDeviceStats,
   getRoom,
   getRoomFloorMeta,
+  getSpecialFacilityDef,
   isBuildableTile,
   isPointInTowerRange,
+  isSpecialFacilityType,
   localToWorld,
 } from '../content/index.js';
 
@@ -581,15 +583,25 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
     { x: p.x - pad, y: p.y + pad - cut },
     { x: p.x - pad, y: p.y - pad + cut },
   ];
+  const spec = isSpecialFacilityType(b.type) ? getSpecialFacilityDef(b.type) : null;
+  const padColor = opts.selected
+    ? '#ffc75a'
+    : (b.type === 'blind_box' ? '#ff9af2' : (spec ? spec.accent : '#d6cab2'));
+  const lineW = Math.max(1, (opts.selected ? 1.8 : (spec || b.type === 'blind_box' ? 1.55 : 1.2)) * s);
   sketchPoly(ctx, padPts, {
-    fill: '#1b2029',
-    color: opts.selected ? '#ffc75a' : '#d6cab2',
-    lineWidth: Math.max(1, (opts.selected ? 1.8 : 1.2) * s),
+    fill: spec?.rarity === 'N' ? '#1c1a19' : '#1b2029',
+    color: padColor,
+    lineWidth: lineW,
     seed,
     amp: 0.75,
     now,
     reducedMotion: reduced,
   });
+
+  if (spec && !opts.ghost) {
+    const auraAlpha = spec.rarity === 'SSR' ? 0.28 : (spec.rarity === 'SR' ? 0.20 : (spec.rarity === 'R' ? 0.16 : 0.08));
+    drawGlow(ctx, spec.accent, p.x, p.y, 19 * s, auraAlpha);
+  }
 
   // 底座四角铆钉
   const rv = 12.2 * s;
@@ -650,16 +662,26 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
     case 'prism_relay':
       drawPrismTopDown(ctx, b, p, s, seed, now, reduced);
       break;
+    case 'blind_box':
+      drawBlindBoxTopDown(ctx, b, p, s, seed, now, reduced);
+      break;
+    case 'aqua_regia_cannon':
+    case 'unstable_nitro_flask':
+    case 'leaky_thermos':
+      drawSpecialTowerTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, opts.ownerDead);
+      break;
     default:
-      sketchCircle(ctx, p.x, p.y, 10 * s, { fill: '#2a3340', color: accent, lineWidth: 1.4 * s });
+      drawSpecialFacilityTopDown(ctx, b, p, s, seed, now, reduced, accent, spec);
       break;
   }
 
-  // 3. 等级小徽章（右下角）
+  // 3. 等级或稀有度角标（右下角）
   if (!opts.ghost) {
-    const lvText = b.type === 'acid'
+    let lvText = b.type === 'acid'
       ? `${b.stage || 1}-${roman(b.level || 1)}`
       : roman(b.level || 1);
+    if (b.type === 'blind_box') lvText = '?';
+    else if (spec && (spec.maxLevel || 1) <= 1) lvText = spec.rarity;
     drawCornerLevel(ctx, p.x + 13 * s, p.y + 13 * s, lvText, accent, s);
   }
 
@@ -1247,6 +1269,54 @@ function drawPrismTopDown(ctx, b, p, s, seed, now, reduced) {
   sketchLine(ctx, pts[0].x, pts[0].y, pts[2].x, pts[2].y, { color: accent, lineWidth: 1 * s, reducedMotion: true });
   sketchLine(ctx, pts[1].x, pts[1].y, pts[3].x, pts[3].y, { color: accent, lineWidth: 1 * s, reducedMotion: true });
   dot(ctx, p.x, p.y, 2.5 * s, '#ffffff');
+}
+
+function drawBlindBoxTopDown(ctx, b, p, s, seed, now, reduced) {
+  const accent = '#ff9af2';
+  const jx = reduced ? 0 : Math.sin(now * 28 + seed) * 1.4 * s;
+  const jy = reduced ? 0 : Math.cos(now * 22 + seed) * 1.1 * s;
+  drawGlow(ctx, accent, p.x, p.y, 18 * s, 0.36);
+  sketchRect(ctx, p.x - 10 * s + jx, p.y - 10 * s + jy, 20 * s, 20 * s, {
+    fill: '#2e1a36',
+    color: accent,
+    lineWidth: 1.5 * s,
+    seed,
+    reducedMotion: reduced,
+  });
+  sketchLine(ctx, p.x - 10 * s + jx, p.y + jy, p.x + 10 * s + jx, p.y + jy, { color: '#ffd86b', lineWidth: 1.4 * s, reducedMotion: true });
+  sketchLine(ctx, p.x + jx, p.y - 10 * s + jy, p.x + jx, p.y + 10 * s + jy, { color: '#ffd86b', lineWidth: 1.4 * s, reducedMotion: true });
+  drawText(ctx, '?', p.x + jx, p.y + jy + 0.5, { size: 12 * s, color: '#ffffff', weight: 800 });
+}
+
+function drawSpecialTowerTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, ownerDead) {
+  const angle = resolveAimAngle(env, getView(env), room, b, p, 4.8, ownerDead);
+  drawGlow(ctx, accent, p.x, p.y, 15 * s, 0.28);
+  sketchCircle(ctx, p.x, p.y, 11 * s, { fill: '#221c24', color: accent, lineWidth: 1.5 * s, seed, reducedMotion: true });
+  const tx = p.x + Math.cos(angle) * 15 * s;
+  const ty = p.y + Math.sin(angle) * 15 * s;
+  sketchLine(ctx, p.x, p.y, tx, ty, { color: accent, lineWidth: (b.type === 'leaky_thermos' ? 2 : 3.2) * s, reducedMotion: true });
+  dot(ctx, tx, ty, (b.type === 'leaky_thermos' ? 1.8 : 2.8) * s, '#fff4dc');
+  if (b.type === 'leaky_thermos') {
+    sketchCircle(ctx, p.x + 4 * s, p.y + 5 * s, 4 * s, { fill: 'rgba(110,165,210,0.35)', color: '#78b8dd', lineWidth: 0.9 * s, reducedMotion: true });
+  }
+}
+
+function drawSpecialFacilityTopDown(ctx, b, p, s, seed, now, reduced, accent, spec) {
+  if (spec?.rarity === 'N') {
+    sketchRect(ctx, p.x - 10 * s, p.y - 8 * s, 20 * s, 16 * s, { fill: '#23201e', color: accent, lineWidth: 1.2 * s, seed, reducedMotion: true });
+    sketchLine(ctx, p.x - 7 * s, p.y - 5 * s, p.x + 7 * s, p.y + 5 * s, { color: '#6b675e', lineWidth: 1.2 * s, reducedMotion: true });
+    sketchLine(ctx, p.x + 7 * s, p.y - 5 * s, p.x - 7 * s, p.y + 5 * s, { color: '#6b675e', lineWidth: 1.2 * s, reducedMotion: true });
+    return;
+  }
+  const rot = reduced ? 0 : now * 0.7;
+  const ringPts = [];
+  const sides = spec?.rarity === 'SSR' ? 6 : 4;
+  for (let i = 0; i < sides; i += 1) {
+    const a = rot + (i * TAU) / sides;
+    ringPts.push({ x: p.x + Math.cos(a) * 12 * s, y: p.y + Math.sin(a) * 12 * s });
+  }
+  sketchPoly(ctx, ringPts, { fill: '#192231', color: accent, lineWidth: 1.5 * s, seed, reducedMotion: true });
+  sketchCircle(ctx, p.x, p.y, 5.5 * s, { fill: rgba(accent, 0.35), color: '#ffffff', lineWidth: 1.1 * s, reducedMotion: true });
 }
 
 // ---------------- 紧凑徽标与等级角标 ----------------

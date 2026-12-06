@@ -1,10 +1,19 @@
-// 经济与玩家操作：冷凝床/层析仪产出、床与门升级、维修、淋浴。
+// 经济与玩家操作：冷凝床/矿机/层析仪/特殊设施产出、床与门升级、自动回血、维修、淋浴。
 
-import { CONFIG, DIFFICULTIES, getBedUpgradeCost, getDoorUpgradeCost, getDeviceStats } from '../content/index.js';
-import { getInternals } from './internals.js';
+import {
+  CONFIG,
+  DIFFICULTIES,
+  getBedUpgradeCost,
+  getBlindBoxCost,
+  getBuildingSellRefund,
+  getDeviceStats,
+  getDoorRepairCost,
+  getDoorUpgradeCost,
+  getSpecialFacilityStats,
+} from '../content/index.js';
+import { getInternals, roommateState } from './internals.js';
 import { isNear } from './geometry.js';
 import { pushEvent, pushFx } from './fx.js';
-import { hasReaction } from './reactions.js';
 
 export function ensurePlayable(state) {
   if (!state || (state.phase !== 'prep' && state.phase !== 'night')) {
@@ -29,6 +38,54 @@ export function syncRoomDoor(state, roomId, doorHp, doorMaxHp) {
   }
   if (entry.doorHp <= 0 && entry.locked) {
     entry.breached = true;
+  }
+}
+
+export function computeDoorMaxHp(state, doorLevel, buildings = []) {
+  const lv = Math.max(1, Math.min(CONFIG.door.maxLevel, Math.floor(Number(doorLevel) || 1)));
+  const base = CONFIG.door.hp[lv] || 200;
+  const dailyMult = state?.dailyEffects?.doorHpMult || 1;
+  let pumpBonus = 0;
+  if (Array.isArray(buildings)) {
+    for (const b of buildings) {
+      if (!b || b.type !== 'titanium_seal_pump') continue;
+      const stats = getSpecialFacilityStats('titanium_seal_pump', b.level || 1);
+      pumpBonus += stats?.doorHpBonus || 0;
+    }
+  }
+  pumpBonus = Math.min(1.2, pumpBonus);
+  return Math.max(1, Math.round(base * dailyMult * (1 + pumpBonus)));
+}
+
+export function refreshPlayerDoorMaxHp(state, fullHeal = false) {
+  if (!state || !state.player) return;
+  const newMax = computeDoorMaxHp(state, state.player.doorLevel, state.buildings);
+  const oldMax = state.player.doorMaxHp || newMax;
+  state.player.doorMaxHp = newMax;
+  if (fullHeal) {
+    state.player.doorHp = newMax;
+  } else if (newMax > oldMax) {
+    state.player.doorHp = Math.min(newMax, state.player.doorHp + (newMax - oldMax));
+  } else {
+    state.player.doorHp = Math.min(newMax, state.player.doorHp);
+  }
+  syncRoomDoor(state, state.player.roomId, state.player.doorHp, state.player.doorMaxHp);
+}
+
+export function refreshRoommateDoorMaxHp(state, roommate, fullHeal = false) {
+  if (!roommate) return;
+  const newMax = computeDoorMaxHp(state, roommate.doorLevel, roommate.buildings);
+  const oldMax = roommate.maxDoorHp || newMax;
+  roommate.maxDoorHp = newMax;
+  if (fullHeal) {
+    roommate.doorHp = newMax;
+  } else if (newMax > oldMax) {
+    roommate.doorHp = Math.min(newMax, roommate.doorHp + (newMax - oldMax));
+  } else {
+    roommate.doorHp = Math.min(newMax, roommate.doorHp);
+  }
+  if (roommate.roomId) {
+    syncRoomDoor(state, roommate.roomId, roommate.doorHp, roommate.maxDoorHp);
   }
 }
 
@@ -59,13 +116,8 @@ export function addInvested(building, cost) {
   building.invested.reagent += Number(cost.reagent) || 0;
 }
 
-// 拆除返还：按累计投入的 50% 计算
 export function investedRefund(building) {
-  const invested = building.invested || { dream: 0, reagent: 0 };
-  return {
-    dream: Math.floor((invested.dream || 0) * CONFIG.sellRefund),
-    reagent: Math.floor((invested.reagent || 0) * CONFIG.sellRefund),
-  };
+  return getBuildingSellRefund(building);
 }
 
 export function getDreamMultiplier(state) {
@@ -74,37 +126,72 @@ export function getDreamMultiplier(state) {
   return 1;
 }
 
+/**
+ * 玩家与 AI 共用的单房经济速率计算（未乘难度/队友系数）。
+ */
+export function computeRoomEconomyRates(state, bedLevel, buildings = [], dreamMult = 1) {
+  const now = state?.now || 0;
+  const bedIncome = CONFIG.bed.income[bedLevel] || 0;
+  let nmrMult = 1;
+  let extraDream = 0;
+  let mineIncome = 0;
+  let reagentPerSec = 0;
+
+  const teslas = [];
+  for (const b of buildings) {
+    if (!b || b.disabledUntil > now) continue;
+    if (b.type === 'tesla_coil') teslas.push(b);
+  }
+
+  for (const building of buildings) {
+    if (!building || building.disabledUntil > now) continue;
+    if (building.type === 'analyzer') {
+      reagentPerSec += getDeviceStats('analyzer', building.level).reagentPerSec || 0;
+    } else if (building.type === 'dream_mine') {
+      let yieldPerSec = getDeviceStats('dream_mine', building.level).dreamPerSec || 0;
+      if (teslas.some((t) => isNear(state, building, t))) {
+        yieldPerSec *= 1.35;
+      }
+      mineIncome += yieldPerSec;
+    } else if (building.type === 'nmr_reactor') {
+      const stats = getSpecialFacilityStats('nmr_reactor', building.level);
+      nmrMult += Math.max(0, (stats?.incomeMult || 1) - 1);
+    } else if (building.type === 'soxhlet_extractor') {
+      const stats = getSpecialFacilityStats('soxhlet_extractor', building.level);
+      extraDream += bedIncome * (stats?.bedDreamShare || 0);
+      reagentPerSec += stats?.reagentPerSec || 0;
+    } else if (building.type === 'dream_loan_terminal') {
+      const stats = getSpecialFacilityStats('dream_loan_terminal', building.level);
+      extraDream += bedIncome * (stats?.bedDreamShare || 0);
+    } else if (building.type === 'expired_litmus_box') {
+      const stats = getSpecialFacilityStats('expired_litmus_box', building.level);
+      reagentPerSec += stats?.reagentPerSec || 0;
+    }
+  }
+
+  const dreamPerSec = (bedIncome * dreamMult + mineIncome) * nmrMult + extraDream;
+  return { dreamPerSec, reagentPerSec, bedIncome, nmrMult };
+}
+
 // UI / getPreviewStats 用的当前收入（每秒）
 export function getIncomeRates(state) {
   if (!state || !state.player || !state.player.inBed) {
     return { dreamPerSec: 0, reagentPerSec: 0 };
   }
   const difficulty = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
-  // v2.1 每日修饰词：economyMult 只影响收入，不影响价格（classic 恒为 1）
   const dailyEconomyMult =
     state.dailyEffects && Number.isFinite(Number(state.dailyEffects.economyMult))
       ? Number(state.dailyEffects.economyMult)
       : 1;
-  const bedIncome = CONFIG.bed.income[state.player.bedLevel] || 0;
-  let mineIncome = 0;
-  let reagentPerSec = 0;
-  const piezo = hasReaction(state, 'piezo_mining');
-  const teslas = piezo ? state.buildings.filter((b) => b.type === 'tesla_coil' && b.disabledUntil <= state.now) : [];
-  for (const building of state.buildings) {
-    if (building.disabledUntil > state.now) continue;
-    if (building.type === 'analyzer') {
-      reagentPerSec += getDeviceStats('analyzer', building.level).reagentPerSec || 0;
-    } else if (building.type === 'dream_mine') {
-      let yieldPerSec = getDeviceStats('dream_mine', building.level).dreamPerSec || 0;
-      if (piezo && teslas.some((t) => isNear(state, building, t))) {
-        yieldPerSec *= 1.35;
-      }
-      mineIncome += yieldPerSec;
-    }
-  }
+  const base = computeRoomEconomyRates(
+    state,
+    state.player.bedLevel,
+    state.buildings,
+    getDreamMultiplier(state),
+  );
   return {
-    dreamPerSec: (bedIncome * getDreamMultiplier(state) + mineIncome) * difficulty.economyMult * dailyEconomyMult,
-    reagentPerSec: reagentPerSec * difficulty.economyMult * dailyEconomyMult,
+    dreamPerSec: base.dreamPerSec * difficulty.economyMult * dailyEconomyMult,
+    reagentPerSec: base.reagentPerSec * difficulty.economyMult * dailyEconomyMult,
   };
 }
 
@@ -130,6 +217,60 @@ export function isRepairLocked(state) {
       nightmare.statuses &&
       nightmare.statuses.repairLockUntil > state.now,
   );
+}
+
+// 气密门小幅度自动回血（战时 0.25%/s，脱战 4s 后 0.65%/s，受锁修暂停）
+export function tickDoorRegen(state, dt) {
+  if (!state || state.phase !== 'night' || isRepairLocked(state)) return;
+  const internals = getInternals(state);
+  const combatPct = CONFIG.door.regenCombatPct ?? 0.0025;
+  const idlePct = CONFIG.door.regenIdlePct ?? 0.0065;
+  const idleDelay = CONFIG.door.regenIdleDelay ?? 4;
+
+  if (
+    state.player &&
+    state.player.inBed &&
+    state.player.doorHp > 0 &&
+    state.player.doorHp < state.player.doorMaxHp
+  ) {
+    const lastHit = internals.player.lastDoorHitAt ?? -1e9;
+    const pct = state.now - lastHit >= idleDelay ? idlePct : combatPct;
+    state.player.doorHp = Math.min(
+      state.player.doorMaxHp,
+      state.player.doorHp + state.player.doorMaxHp * pct * dt,
+    );
+    syncRoomDoor(state, state.player.roomId, state.player.doorHp, state.player.doorMaxHp);
+  }
+
+  for (const rm of state.roommates || []) {
+    if (!rm || !rm.alive || !rm.inBed || !rm.roomId) continue;
+    if (rm.doorHp <= 0 || rm.doorHp >= rm.maxDoorHp) continue;
+    const rs = roommateState(state, rm.id);
+    const lastHit = rs.lastDoorHitAt ?? -1e9;
+    const pct = state.now - lastHit >= idleDelay ? idlePct : combatPct;
+    rm.doorHp = Math.min(rm.maxDoorHp, rm.doorHp + rm.maxDoorHp * pct * dt);
+    syncRoomDoor(state, rm.roomId, rm.doorHp, rm.maxDoorHp);
+  }
+}
+
+export function getPlayerBlindBoxInfo(state) {
+  if (!state || !state.player) {
+    return { cost: getBlindBoxCost(1, false), cooldown: 0, freeCharges: 0, hasVending: false };
+  }
+  const internals = getInternals(state);
+  const hasVending = (state.buildings || []).some(
+    (b) => b && b.type === 'blindbox_vending' && b.disabledUntil <= state.now,
+  );
+  const freeCharges = internals.player.freeBlindBoxes || 0;
+  const cooldown = Math.max(0, (internals.player.blindBoxReadyAt || 0) - state.now);
+  const regularCost = getBlindBoxCost(state.player.bedLevel || 1, hasVending);
+  return {
+    cost: freeCharges > 0 ? { dream: 0, reagent: 0 } : regularCost,
+    regularCost,
+    cooldown,
+    freeCharges,
+    hasVending,
+  };
 }
 
 export function upgradeBed(state) {
@@ -174,9 +315,7 @@ export function upgradeDoor(state) {
   if (!afford.ok) return afford;
   payCost(state, cost);
   state.player.doorLevel = nextLevel;
-  state.player.doorMaxHp = CONFIG.door.hp[nextLevel];
-  state.player.doorHp = state.player.doorMaxHp;
-  syncRoomDoor(state, state.player.roomId, state.player.doorHp, state.player.doorMaxHp);
+  refreshPlayerDoorMaxHp(state, true);
   pushEvent(state, `气密门升级到 ${nextLevel} 级，门体恢复完整。`, 'upgrade');
   pushFx(state, {
     kind: 'text',
@@ -199,7 +338,7 @@ export function repairDoor(state) {
   const missing = state.player.doorMaxHp - state.player.doorHp;
   if (missing <= 0) return { ok: false, error: '气密门状态良好，无需维修' };
   const cost = {
-    dream: Math.max(CONFIG.repair.minCost, Math.ceil(missing * CONFIG.repair.costPerHp)),
+    dream: getDoorRepairCost(state.player.doorLevel, missing, state.player.doorMaxHp),
     reagent: 0,
   };
   const afford = canPayCost(state, cost);
@@ -242,4 +381,3 @@ export function useShower(state) {
 export function getShowerRemaining(state) {
   return Math.max(0, state.player.showerReadyAt - state.now);
 }
-

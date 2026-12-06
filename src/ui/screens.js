@@ -191,7 +191,7 @@ export function createMenuScreen() {
       </main>
 
       <footer class="menu-foot">
-        <span>Horrible Dorm: Reaction · v4.0</span>
+        <span>Horrible Dorm: Reaction · v5.0</span>
         <span class="menu-foot__sep">/</span>
         <span>幻想化学塔防 · 惊悚手绘线稿档案</span>
         <span class="menu-foot__right">熄灯后请勿滞留走廊</span>
@@ -303,17 +303,12 @@ export function roomMiniBlueprint(room) {
     doorRectHtml = `<rect x="${pad + door.x * cell + 1.5}" y="${pad + (door.y + 1) * cell - 1.5}" width="${cell - 3}" height="3" rx="1" fill="#5ef2d6"/>`;
   }
 
-  const st = room.starter && room.starter.tile;
-  const sx = st ? pad + (st.x + 0.5) * cell : 0;
-  const sy = st ? pad + (st.y + 0.5) * cell : 0;
-
   return `
     <svg class="room-blueprint__svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(room.number)} 室平面结构图">
       ${cells.join('')}
       <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="1.5" fill="var(--room-accent, #ffbe55)" fill-opacity="0.26" stroke="var(--room-accent, #ffbe55)" stroke-width="1.15"/>
       <path d="M${bx + 3} ${by + 4}h${Math.max(4, bw - 6)}" stroke="var(--room-accent, #ffbe55)" stroke-opacity="0.8" stroke-width="1"/>
       ${doorRectHtml}
-      ${st ? `<circle cx="${sx}" cy="${sy}" r="3.2" fill="#9eff6a" stroke="#0b0a0c" stroke-width="1"/>` : ''}
     </svg>`;
 }
 
@@ -321,7 +316,7 @@ function roomCard(room, sketchIndex) {
   const tags = (room.props || []).slice(0, 3)
     .map((p) => `<span class="room-tag">${esc(PROP_LABELS[p] || p)}</span>`).join('');
   const layout = roomLayoutSummary(room);
-  const starterIcon = room.starter ? buildingIconName({ type: room.starter.type, stage: room.starter.stage || 1 }) : 'flask';
+  const starterIcon = 'blind_box';
   return `
     <button type="button" class="room-card ${sketchIndex % 2 ? 'room-card--alt' : ''}"
       data-room-pick="${esc(room.id)}" aria-pressed="false" style="--room-accent:${esc(room.accent)}">

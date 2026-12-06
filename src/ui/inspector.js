@@ -1,11 +1,11 @@
 // 实验装置档案卡（建筑检查面板）：展示选中装置的属性、反应链激活状态、升级/研究费用与拆除返还。
 // 悬浮于建造抽屉上方，高度受控，不遮住屏幕中央 25%–75% × 30%–70%。
 
-import { getUpgradeCost } from '../content/index.js';
+import { getBuildDef, getSpecialFacilityDef, getUpgradeCost } from '../content/index.js';
 import { icon } from './icons.js';
 import {
   esc, num, buildingName, buildingLevelLabel, buildingIconName, buildingAccent,
-  buildingStatParts, upgradeSummary, refundEstimate, disabledReasonForResource,
+  buildingStatParts, upgradeSummary, refundEstimate, refundEstimateDetails, disabledReasonForResource,
   pips, roman, activeReactionsForBuilding, reactionsForBuildingType, reactionRequiresText,
 } from './kit.js';
 
@@ -15,7 +15,10 @@ export function buildInspectorViewModel(building, state) {
   const disruptedLeft = Math.max(0, num(building.disabledUntil, 0) - now);
   const disrupted = disruptedLeft > 0;
   const cost = getUpgradeCost(building);
+  const def = getBuildDef(building.type);
+  const spec = getSpecialFacilityDef(building.type);
   const isMax = !cost;
+  const unupgradable = building.type === 'blind_box' || (def && (def.maxLevel || 1) <= 1);
   const isEvolve = Boolean(cost && cost.kind === 'evolve');
   const activeReactions = activeReactionsForBuilding(state, building);
   const activeIds = new Set(activeReactions.map((r) => r.id));
@@ -25,12 +28,17 @@ export function buildInspectorViewModel(building, state) {
     levelLabel: buildingLevelLabel(building),
     iconName: buildingIconName(building),
     accent: buildingAccent(building),
+    rarity: spec?.rarity || '',
+    rarityLabel: spec?.rarityLabel || '',
+    isSpecialFacility: Boolean(spec),
+    unupgradable,
     stats: buildingStatParts(building),
     next: upgradeSummary(building),
     cost,
     isMax,
     isEvolve,
     refund: refundEstimate(building),
+    refundDetails: refundEstimateDetails(building),
     disrupted,
     disruptedLeft,
     overheat: Boolean(building.overheat),
@@ -62,11 +70,11 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
     if (!building) return;
     const vm = buildInspectorViewModel(building, state);
     if (!vm) return;
-    const { cost, isMax, isEvolve, disrupted, refund } = vm;
+    const { cost, isMax, isEvolve, unupgradable, disrupted, refund, refundDetails } = vm;
 
     if (refs.upBtn) {
-      refs.upBtn.hidden = isEvolve;
-      if (!isEvolve) {
+      refs.upBtn.hidden = isEvolve || unupgradable;
+      if (!isEvolve && !unupgradable) {
         let reason = '';
         if (isMax) reason = '已达最高等级';
         else if (disrupted) reason = '装置被干扰，暂时无法升级';
@@ -102,11 +110,14 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
     }
 
     if (refs.sellBtn) {
-      const tip = `拆除返还 ${refund} 梦能（50%）`;
+      const reagent = refundDetails?.reagent || 0;
+      const tip = reagent > 0
+        ? `拆除返还 ${refund} 梦能 · ${reagent} 试剂`
+        : `拆除返还 ${refund} 梦能（50%）`;
       refs.sellBtn.setAttribute('data-tip', tip);
       refs.sellBtn.setAttribute('title', tip);
       const refundEl = refs.sellBtn.querySelector('[data-refund]');
-      if (refundEl) refundEl.textContent = `+${refund}`;
+      if (refundEl) refundEl.textContent = reagent > 0 ? `+${refund} / +${reagent}试` : `+${refund}`;
     }
   }
 
@@ -119,6 +130,7 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
     const isEvolved = b.type === 'acid' && b.level >= 3 && b.stage < 6;
 
     const statusChips = [
+      vm.rarityLabel ? `<span class="mini-chip mini-chip--rarity" style="--rarity-accent:${esc(vm.accent)}" data-tip="特殊设施 · 不可直接购买，仅随机起始或盲盒开出">${esc(vm.rarityLabel)}</span>` : '',
       vm.disrupted ? `<span class="mini-chip mini-chip--warn" data-tip="被梦魇技能干扰">${icon('alert', '', 12)} 干扰 ${vm.disruptedLeft.toFixed(1)}s</span>` : '',
       vm.isStarter ? '<span class="mini-chip" data-tip="房间自带装置">起始</span>' : '',
       vm.overheat ? '<span class="mini-chip mini-chip--warn" data-tip="连续射击过热">过热</span>' : '',
@@ -168,7 +180,7 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
           ${icon('spark', 'btn__ico', 14)}<span class="btn__label" data-label>研究下一阶段</span><span class="btn__cost" data-cost></span>
         </button>
         <button type="button" class="btn btn--coral btn--sm" data-insp="sell">
-          ${icon('trash', 'btn__ico', 14)}<span class="btn__label">拆除</span><span class="btn__cost inspector__refund" data-refund>+${vm.refund}</span>
+          ${icon('trash', 'btn__ico', 14)}<span class="btn__label">拆除</span><span class="btn__cost inspector__refund" data-refund>+${vm.refund}${vm.refundDetails?.reagent ? ` / +${vm.refundDetails.reagent}试` : ''}</span>
         </button>
         <button type="button" class="iconbtn iconbtn--xs inspector__close" data-insp="deselect" aria-label="关闭档案卡" data-tip="关闭（Esc）">
           ${icon('close', '', 14)}

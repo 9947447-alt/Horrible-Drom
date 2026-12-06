@@ -3,15 +3,24 @@
 
 import {
   CONFIG, DIFFICULTIES, DAMAGE_TYPES, NIGHTMARES, REACTIONS,
-  ACID_STAGES, SPECIAL_TOWERS, DEVICES, ROOMS,
+  ACID_STAGES, SPECIAL_TOWERS, DEVICES, SPECIAL_FACILITIES, SPECIAL_FACILITY_LOOKUP,
+  BLIND_BOX_DEF, ROOMS,
   getBuildDef, getAcidStage, getAcidStats, getAcidUpgradeCost, getAcidBuildCost,
   getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost,
+  getSpecialFacilityDef, getSpecialFacilityStats, getSpecialFacilityUpgradeCost,
+  isSpecialFacilityType, getBlindBoxCost, getDoorRepairCost, getBuildingSellRefund,
   getBuildingStats, getBuildingLabel, getUpgradeCost, getRoom, isBuildableTile, roman,
 } from '../content/index.js';
 import { icon } from './icons.js';
 
-export { CONFIG, DIFFICULTIES, DAMAGE_TYPES, NIGHTMARES, REACTIONS, ACID_STAGES, SPECIAL_TOWERS, DEVICES, ROOMS };
-export { getBuildDef, getAcidStage, getAcidStats, getAcidUpgradeCost, getAcidBuildCost, getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost, getBuildingStats, getBuildingLabel, getUpgradeCost, getRoom, isBuildableTile, roman };
+export { CONFIG, DIFFICULTIES, DAMAGE_TYPES, NIGHTMARES, REACTIONS, ACID_STAGES, SPECIAL_TOWERS, DEVICES, SPECIAL_FACILITIES, BLIND_BOX_DEF, ROOMS };
+export {
+  getBuildDef, getAcidStage, getAcidStats, getAcidUpgradeCost, getAcidBuildCost,
+  getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost,
+  getSpecialFacilityDef, getSpecialFacilityStats, getSpecialFacilityUpgradeCost,
+  isSpecialFacilityType, getBlindBoxCost, getDoorRepairCost, getBuildingSellRefund,
+  getBuildingStats, getBuildingLabel, getUpgradeCost, getRoom, isBuildableTile, roman,
+};
 
 // ---------- 基础 ----------
 
@@ -256,9 +265,10 @@ export function buildingName(building) {
 export function buildingLevelLabel(building) {
   if (!building) return '';
   if (building.type === 'acid') return `${roman(building.level)} 级 · 阶段 ${building.stage}/6`;
+  if (building.type === 'blind_box') return '开启中';
   const def = getBuildDef(building.type);
-  if (def && (def.maxLevel || 3) >= 4) return roman(building.level);
-  return ['', 'I', 'II', 'III'][building.level] || roman(building.level || 1);
+  if (def && (def.maxLevel || 1) <= 1) return def.rarityLabel || '特殊';
+  return roman(building.level || 1);
 }
 
 export function deviceEffectLine(type, stats) {
@@ -269,13 +279,26 @@ export function deviceEffectLine(type, stats) {
     case 'condenser': return `减速 ${fmtPct(stats.slowPct)} · 冷伤 ${fmtNum(stats.coldDps || 0, 1)}/s · 范围 ${fmtNum(stats.range, 1)}`;
     case 'vent': return `反隐 ${fmtNum(stats.revealRange, 1)} · 风伤 ${fmtNum(stats.windDps || 0, 1)}/s · 威胁 -${fmtPct(stats.threatReduction)}`;
     case 'catalyst': return `反应效率 +${fmtPct(stats.reactionBoost)} · 范围 ${fmtNum(stats.range, 1)}`;
-    case 'neutralizer': return `修门 ${fmtNum(stats.repairPerSec || 0, 0)}/s · 减伤 ${fmtPct(stats.doorDamageReduction)} · 范围 ${fmtNum(stats.range, 1)}`;
+    case 'neutralizer': return `修门 ${fmtNum(stats.repairPerSec || 0, 0)}+${fmtPct(stats.repairPctPerSec || 0)}/s · 减伤 ${fmtPct(stats.doorDamageReduction)}`;
     case 'accelerator': return `相邻攻速 +${fmtPct(stats.attackSpeedBonus)} · 范围 ${fmtNum(stats.range, 1)}${stats.electric ? ' · 附电' : ''}`;
     case 'atm': return `伤害→梦能 ${fmtPct(stats.conversion)} · 上限 ${fmtNum(stats.capPerSec, 0)}/s · 范围 ${fmtNum(stats.range, 1)}`;
-    case 'repair_bot': return `焊修 ${fmtPct(stats.repairPctPerSec || 0.008)}/s（无视锁修）· 范围 ${fmtNum(stats.range, 1)}`;
-    case 'thorns_grid': return `门受击反伤 ${fmtPct(stats.reflectPct || 0)} + ${fmtNum(stats.flatReflect || 0, 0)} 电伤 · 范围 ${fmtNum(stats.range, 1)}`;
+    case 'repair_bot': return `焊修 ${fmtPct(stats.repairPctPerSec || 0.012)}/s（无视锁修）· 范围 ${fmtNum(stats.range, 1)}`;
+    case 'thorns_grid': return `门受击反伤 ${fmtPct(stats.reflectPct || 0)} + ${fmtNum(stats.flatReflect || 0, 0)} 电伤`;
     case 'emp_beacon': return `脉冲电伤 ${fmtNum(stats.pulseDamage || 0, 0)} · 晕 ${fmtNum(stats.stunDuration || 0, 1)}s / ${fmtNum(stats.pulseInterval || 8, 1)}s`;
     case 'prism_relay': return `邻炮射程 +${fmtNum(stats.rangeBonus || 0, 1)} · 伤害 +${fmtPct(stats.damageBonus || 0)}`;
+    case 'nmr_reactor': return `床与矿机产能 ×${fmtNum(stats.incomeMult || 1.6, 2)} · 每 25s 产脉冲梦能`;
+    case 'aqua_regia_cannon': return `无视抗盾 1.35× · +1.2%当前血真伤 · 破甲 · 灼烧减疗`;
+    case 'absolute_zero_spire': return `5.5格减速 ${fmtPct(stats.slowPct || 0.4)} · 6s 冰封 · ≤22%脆断+${fmtPct(stats.brittleBonus || 0.35)}`;
+    case 'kekule_prism': return `邻炮伤+${fmtPct(stats.damageBonus)}/速+${fmtPct(stats.attackSpeedBonus)}/程+${fmtNum(stats.rangeBonus, 1)} · 免停机护罩`;
+    case 'titanium_seal_pump': return `门上限+${fmtPct(stats.doorHpBonus)} · 自愈${fmtPct(stats.repairPctPerSec)}/s · 30%反震`;
+    case 'soxhlet_extractor': return `床产35%梦能 + ${fmtNum(stats.reagentPerSec, 1)} 试剂/s · 攻击抽试剂`;
+    case 'blindbox_vending': return `盲盒永久 7 折 · 每 65s 存 1 次免费迷你盲盒（限存 2）`;
+    case 'unstable_nitro_flask': return `范围高热灼烧减疗 · 每次开火 12% 回火伤自家门 2.5%`;
+    case 'dream_loan_terminal': return `额外 +100% 床产梦能 · 仇恨+1.8 · 门承伤+15%（可拆止损）`;
+    case 'leaky_thermos': return `固定 3 点温水伤（不成长）· 相邻炮台攻速 -5%（建议拆）`;
+    case 'leaking_batteries': return `每 8s 漏失 2% 梦能 · 相邻炮台攻速 -10%（建议拆）`;
+    case 'expired_litmus_box': return `仅产 0.08 试剂/s · 梦魇路过变色播报梗（建议拆）`;
+    case 'blind_box': return `正在开启未知试剂盲盒……`;
     default: return '';
   }
 }
@@ -284,24 +307,16 @@ export function buildingStatParts(building) {
   if (!building) return [];
   const stats = getBuildingStats(building);
   if (!stats) return [];
-  if (building.type === 'acid') {
+  if (building.type === 'acid' || SPECIAL_TOWERS.some((s) => s.type === building.type) || stats.isTower) {
     const type = damageTypeMeta(stats.damageType);
-    return [
+    const parts = [
       `伤害 ${fmtNum(stats.damage, 1)}`,
       `间隔 ${fmtNum(stats.interval, 2)}s`,
       `范围 ${fmtNum(stats.range, 1)}`,
       `类型 ${type.name}`,
     ];
-  }
-  const special = SPECIAL_TOWERS.find((s) => s.type === building.type);
-  if (special) {
-    const type = damageTypeMeta(special.damageType);
-    return [
-      `伤害 ${fmtNum(stats.damage, 1)}`,
-      `间隔 ${fmtNum(stats.interval, 2)}s`,
-      `范围 ${fmtNum(stats.range, 1)}`,
-      `类型 ${type.name}`,
-    ];
+    if (stats.mechanic) parts.push(stats.mechanic);
+    return parts;
   }
   return [deviceEffectLine(building.type, stats)];
 }
@@ -309,7 +324,11 @@ export function buildingStatParts(building) {
 export function upgradeSummary(building) {
   if (!building) return { text: '', reason: '无可升级目标' };
   const cost = getUpgradeCost(building);
-  if (!cost) return { text: '已达最高等级', reason: '已达最高等级' };
+  if (!cost) {
+    const def = getBuildDef(building.type);
+    const msg = def && (def.maxLevel || 1) <= 1 ? '不可升级' : '已达最高等级';
+    return { text: msg, reason: msg };
+  }
   const stats = getBuildingStats(building);
   if (cost.kind === 'evolve') {
     return {
@@ -326,6 +345,13 @@ export function upgradeSummary(building) {
   } else if (SPECIAL_TOWERS.some((s) => s.type === building.type)) {
     const next = getSpecialStats(building.type, building.level + 1);
     detail = `伤害 ${fmtNum(stats.damage, 1)} → ${fmtNum(next.damage, 1)} · 间隔 ${fmtNum(stats.interval, 2)} → ${fmtNum(next.interval, 2)}s`;
+  } else if (isSpecialFacilityType(building.type)) {
+    const next = getSpecialFacilityStats(building.type, building.level + 1);
+    if (next?.isTower) {
+      detail = `伤害 ${fmtNum(stats.damage, 1)} → ${fmtNum(next.damage, 1)} · 间隔 ${fmtNum(stats.interval, 2)} → ${fmtNum(next.interval, 2)}s`;
+    } else {
+      detail = `升级后：${deviceEffectLine(building.type, next)}`;
+    }
   } else {
     const next = getDeviceStats(building.type, building.level + 1);
     detail = `升级后：${deviceEffectLine(building.type, next)}`;
@@ -333,32 +359,12 @@ export function upgradeSummary(building) {
   return { text: `升至 ${roman(cost.nextLevel)}`, detail, cost, kind: 'level' };
 }
 
-// 估算拆除返还（按 content 价格推导，仅供参考展示）。
+export function refundEstimateDetails(building) {
+  return getBuildingSellRefund(building);
+}
+
 export function refundEstimate(building) {
-  if (!building) return 0;
-  let total = 0;
-  if (building.type === 'acid') {
-    total += getAcidBuildCost(building.stage).dream || 0;
-    for (let lv = 1; lv < building.level; lv += 1) {
-      const c = getAcidUpgradeCost(building.stage, lv);
-      if (c) total += c.dream || 0;
-    }
-  } else {
-    const def = getBuildDef(building.type);
-    total += (def && def.buildCost && def.buildCost.dream) || 0;
-    if (SPECIAL_TOWERS.some((s) => s.type === building.type)) {
-      for (let lv = 1; lv < building.level; lv += 1) {
-        const c = getSpecialUpgradeCost(building.type, lv);
-        if (c) total += c.dream || 0;
-      }
-    } else {
-      for (let lv = 1; lv < building.level; lv += 1) {
-        const c = getDeviceUpgradeCost(building.type, lv);
-        if (c) total += c.dream || 0;
-      }
-    }
-  }
-  return Math.floor(total * (CONFIG.sellRefund || 0.5));
+  return getBuildingSellRefund(building).dream || 0;
 }
 
 // ---------- 玩家经济派生 ----------
@@ -367,24 +373,43 @@ export function bedIncome(state) {
   const level = num(state && state.player && state.player.bedLevel, 1);
   const diff = difficultyOf(state && state.difficulty);
   const base = (CONFIG.bed.income && CONFIG.bed.income[level]) || 0;
-  return base * (diff.economyMult || 1);
+  let nmrMult = 1;
+  for (const b of (state && state.buildings) || []) {
+    if (b && b.type === 'nmr_reactor') {
+      nmrMult += Math.max(0, (getSpecialFacilityStats('nmr_reactor', b.level || 1)?.incomeMult || 1) - 1);
+    }
+  }
+  return base * nmrMult * (diff.economyMult || 1);
 }
 
 export function dreamMineIncome(state) {
   const diff = difficultyOf(state && state.difficulty);
   const buildings = (state && state.buildings) || [];
   const activeReactions = Array.isArray(state && state.reactions) ? state.reactions : [];
+  let nmrMult = 1;
+  let extra = 0;
+  const rawBed = (CONFIG.bed.income && CONFIG.bed.income[num(state?.player?.bedLevel, 1)]) || 0;
+  for (const b of buildings) {
+    if (!b) continue;
+    if (b.type === 'nmr_reactor') {
+      nmrMult += Math.max(0, (getSpecialFacilityStats('nmr_reactor', b.level || 1)?.incomeMult || 1) - 1);
+    } else if (b.type === 'soxhlet_extractor') {
+      extra += rawBed * (getSpecialFacilityStats('soxhlet_extractor', b.level || 1)?.bedDreamShare || 0);
+    } else if (b.type === 'dream_loan_terminal') {
+      extra += rawBed * (getSpecialFacilityStats('dream_loan_terminal', b.level || 1)?.bedDreamShare || 0);
+    }
+  }
   let total = 0;
   for (const b of buildings) {
     if (!b || b.type !== 'dream_mine') continue;
     const stats = getDeviceStats('dream_mine', b.level || 1);
-    let rate = (stats.dreamPerSec || 0) * (diff.economyMult || 1);
+    let rate = (stats.dreamPerSec || 0) * nmrMult * (diff.economyMult || 1);
     if (activeReactions.some((r) => r && r.id === 'piezo_mining' && (r.aId === b.id || r.bId === b.id))) {
       rate *= 1.35;
     }
     total += rate;
   }
-  return total;
+  return total + extra * (diff.economyMult || 1);
 }
 
 export function totalDreamIncome(state) {
@@ -393,19 +418,24 @@ export function totalDreamIncome(state) {
 
 export function reagentIncome(state) {
   const buildings = (state && state.buildings) || [];
+  const diff = difficultyOf(state && state.difficulty);
   return buildings.reduce((sum, b) => {
-    if (b.type !== 'analyzer') return sum;
-    const stats = getDeviceStats('analyzer', b.level);
-    return sum + (stats.reagentPerSec || 0);
-  }, 0);
+    if (!b) return sum;
+    if (b.type === 'analyzer') {
+      return sum + (getDeviceStats('analyzer', b.level).reagentPerSec || 0);
+    }
+    if (b.type === 'soxhlet_extractor' || b.type === 'expired_litmus_box') {
+      return sum + (getSpecialFacilityStats(b.type, b.level || 1)?.reagentPerSec || 0);
+    }
+    return sum;
+  }, 0) * (diff.economyMult || 1);
 }
 
 export function doorRepairCost(state) {
   const player = (state && state.player) || {};
-  const missing = Math.max(0, num(player.doorMaxHp, 180) - num(player.doorHp, 180));
-  const raw = missing * CONFIG.repair.costPerHp;
+  const missing = Math.max(0, num(player.doorMaxHp, 200) - num(player.doorHp, 200));
   if (missing <= 0) return 0;
-  return Math.max(CONFIG.repair.minCost, Math.ceil(raw));
+  return getDoorRepairCost(num(player.doorLevel, 1), missing, num(player.doorMaxHp, 200));
 }
 
 export function showerCooldownLeft(state) {
@@ -428,14 +458,8 @@ export function bedUpgradeGate(state) {
 // ---------- 房间 / 梦魇预览 ----------
 
 export function roomStarterLabel(room) {
-  if (!room || !room.starter) return '无';
-  const s = room.starter;
-  if (s.type === 'acid') {
-    const def = getAcidStage(s.stage || 1);
-    return `${def.name} ${roman(s.level || 1)}`;
-  }
-  const def = getBuildDef(s.type);
-  return def ? `${def.name} ${roman(s.level || 1)}` : s.type;
+  void room;
+  return '纯随机（进房揭晓）';
 }
 
 export function isPlayerBoarded(state) {

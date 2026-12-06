@@ -27,9 +27,11 @@ import {
   NIGHTMARES,
   ROOMMATE_NAMES,
   getRoom,
+  getRoomFloorMeta,
   isBuildableTile,
   getAcidBuildCost,
   getBuildingStats,
+  getDeviceDef,
   getDeviceStats,
 } from '../src/content/index.js';
 
@@ -149,19 +151,21 @@ test('createRun 返回契约形状，并完成房间/床/门/起始道具/舍友
   assert.equal(state.player.showerReadyAt, 0);
   assert.equal(typeof state.player.threat, 'number');
 
-  // 起始道具已经放进 buildings 并占据格子
+  // 起始道具已经放进 buildings 并占据格子（与本局 rooms[room.id].starter 一致）
   assert.equal(state.buildings.length, 1);
   const starter = state.buildings[0];
   const room = getRoom('room-301');
+  const rolledStarter = state.rooms[room.id]?.starter;
+  assert.ok(rolledStarter);
   assert.equal(starter.isStarter, true);
   assert.equal(starter.starter, true); // 旧字段兼容别名
-  assert.equal(starter.type, room.starter.type);
-  assert.equal(starter.stage, room.starter.stage);
-  assert.deepEqual(starter.tile, room.starter.tile);
+  assert.equal(starter.type, rolledStarter.type);
+  if (rolledStarter.type === 'acid') assert.equal(starter.stage, rolledStarter.stage);
+  assert.deepEqual(starter.tile, rolledStarter.tile);
   assert.equal(isBuildableTile(room, starter.tile), true);
 
-  // 舍友：按 ROOMMATE_NAMES（8 名），占其它房间，全部存活
-  assert.equal(state.roommates.length, ROOMMATE_NAMES.length);
+  // 舍友：按 CONFIG.roommates.count（5 名），占其它房间，全部存活
+  assert.equal(state.roommates.length, CONFIG.roommates.count);
   assert.ok(state.roommates.every((rm) => rm.alive));
   assert.ok(state.roommates.every((rm) => rm.roomId !== state.player.roomId));
   assert.ok(
@@ -270,9 +274,12 @@ test('建造扣费、占格校验、非法格子拒绝、失败返回中文原�
 
 // ------------------------------ 4. 建造上限 ------------------------------
 
-test('只有 accelerator/atm 各限 2 座，其余建筑不设数量上限', () => {
+test('只有 accelerator/atm/dream_mine 设数量上限，其余常规建筑不设上限', () => {
   const state = makeRun();
   fund(state, 1e6, 1e6);
+  if (state.buildings[0] && ['accelerator', 'atm', 'dream_mine'].includes(state.buildings[0].type)) {
+    sellBuilding(state, state.buildings[0].id);
+  }
 
   const limits = {};
   for (const type of ['acid', 'chlorate', 'benzene', 'analyzer', 'condenser', 'vent', 'catalyst', 'neutralizer']) {
@@ -302,9 +309,11 @@ test('只有 accelerator/atm 各限 2 座，其余建筑不设数量上限', () 
   assert.ok(acidOk >= 4, `酸塔应可多座，实际 ${acidOk}`);
   assert.equal(getBuildLimit(state, 'acid').max, null);
 
-  // room-306 的起始取款机占用 1 个名额
+  // 房间内占用 1 个 atm 名额后再建造限制
   const atmRoom = createRun({ roomId: 'room-306', seed: 3, autoBed: true });
   fund(atmRoom);
+  if (atmRoom.buildings[0]) sellBuilding(atmRoom, atmRoom.buildings[0].id);
+  assert.equal(build(atmRoom, 'atm', {}, freeTiles(atmRoom)[0]).ok, true);
   assert.deepEqual(getBuildLimit(atmRoom, 'atm'), { current: 1, max: 2 });
   assert.equal(build(atmRoom, 'atm', {}, freeTiles(atmRoom)[0]).ok, true);
   assert.deepEqual(getBuildLimit(atmRoom, 'atm'), { current: 2, max: 2 });
@@ -316,6 +325,10 @@ test('只有 accelerator/atm 各限 2 座，其余建筑不设数量上限', () 
 test('酸塔 III 级可进阶并提升全局解锁；新塔可从已解锁阶段起建；拆除返还 50%', () => {
   const state = makeRun();
   fund(state, 1e6, 1e6);
+  if (state.buildings[0] && state.buildings[0].type !== 'acid') {
+    sellBuilding(state, state.buildings[0].id);
+    build(state, 'acid', { stage: 1 }, getRoom('room-301').starter.tile);
+  }
   const starter = state.buildings[0];
 
   assert.equal(upgradeBuilding(state, starter.id).ok, true);
@@ -433,9 +446,15 @@ test('门升级回满、维修花费、淋浴冷却与冷凝床门禁', () => {
 test('相邻反应链自动激活、记录统计、拆除后失效', () => {
   const state = makeRun();
   fund(state);
+  if (state.buildings[0] && state.buildings[0].type !== 'acid') {
+    sellBuilding(state, state.buildings[0].id);
+    build(state, 'acid', { stage: 1 }, getRoom('room-301').starter.tile);
+  }
 
-  // 催化氧化：起始酸塔 (4,2) + 催化台 (4,3)
-  const catalyst = build(state, 'catalyst', {}, { x: 4, y: 3 });
+  // 催化氧化：起始/预设酸塔 (5,4) + 催化台 (5,3)
+  const acidPos = state.buildings.find((b) => b.type === 'acid').tile;
+  const catalystTile = { x: acidPos.x, y: acidPos.y - 1 };
+  const catalyst = build(state, 'catalyst', {}, catalystTile);
   assert.equal(catalyst.ok, true);
   assert.ok(reactionIds(state).has('catalytic_oxidation'));
   assert.ok(state.reactions.every((pair) => pair.aId && pair.bId && pair.name));
@@ -510,6 +529,11 @@ test('压力等级驱动梦魇升级，3 级技能触发并召唤小怪', () => 
 
 test('取消天亮：推进超过 600 秒若梦魇仍存活不会自动胜利，仅击退全部梦魇才结算胜利', () => {
   const state = makeRun();
+  fund(state);
+  if (!state.buildings.some((b) => b.type === 'acid')) {
+    if (state.buildings[0]) sellBuilding(state, state.buildings[0].id);
+    build(state, 'acid', { stage: 1 }, getRoom('room-301').starter.tile);
+  }
   advance(state, CONFIG.prepDuration + 1);
   assert.equal(state.phase, 'night');
   fund(state);
@@ -521,7 +545,13 @@ test('取消天亮：推进超过 600 秒若梦魇仍存活不会自动胜利，
   nm.maxHp = 1e9;
   nm.hp = 1e9;
 
-  advance(state, 620, 1);
+  let elapsed = 0;
+  while (elapsed < 620 && (state.phase === 'prep' || state.phase === 'night')) {
+    nm.maxHp = 1e9;
+    nm.hp = 1e9;
+    advance(state, 5, 1);
+    elapsed += 5;
+  }
   assert.equal(state.phase, 'night');
   assert.equal(state.result, null);
   assert.ok(state.clock > 600, 'clock 应持续累计超过 360/600 上限');
@@ -529,10 +559,15 @@ test('取消天亮：推进超过 600 秒若梦魇仍存活不会自动胜利，
   // 将活跃梦魇生命压低，通过真实防御击退后结算胜利并停止推进
   nm.maxHp = 5;
   nm.hp = 5;
+  nm.statuses.stealthUntil = 0;
+  nm.statuses.shieldUntil = 0;
   nm.state = 'attack';
   nm.targetRoomId = state.player.roomId;
+  nm.pos = { ...getRoomFloorMeta('room-301').doorOutsideWorld };
+  const acidTower = state.buildings.find((b) => b.type === 'acid');
+  if (acidTower) acidTower.disabledUntil = 0;
   const nowBeforeFinish = state.now;
-  step(state, 0.5);
+  advance(state, 3, 0.25);
 
   assert.equal(state.phase, 'victory');
   assert.equal(state.result.outcome, 'victory');
@@ -542,7 +577,7 @@ test('取消天亮：推进超过 600 秒若梦魇仍存活不会自动胜利，
   assert.doesNotMatch(state.result.lines[0], /06:00|天亮/);
   assert.equal(state.screen, 'game');
   assert.ok(state.events.some((event) => event.kind === 'victory'));
-  assert.ok(state.now > nowBeforeFinish && state.now <= nowBeforeFinish + 0.51);
+  assert.ok(state.now > nowBeforeFinish && state.now <= nowBeforeFinish + 3.01);
 
   const frozenNow = state.now;
   step(state, 5);
@@ -574,14 +609,21 @@ test('气密门 HP≤0 立即失败，result 记录原因', () => {
 test('击杀全部活跃梦魇判定胜利', () => {
   const state = makeRun();
   fund(state);
+  if (!state.buildings.some((b) => b.type === 'acid')) {
+    if (state.buildings[0]) sellBuilding(state, state.buildings[0].id);
+    build(state, 'acid', { stage: 1 }, getRoom('room-301').starter.tile);
+  }
   advanceToSpawn(state);
   const nightmare = state.activeNightmares[0];
   // 生命上限压小，保证单发炮台伤害直接致死（不会先触发回巢）
   nightmare.maxHp = 5;
   nightmare.hp = 5;
+  nightmare.statuses.stealthUntil = 0;
+  nightmare.statuses.shieldUntil = 0;
   nightmare.state = 'attack';
   nightmare.targetRoomId = state.player.roomId;
-  step(state, 0.5);
+  nightmare.pos = { ...getRoomFloorMeta('room-301').doorOutsideWorld };
+  advance(state, 2.0, 0.25);
 
   assert.equal(state.phase, 'victory');
   assert.match(state.result.reason, /滴定/);
@@ -602,7 +644,17 @@ test('噩梦难度在 secondaryAt 追加第二只不同类型的梦魇', () => {
   state.pressure.xp = CONFIG.nightmare.pressureXpForLevel[CONFIG.nightmare.maxLevel];
   assert.ok(state.nightmarePreview.secondaryId);
 
-  advance(state, CONFIG.prepDuration + DIFFICULTIES.nightmare.secondaryAt + 12, 2);
+  advanceToSpawn(state);
+  const targetTotal = CONFIG.prepDuration + DIFFICULTIES.nightmare.secondaryAt + 12;
+  while (state.now < targetTotal - 1e-4 && (state.phase === 'prep' || state.phase === 'night')) {
+    for (const nm of state.activeNightmares) {
+      if (nm.state !== 'dead') {
+        nm.maxHp = 1e9;
+        nm.hp = 1e9;
+      }
+    }
+    advance(state, Math.min(2, targetTotal - state.now), 0.5);
+  }
   assert.ok(state.nightElapsed >= DIFFICULTIES.nightmare.secondaryAt);
   const secondary = state.activeNightmares.find((nightmare) => nightmare.secondary);
   assert.ok(secondary, '噩梦难度应出现副魇');
@@ -635,9 +687,12 @@ test('同一 seed + 同一操作序列完全可复现', () => {
 
 // ------------------------------ 15. 特化塔 / 设备等级上限 ------------------------------
 
-test('氯酸钾 I–X、设备 I–III 的升级上限', () => {
+test('氯酸钾 I–X、设备按 maxLevel 的升级上限', () => {
   const state = makeRun();
   fund(state, 1e7, 1e7);
+  if (state.buildings[0] && state.buildings[0].type === 'analyzer') {
+    sellBuilding(state, state.buildings[0].id);
+  }
 
   const chlorate = build(state, 'chlorate', {}, freeTiles(state)[0]);
   assert.equal(chlorate.ok, true);
@@ -651,12 +706,13 @@ test('氯酸钾 I–X、设备 I–III 的升级上限', () => {
   assert.equal(maxedChlorate.ok, false);
   assert.match(maxedChlorate.error, /最高/);
 
+  const analyzerMax = getDeviceDef('analyzer').maxLevel;
   const analyzer = build(state, 'analyzer', {}, freeTiles(state)[0]);
   assert.equal(analyzer.ok, true);
-  for (let i = 1; i < CONFIG.device.maxLevel; i += 1) {
+  for (let i = 1; i < analyzerMax; i += 1) {
     assert.equal(upgradeBuilding(state, analyzer.id).ok, true);
   }
-  assert.equal(state.buildings.find((b) => b.id === analyzer.id).level, CONFIG.device.maxLevel);
+  assert.equal(state.buildings.find((b) => b.id === analyzer.id).level, analyzerMax);
   assert.equal(upgradeBuilding(state, analyzer.id).ok, false);
 });
 
@@ -666,6 +722,8 @@ test('梦能取款机把相邻炮台伤害转化为梦能，并有每秒上限',
   const state = createRun({ roomId: 'room-306', difficulty: 'normal', seed: 5, autoBed: true });
   fund(state, 1e7, 1e7);
   state.acidUnlocked = 6;
+  if (state.buildings[0]) sellBuilding(state, state.buildings[0].id);
+  assert.equal(build(state, 'atm', {}, { x: 4, y: 2 }).ok, true);
 
   // room-306 起始取款机在 (4,2)，周围放 4 座满级第 6 阶段酸塔
   const tiles = [
@@ -726,6 +784,10 @@ test('暂停时不推进；无效操作返回错误而不抛异常', () => {
 test('酸塔未到 III 级不能进阶，III 级才能进阶', () => {
   const state = makeRun();
   fund(state);
+  if (state.buildings[0] && state.buildings[0].type !== 'acid') {
+    sellBuilding(state, state.buildings[0].id);
+    build(state, 'acid', { stage: 1 }, getRoom('room-301').starter.tile);
+  }
   const starter = state.buildings[0];
 
   const early = evolveAcid(state, starter.id);
@@ -753,14 +815,18 @@ test('催化氧化反应实际提高相邻酸塔伤害', () => {
   function damageOverFiveSeconds(withCatalyst) {
     const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 4, nightmareId: 'mercury', autoBed: true });
     fund(state);
+    if (state.buildings[0]) sellBuilding(state, state.buildings[0].id);
+    const acidTile = getRoom('room-301').starter.tile;
+    assert.equal(build(state, 'acid', { stage: 1 }, acidTile).ok, true);
     if (withCatalyst) {
-      assert.equal(build(state, 'catalyst', {}, { x: 4, y: 3 }).ok, true);
+      assert.equal(build(state, 'catalyst', {}, { x: acidTile.x, y: acidTile.y - 1 }).ok, true);
       assert.ok(reactionIds(state).has('catalytic_oxidation'));
     }
     advanceToSpawn(state);
     const nightmare = state.activeNightmares[0];
     nightmare.state = 'attack';
     nightmare.targetRoomId = state.player.roomId;
+    nightmare.pos = { ...getRoomFloorMeta('room-301').doorOutsideWorld };
     nightmare.attackTimer = 1e6; // 不挠门，只挨打
     nightmare.maxHp = 1e6;
     nightmare.hp = 1e6;

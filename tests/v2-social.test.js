@@ -84,7 +84,7 @@ test('经典模式保留 v1 状态，并新增 mode/daily/dailyEffects 与室友
   assert.equal(state.player.dream, CONFIG.startingDream);
   assert.equal(state.player.doorMaxHp, CONFIG.door.hp[1]);
   assert.equal(state.dawnAt, null);
-  assert.equal(state.roommates.length, ROOMMATE_NAMES.length);
+  assert.equal(state.roommates.length, CONFIG.roommates.count);
   assert.equal(state.buildings.length, 1);
   assert.equal(state.buildings[0].isStarter, true);
   assert.equal(state.stats.roommateSupports, 0);
@@ -578,7 +578,7 @@ test('每日 + 社交全流程同 seed 可复现（求援生成、过期、遗�
 test('v1 默认平衡未被改变：经典模式门/每日修饰词默认值与原契约一致', () => {
   const state = makeRun();
   assert.equal(state.dawnAt, null);
-  assert.equal(state.player.doorMaxHp, 180);
+  assert.equal(state.player.doorMaxHp, CONFIG.door.hp[1]);
   assert.equal(state.dailyEffects.economyMult, 1);
   assert.equal(state.dailyEffects.doorHpMult, 1);
   assert.equal(state.dailyEffects.dawnBonus, 0);

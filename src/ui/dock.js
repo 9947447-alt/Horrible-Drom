@@ -2,10 +2,10 @@
 // 所有名称与数值均从 src/content/ 读取，不在 UI 中硬编码。
 
 import {
-  ACID_STAGES, SPECIAL_TOWERS, DEVICES, REACTIONS,
+  CONFIG, ACID_STAGES, SPECIAL_TOWERS, DEVICES, BLIND_BOX_DEF, REACTIONS,
   getBuildDef, getAcidStage, getAcidBuildCost, getAcidStats,
   getSpecialDef, getSpecialStats, getSpecialUpgradeCost,
-  getDeviceDef, getDeviceStats, getDeviceUpgradeCost, roman,
+  getDeviceDef, getDeviceStats, getDeviceUpgradeCost, getBlindBoxCost, roman,
 } from '../content/index.js';
 import { icon } from './icons.js';
 import {
@@ -39,7 +39,7 @@ export function getDockCatalog() {
     })),
   ];
   const deviceHotkeyOffset = 1 + SPECIAL_TOWERS.length;
-  const devices = DEVICES.map((def, idx) => ({
+  const devices = DEVICES.filter((def) => def.buyable !== false).map((def, idx) => ({
     type: def.type,
     category: 'device',
     name: def.name,
@@ -49,7 +49,35 @@ export function getDockCatalog() {
     meta: `I–${roman(def.maxLevel || 3)}${def.maxCount ? ` · 限${def.maxCount}` : ''}`,
     hotkey: HOTKEYS[deviceHotkeyOffset + idx] || '',
   }));
-  return towers.concat(devices);
+  const blindBox = {
+    type: BLIND_BOX_DEF.type,
+    category: 'blindbox',
+    name: BLIND_BOX_DEF.name,
+    short: BLIND_BOX_DEF.short || '盲盒',
+    icon: BLIND_BOX_DEF.icon || 'blind_box',
+    accent: BLIND_BOX_DEF.accent || '#ff9af2',
+    meta: `全池抽奖 · 冷却 ${CONFIG.blindBox?.cooldown || 12}s`,
+    hotkey: 'B',
+  };
+  return towers.concat(devices, [blindBox]);
+}
+
+function getBlindBoxUiInfo(state) {
+  const bedLevel = Math.max(1, Number(state && state.player && state.player.bedLevel) || 1);
+  const now = Number(state && state.now) || 0;
+  const hasVending = ((state && state.buildings) || []).some(
+    (b) => b && b.type === 'blindbox_vending' && (Number(b.disabledUntil) || 0) <= now,
+  );
+  const freeCharges = Math.max(0, Number(state && state.player && state.player.freeBlindBoxes) || 0);
+  const cooldown = Math.max(0, (Number(state && state.player && state.player.blindBoxReadyAt) || 0) - now);
+  const regularCost = getBlindBoxCost(bedLevel, hasVending);
+  return {
+    cost: freeCharges > 0 ? { dream: 0, reagent: 0 } : regularCost,
+    regularCost,
+    cooldown,
+    freeCharges,
+    hasVending,
+  };
 }
 
 const CATALOG = getDockCatalog();
@@ -126,6 +154,25 @@ export function cardBuildInfo(item, state, selectedAcidStage = null) {
     };
   }
 
+  if (item.type === 'blind_box') {
+    const info = getBlindBoxUiInfo(state);
+    const cdText = info.cooldown > 0.05 ? `冷却 ${Math.ceil(info.cooldown)}s` : '可随时投放';
+    const badge = info.freeCharges > 0 ? `免费 x${info.freeCharges}` : (info.cooldown > 0.05 ? `${Math.ceil(info.cooldown)}s` : '');
+    const meta = info.freeCharges > 0 ? `免费开启 · ${cdText}` : `随床翻倍 · ${cdText}`;
+    return {
+      name: BLIND_BOX_DEF.name,
+      meta,
+      badge,
+      cost: info.cost,
+      accent: BLIND_BOX_DEF.accent,
+      icon: BLIND_BOX_DEF.icon || 'blind_box',
+      typeMeta: '全物品盲盒',
+      statsLine: 'SSR 5% · SR 13% · R 7% · N 15% · 常规炮台/设备 42% · 梦能/试剂/超频 18%',
+      mechanic: BLIND_BOX_DEF.mechanic || '随床位翻倍，全池随机开出（含特殊设施）',
+      tip: `${BLIND_BOX_DEF.desc}（当前价 ${info.freeCharges > 0 ? '免费迷你盒' : costText(info.cost)}，12s 冷却）`,
+    };
+  }
+
   const def = getBuildDef(item.type);
   const cost = def && def.buildCost ? { ...def.buildCost } : null;
   let meta = '';
@@ -176,6 +223,12 @@ export function unavailableReason(item, state, selectedAcidStage = null) {
     if (cheapestReason) return `最低阶段也造不起：${cheapestReason}`;
     return targetReason;
   }
+  if (item.type === 'blind_box') {
+    const info = getBlindBoxUiInfo(state);
+    if (info.freeCharges > 0) return '';
+    if (info.cooldown > 0.05) return `盲盒冷却中（还剩 ${Math.ceil(info.cooldown)}s）`;
+    return disabledReasonForResource(state, info.cost);
+  }
   const def = getBuildDef(item.type);
   if (!def) return '未知装置';
   const count = countBuildings(state, item.type);
@@ -201,7 +254,7 @@ function buildCardHtml(item, state, hotkeyEnabled, selectedAcidStage) {
       </span>
       <span class="build-card__name">${esc(info.name)}</span>
       <span class="build-card__meta">${esc(info.meta)}</span>
-      <span class="build-card__cost">${info.cost ? costHtml(info.cost) : '<span class="cost cost--free">—</span>'}</span>
+      <span class="build-card__cost">${info.cost && (info.cost.dream || info.cost.reagent) ? costHtml(info.cost) : `<span class="cost cost--free">${item.type === 'blind_box' ? '免费' : '—'}</span>`}</span>
     </button>`;
 }
 
@@ -272,6 +325,11 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
         <span class="dock-tab__ico">${icon('flask', '', 15)}</span>
         <span class="dock-tab__label">设备</span>
         <span class="dock-tab__count">${deviceCount}</span>
+      </button>
+      <button type="button" class="dock-tab" data-dock-tab="blindbox" role="tab" aria-selected="false">
+        <span class="dock-tab__ico">${icon('blind_box', '', 15)}</span>
+        <span class="dock-tab__label">盲盒</span>
+        <span class="dock-tab__count">B</span>
       </button>
       <div class="dock__mode" hidden data-dock-mode>
         <span class="dock__mode-dot" aria-hidden="true"></span>
@@ -347,6 +405,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
       ((s && s.buildings) || []).length,
       ((s && s.reactions) || []).length,
       item ? countBuildings(s, item.type) : 0,
+      item && item.type === 'blind_box' ? `${Number(s?.player?.bedLevel) || 1}:${Number(s?.player?.freeBlindBoxes) || 0}:${Math.ceil(Math.max(0, (Number(s?.player?.blindBoxReadyAt) || 0) - (Number(s?.now) || 0)))}` : '',
     ].join('|');
     if (key === lastPreviewKey) return;
     lastPreviewKey = key;
@@ -376,7 +435,9 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
       if (metaEl && metaEl.textContent !== info.meta) metaEl.textContent = info.meta;
       const costEl = card.querySelector('.build-card__cost');
       if (costEl) {
-        const next = info.cost ? costHtml(info.cost) : '';
+        const next = info.cost && (info.cost.dream || info.cost.reagent)
+          ? costHtml(info.cost)
+          : (item.type === 'blind_box' ? '<span class="cost cost--free">免费</span>' : '');
         if (costEl.innerHTML !== next) costEl.innerHTML = next;
       }
       if (item.type === 'acid') {
@@ -396,7 +457,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   }
 
   function setCategory(next) {
-    if (next !== 'tower' && next !== 'device') return;
+    if (next !== 'tower' && next !== 'device' && next !== 'blindbox') return;
     if (next === category) return;
     category = next;
     if (acidOpen) closePopover();
@@ -592,9 +653,10 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   }
 
   function handleHotkey(key) {
-    if (!HOTKEYS.includes(key)) return false;
+    const upper = String(key || '').toUpperCase();
+    if (!HOTKEYS.includes(upper) && upper !== 'B') return false;
     if (acidOpen) closePopover();
-    const item = CATALOG.find((entry) => entry.hotkey === key);
+    const item = CATALOG.find((entry) => entry.hotkey === upper);
     if (!item) return false;
     if (item.category !== category) setCategory(item.category);
     activate(item, { openAcidPop: false });

@@ -8,6 +8,7 @@ import {
   getBuildingLabel,
   getNightmare,
   getRoomFloorMeta,
+  ROOMS,
 } from '../content/index.js';
 import {
   getInternals,
@@ -21,12 +22,20 @@ import {
 } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
 import { applyDamageToNightmare, damageDoor } from './damage.js';
-import { getPlayerDoorSlow } from './devices.js';
+import { getPlayerDoorSlow, getWorldChillSlow } from './devices.js';
 import { finishRun } from './result.js';
 import { findPath } from './pathfinding.js';
 import { moveEntityAlongPath } from './movement.js';
 
-const TOWER_TYPES = new Set(['acid', 'chlorate', 'benzene']);
+const TOWER_TYPES = new Set([
+  'acid',
+  'chlorate',
+  'benzene',
+  'cryo_turret',
+  'tesla_coil',
+  'aqua_regia_cannon',
+  'unstable_nitro_flask',
+]);
 
 // 内容里没有给出的小怪基础数值，在这里做最小补充（不修改 content）。
 const MINION_BASE = {
@@ -54,7 +63,7 @@ export function recomputeNightmareStats(state, nightmare) {
       : 1;
   const lv14Xp = CONFIG.nightmare.pressureXpForLevel[CONFIG.nightmare.maxLevel] || 4600;
   const extraXp = Math.max(0, (state.pressure?.xp || 0) - lv14Xp);
-  const frenzyStacks = Math.floor(extraXp / (CONFIG.nightmare.frenzyXpStep || 900));
+  const frenzyStacks = Math.min(40, Math.floor(extraXp / (CONFIG.nightmare.frenzyXpStep || 900)));
   const frenzyDmgMult = 1 + frenzyStacks * (CONFIG.nightmare.frenzyDamagePerStack || 0.08);
   const frenzySpeedMult = 1 + frenzyStacks * (CONFIG.nightmare.frenzySpeedPerStack || 0.04);
   const lateIntervalMult = level >= 10 ? Math.max(0.76, 1 - (level - 9) * 0.045) : 1;
@@ -131,6 +140,15 @@ export function spawnNightmare(state, options = {}) {
   }
   const def = getNightmare(type);
   const inBed = Boolean(state.player && state.player.inBed && state.player.roomId);
+  let spawnPos = { ...FLOORPLAN.stairs.spawn };
+  if (secondary && state.rooms) {
+    const emptyRooms = ROOMS.filter(
+      (r) => state.rooms[r.id] && !state.rooms[r.id].locked && !state.rooms[r.id].breached,
+    );
+    const chosen = pickRandom(state, emptyRooms);
+    const emptyMeta = chosen ? getRoomFloorMeta(chosen.id) : null;
+    if (emptyMeta?.doorOutsideWorld) spawnPos = { ...emptyMeta.doorOutsideWorld };
+  }
   const nightmare = {
     id: nextNightmareId(state),
     type: def.id,
@@ -144,7 +162,7 @@ export function spawnNightmare(state, options = {}) {
     state: inBed ? 'move' : 'chase',
     targetType: inBed ? 'room' : 'player_roaming',
     targetRoomId: inBed ? state.player.roomId : null,
-    pos: { ...FLOORPLAN.stairs.spawn },
+    pos: spawnPos,
     facing: { x: 0, y: -1 },
     moveSpeed: CONFIG.nightmare.moveSpeed * (def.speed || 1),
     path: [],
@@ -308,14 +326,17 @@ function enterRetreat(state, nightmare, ns) {
   nightmare.state = 'retreat';
   nightmare.path = [];
   ns.repathAt = 0;
-  ns.retreatUntil = state.now + CONFIG.nightmare.retreatDuration;
-  pushEvent(state, `${def.name} 血量见底，缩回黑暗里舔伤口。`, 'warning');
+  ns.retreatPhase = 'move';
+  ns.retreatMoveElapsed = 0;
+  ns.retreatRecoverElapsed = 0;
+  ns.retreatUntil = state.now + 30;
+  pushEvent(state, `${def.name} 血量见底，开始退回楼梯间回血！`, 'warning');
   pushFx(state, {
     kind: 'skill',
     space: 'screen',
     x: 0,
     y: 0,
-    text: '回巢',
+    text: '回巢回血',
     color: def.accent,
     ttl: 1.6,
   });
@@ -345,7 +366,13 @@ function tickDots(state, nightmare, ns, dt) {
 }
 
 function healPercent(state, nightmare, percentPerSecond, dt) {
-  nightmare.hp = Math.min(nightmare.maxHp, nightmare.hp + nightmare.maxHp * percentPerSecond * dt);
+  const ns = monsterState(state, nightmare.id);
+  const burned = (ns.burnUntil > state.now) || (nightmare.statuses?.burnUntil > state.now);
+  const healMult = burned ? (1 - (CONFIG.nightmare.burnHealReduction ?? 0.40)) : 1;
+  nightmare.hp = Math.min(
+    nightmare.maxHp,
+    nightmare.hp + nightmare.maxHp * percentPerSecond * healMult * dt,
+  );
 }
 
 function applyPassives(state, nightmare, ns, def, dt) {
@@ -358,7 +385,7 @@ function applyPassives(state, nightmare, ns, def, dt) {
     while (ns.splitCount < thresholds.length && ratio <= thresholds[ns.splitCount]) {
       ns.splitCount += 1;
       const bonus = level >= 14 ? 1.5 : 1;
-      spawnMinion(state, 'droplet', nightmare.targetRoomId, { bonus });
+      spawnMinion(state, 'droplet', nightmare.targetRoomId, { bonus, parentNightmare: nightmare });
     }
   }
 
@@ -367,19 +394,19 @@ function applyPassives(state, nightmare, ns, def, dt) {
     healPercent(state, nightmare, 0.015, dt);
   }
 
-  // 汞形怪 Lv12 重构：有小怪时缓慢回血
+  // 汞形怪 Lv12 重构：有小怪时缓慢回血（受灼烧减疗）
   if (def.id === 'mercury' && level >= 12) {
     const hasMinion = state.minions.some((m) => m.alive && m.targetRoomId === nightmare.targetRoomId);
     if (hasMinion) healPercent(state, nightmare, 0.005, dt);
   }
 
-  // 终焉形态：持续门伤
+  // 终焉形态：按伤害比例持续灼烧/腐蚀门
   if (nightmare.targetRoomId) {
     if (def.id === 'phosphorus' && level >= 14) {
-      damageDoor(state, 10 * dt, { roomId: nightmare.targetRoomId, nightmare, kind: 'dot' });
+      damageDoor(state, nightmare.damage * 0.4 * dt, { roomId: nightmare.targetRoomId, nightmare, kind: 'dot' });
     }
     if (def.id === 'hydrogen_sulfide' && level >= 14) {
-      damageDoor(state, 2 * dt, { roomId: nightmare.targetRoomId, nightmare, kind: 'dot' });
+      damageDoor(state, nightmare.damage * 0.15 * dt, { roomId: nightmare.targetRoomId, nightmare, kind: 'dot' });
     }
   }
 }
@@ -394,7 +421,7 @@ function runPeriodicSkills(state, nightmare, ns, def, dt) {
       const count = level >= 14 ? 3 : 2;
       const bonus = level >= 14 ? 1.4 : 1;
       for (let i = 0; i < count; i += 1) {
-        spawnMinion(state, 'specimen', nightmare.targetRoomId, { bonus });
+        spawnMinion(state, 'specimen', nightmare.targetRoomId, { bonus, parentNightmare: nightmare });
       }
       ns.nextSummonAt = now + (level >= 14 ? 9 : 18);
     }
@@ -405,7 +432,7 @@ function runPeriodicSkills(state, nightmare, ns, def, dt) {
     if (now >= ns.nextRainAt) {
       const bonus = level >= 14 ? 1.5 : 1;
       for (let i = 0; i < 2; i += 1) {
-        spawnMinion(state, 'droplet', nightmare.targetRoomId, { bonus });
+        spawnMinion(state, 'droplet', nightmare.targetRoomId, { bonus, parentNightmare: nightmare });
       }
       ns.nextRainAt = now + 20;
     }
@@ -430,7 +457,13 @@ function runPeriodicSkills(state, nightmare, ns, def, dt) {
   if (def.id === 'phosphorus' && level >= 12) {
     if (!ns.nextExplosionAt) ns.nextExplosionAt = now + 12;
     if (now >= ns.nextExplosionAt && !ns.pendingExplosion) {
-      ns.pendingExplosion = { at: now + 2, damage: 55 + level * 4 };
+      const targetMaxHp = nightmare.targetRoomId === state.player?.roomId
+        ? (state.player?.doorMaxHp || 200)
+        : (state.rooms?.[nightmare.targetRoomId]?.doorMaxHp || 200);
+      ns.pendingExplosion = {
+        at: now + 2,
+        damage: Math.min(nightmare.damage * 2.8, targetMaxHp * 0.25),
+      };
       ns.nextExplosionAt = now + 24;
       pushEvent(state, '白磷鬼火开始蓄力，门口越来越亮……', 'warning');
     }
@@ -439,7 +472,7 @@ function runPeriodicSkills(state, nightmare, ns, def, dt) {
 
 function getNightmareMoveRate(state, nightmare, ns) {
   if (nightmare.statuses.stunUntil > state.now) return 0;
-  let slow = 0;
+  let slow = getWorldChillSlow(state, nightmare);
   if (nightmare.statuses.slowUntil > state.now) slow = Math.max(slow, ns.slowPct || 0);
   if (nightmare.state === 'attack' && nightmare.targetRoomId === state.player.roomId) {
     slow = Math.max(slow, getPlayerDoorSlow(state));
@@ -528,8 +561,9 @@ export function tickNightmares(state, dt) {
       recomputeNightmareStats(state, nightmare);
     } else {
       const lv14Xp = CONFIG.nightmare.pressureXpForLevel[CONFIG.nightmare.maxLevel] || 4600;
-      const targetFrenzy = Math.floor(
-        Math.max(0, (state.pressure?.xp || 0) - lv14Xp) / (CONFIG.nightmare.frenzyXpStep || 900),
+      const targetFrenzy = Math.min(
+        40,
+        Math.floor(Math.max(0, (state.pressure?.xp || 0) - lv14Xp) / (CONFIG.nightmare.frenzyXpStep || 900)),
       );
       if (targetFrenzy > (ns.frenzyStacks || 0)) {
         recomputeNightmareStats(state, nightmare);
@@ -549,40 +583,53 @@ export function tickNightmares(state, dt) {
       ns.burnDps = 0;
     }
 
-    // 回巢判定（每只梦魇最多撤退 2 次，且 Lv.12+ 不再撤退，避免无限拖延）
+    // 回巢判定（无限次回血，全等级可触发；每次回血返场后有 40s 冷却且逃跑路上可被拦截）
+    const retreatPct = (state.pressure?.level || 1) >= 14
+      ? (CONFIG.nightmare.retreatLateHpPct ?? 0.16)
+      : (CONFIG.nightmare.retreatHpPct ?? 0.20);
     if (
       (nightmare.state === 'attack' || (nightmare.state === 'chase' && state.player.inBed)) &&
       nightmare.maxHp > 0 &&
-      nightmare.hp / nightmare.maxHp <= CONFIG.nightmare.retreatHpPct &&
-      state.now >= ns.nextRetreatAt &&
-      (ns.retreatsUsed || 0) < (CONFIG.nightmare.maxRetreats ?? 2) &&
-      (state.pressure?.level || 1) < 12
+      nightmare.hp / nightmare.maxHp <= retreatPct &&
+      state.now >= (ns.nextRetreatAt || 0)
     ) {
-      ns.nextRetreatAt = state.now + 45;
       enterRetreat(state, nightmare, ns);
     }
 
     if (nightmare.state === 'retreat') {
-      healPercent(state, nightmare, CONFIG.nightmare.healPerSecondPct, dt);
       const stairPos = FLOORPLAN.stairs.spawn;
-      if (Math.hypot(nightmare.pos.x - stairPos.x, nightmare.pos.y - stairPos.y) > 0.4) {
-        if (!Array.isArray(nightmare.path) || nightmare.path.length === 0 || state.now >= ns.repathAt) {
-          const path = findPath(state, nightmare.pos, stairPos, {
-            role: 'nightmare',
-            allowUnwalkableStart: true,
-          });
-          nightmare.path = path ? path.slice(1) : [];
-          ns.repathAt = state.now + CONFIG.nightmare.repathInterval;
+      if ((ns.retreatPhase || 'move') === 'move') {
+        ns.retreatMoveElapsed = (ns.retreatMoveElapsed || 0) + dt;
+        const rate = getNightmareMoveRate(state, nightmare, ns);
+        if (Math.hypot(nightmare.pos.x - stairPos.x, nightmare.pos.y - stairPos.y) > 0.6 && rate > 0) {
+          if (!Array.isArray(nightmare.path) || nightmare.path.length === 0 || state.now >= ns.repathAt) {
+            const path = findPath(state, nightmare.pos, stairPos, {
+              role: 'nightmare',
+              allowUnwalkableStart: true,
+            });
+            nightmare.path = path ? path.slice(1) : [];
+            ns.repathAt = state.now + CONFIG.nightmare.repathInterval;
+          }
+          moveEntityAlongPath(state, nightmare, (nightmare.moveSpeed || CONFIG.nightmare.moveSpeed) * 1.05 * rate, dt);
         }
-        moveEntityAlongPath(state, nightmare, (nightmare.moveSpeed || CONFIG.nightmare.moveSpeed) * 1.1, dt);
-      }
-      if (state.now >= ns.retreatUntil) {
-        nightmare.state = state.player.inBed ? 'move' : 'chase';
-        nightmare.path = [];
-        ns.repathAt = 0;
-        nightmare.attackTimer = Math.max(0.4, nightmare.attackInterval * 0.6);
-        ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
-        pushEvent(state, `${def.name} 又回到了走廊。`, 'attack');
+        if (Math.hypot(nightmare.pos.x - stairPos.x, nightmare.pos.y - stairPos.y) <= 0.6 || ns.retreatMoveElapsed >= 4.0) {
+          ns.retreatPhase = 'recover';
+          ns.retreatRecoverElapsed = 0;
+        }
+      } else {
+        ns.retreatRecoverElapsed = (ns.retreatRecoverElapsed || 0) + dt;
+        healPercent(state, nightmare, CONFIG.nightmare.healPerSecondPct, dt);
+        const targetHp = nightmare.maxHp * (CONFIG.nightmare.retreatHealTargetPct ?? 0.72);
+        if (nightmare.hp >= targetHp || ns.retreatRecoverElapsed >= (CONFIG.nightmare.retreatDuration || 9)) {
+          ns.retreatPhase = null;
+          ns.nextRetreatAt = state.now + (CONFIG.nightmare.retreatCooldown ?? 40);
+          nightmare.state = state.player.inBed ? 'move' : 'chase';
+          nightmare.path = [];
+          ns.repathAt = 0;
+          nightmare.attackTimer = Math.max(0.4, nightmare.attackInterval * 0.6);
+          ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
+          pushEvent(state, `${def.name} 舔好伤口重返走廊。`, 'attack');
+        }
       }
       ns.lastState = nightmare.state;
       continue;
@@ -695,8 +742,8 @@ export function tickNightmares(state, dt) {
 
     // 攻击节奏
     if (nightmare.statuses.stunUntil <= state.now) {
-      let slow = 0;
-      if (nightmare.targetRoomId === playerRoomId) slow = doorSlow;
+      let slow = getWorldChillSlow(state, nightmare);
+      if (nightmare.targetRoomId === playerRoomId) slow = Math.max(slow, doorSlow);
       if (nightmare.statuses.slowUntil > state.now) slow = Math.max(slow, ns.slowPct || 0);
       let rate = 1 - Math.min(0.8, slow);
       if (def.id === 'phosphorus' && state.pressure.level >= 6 && nightmare.hp < nightmare.maxHp * 0.4) {
@@ -736,13 +783,19 @@ export function spawnMinion(state, kind, targetRoomId, options = {}) {
   const pressure = state.pressure.level;
   const scale = 1 + (pressure - 1) * 0.16;
   const bonus = options.bonus || 1;
-  const hp = Math.round(base.hp * scale * bonus);
+  const parent = options.parentNightmare;
+  const hp = parent
+    ? Math.max(40, Math.round(parent.maxHp * (kind === 'droplet' ? 0.035 : 0.055) * bonus))
+    : Math.round(base.hp * scale * bonus);
+  const damage = parent
+    ? Math.max(3, Math.round(parent.damage * (kind === 'droplet' ? 0.28 : 0.38) * bonus * 10) / 10)
+    : Math.round(base.damage * scale * bonus * 10) / 10;
   const minion = {
     id: nextMinionId(state),
     kind,
     hp,
     maxHp: hp,
-    damage: Math.round(base.damage * scale * bonus * 10) / 10,
+    damage,
     attackInterval: base.interval,
     targetRoomId,
     alive: true,
@@ -786,7 +839,10 @@ export function tickMinions(state, dt) {
 
 function pickTower(state) {
   const towers = state.buildings.filter(
-    (building) => isTowerBuilding(building) && building.disabledUntil <= state.now,
+    (building) =>
+      isTowerBuilding(building) &&
+      building.disabledUntil <= state.now &&
+      (building.immuneUntil || 0) <= state.now,
   );
   return pickRandom(state, towers);
 }
@@ -826,7 +882,9 @@ export function fireNightmareSkill(state, nightmare, skill) {
     }
     case 'final_disable': {
       for (const building of state.buildings) {
-        if (isTowerBuilding(building)) building.disabledUntil = now + 3.2;
+        if (isTowerBuilding(building) && (building.immuneUntil || 0) <= now) {
+          building.disabledUntil = now + 3.2;
+        }
       }
       break;
     }
@@ -836,11 +894,11 @@ export function fireNightmareSkill(state, nightmare, skill) {
       break;
     }
     case 'corridor_storm': {
-      ns.dots.push({ kind: 'storm', roomId: nightmare.targetRoomId, dps: 12, until: now + 8 });
+      ns.dots.push({ kind: 'storm', roomId: nightmare.targetRoomId, dps: nightmare.damage * 0.55, until: now + 8 });
       break;
     }
     case 'burn_door': {
-      ns.dots.push({ kind: 'burn', roomId: nightmare.targetRoomId, dps: 10, until: now + 6 });
+      ns.dots.push({ kind: 'burn', roomId: nightmare.targetRoomId, dps: nightmare.damage * 0.45, until: now + 6 });
       break;
     }
     case 'fire_wall': {
@@ -848,11 +906,14 @@ export function fireNightmareSkill(state, nightmare, skill) {
         if (other.state === 'dead') continue;
         other.statuses.repairLockUntil = Math.max(other.statuses.repairLockUntil || 0, now + 6);
       }
-      ns.dots.push({ kind: 'fire', roomId: nightmare.targetRoomId, dps: 8, until: now + 6 });
+      ns.dots.push({ kind: 'fire', roomId: nightmare.targetRoomId, dps: nightmare.damage * 0.35, until: now + 6 });
       break;
     }
     case 'explosion': {
-      ns.pendingExplosion = { at: now + 2, damage: 60 + state.pressure.level * 4 };
+      const targetMaxHp = nightmare.targetRoomId === state.player?.roomId
+        ? (state.player?.doorMaxHp || 200)
+        : (state.rooms?.[nightmare.targetRoomId]?.doorMaxHp || 200);
+      ns.pendingExplosion = { at: now + 2, damage: Math.min(nightmare.damage * 2.8, targetMaxHp * 0.25) };
       break;
     }
     case 'repair_lock': {
@@ -869,7 +930,7 @@ export function fireNightmareSkill(state, nightmare, skill) {
       break;
     }
     case 'toxic_fog': {
-      ns.dots.push({ kind: 'toxic', roomId: nightmare.targetRoomId, dps: 5, until: now + 10 });
+      ns.dots.push({ kind: 'toxic', roomId: nightmare.targetRoomId, dps: nightmare.damage * 0.28, until: now + 10 });
       break;
     }
     case 'choke': {
@@ -890,11 +951,11 @@ export function fireNightmareSkill(state, nightmare, skill) {
     }
     case 'summon': {
       const bonus = state.pressure.level >= 14 ? 1.4 : 1;
-      for (let i = 0; i < 2; i += 1) spawnMinion(state, 'specimen', nightmare.targetRoomId, { bonus });
+      for (let i = 0; i < 2; i += 1) spawnMinion(state, 'specimen', nightmare.targetRoomId, { bonus, parentNightmare: nightmare });
       break;
     }
     case 'droplet_rain': {
-      for (let i = 0; i < 2; i += 1) spawnMinion(state, 'droplet', nightmare.targetRoomId);
+      for (let i = 0; i < 2; i += 1) spawnMinion(state, 'droplet', nightmare.targetRoomId, { parentNightmare: nightmare });
       break;
     }
     case 'fix': {

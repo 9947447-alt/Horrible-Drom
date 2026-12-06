@@ -121,7 +121,7 @@ function buildingsFor(room) {
 }
 
 function roommatesFor(now) {
-  return ROOMMATE_NAMES.map((meta, index) => {
+  return ROOMMATE_NAMES.slice(0, CONFIG.roommates.count || 5).map((meta, index) => {
     const trait = TRAIT_BY_INDEX[index];
     const dead = index >= 4;
     return {

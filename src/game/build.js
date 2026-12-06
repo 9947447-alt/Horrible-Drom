@@ -1,13 +1,15 @@
-// 建造 / 升级 / 拆除 / 酸系进阶与建造上限。
+// 建造 / 升级 / 拆除 / 酸系进阶 / 盲盒放置与建造上限。
 
 import {
   CONFIG,
   getBuildDef,
   getBuildCost,
   getBuildingLabel,
+  getSpecialFacilityDef,
   getUpgradeCost,
+  isSpecialFacilityType,
 } from '../content/index.js';
-import { nextBuildingId } from './internals.js';
+import { getInternals, nextBuildingId } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
 import { buildingById, checkTile } from './geometry.js';
 import {
@@ -15,18 +17,21 @@ import {
   canPayCost,
   ensureInBed,
   ensurePlayable,
+  getPlayerBlindBoxInfo,
   investedRefund,
   payCost,
+  refreshPlayerDoorMaxHp,
   refundCost,
 } from './economy.js';
 import { recomputeReactions } from './reactions.js';
 
-export function buildStarterBuilding(room) {
-  const starter = room.starter;
-  const cost = getBuildCost(starter.type, { stage: starter.stage || 1 }) || {
-    dream: 0,
-    reagent: 0,
-  };
+export function buildStarterBuilding(room, rolledStarter = null) {
+  const starter = rolledStarter || (room && room.starter);
+  if (!starter) return null;
+  const isSpecial = isSpecialFacilityType(starter.type);
+  const cost = isSpecial
+    ? { dream: 0, reagent: 0 }
+    : (getBuildCost(starter.type, { stage: starter.stage || 1 }) || { dream: 0, reagent: 0 });
   const building = {
     id: 'b-1',
     type: starter.type,
@@ -34,6 +39,7 @@ export function buildStarterBuilding(room) {
     tile: { x: starter.tile.x, y: starter.tile.y },
     disabledUntil: 0,
     overheat: 0,
+    immuneUntil: 0,
     isStarter: true,
     starter: true, // 旧字段兼容别名
     invested: { dream: cost.dream || 0, reagent: cost.reagent || 0 },
@@ -64,7 +70,31 @@ export function checkBuild(state, type, options = {}, tile) {
   if (!inBed.ok) return inBed;
   const def = getBuildDef(type);
   if (!def) return { ok: false, error: '未知的建筑类型' };
+  if (def.buyable === false) {
+    return { ok: false, error: `${def.name}无法直接购买，仅可从随机起始房或盲盒开出` };
+  }
+
   const opts = options || {};
+  if (type === 'blind_box') {
+    const info = getPlayerBlindBoxInfo(state);
+    if (info.freeCharges <= 0 && info.cooldown > 0) {
+      return { ok: false, error: `盲盒冷却中（${Math.ceil(info.cooldown)} 秒）` };
+    }
+    const tileCheck = checkTile(state, tile);
+    if (!tileCheck.ok) return tileCheck;
+    const afford = canPayCost(state, info.cost);
+    if (!afford.ok) return afford;
+    return {
+      ok: true,
+      stage: 1,
+      cost: info.cost,
+      regularCost: info.regularCost,
+      isFreeMini: info.freeCharges > 0,
+      def,
+      limit: { current: 0, max: null },
+    };
+  }
+
   let stage = 1;
   if (type === 'acid') {
     stage = opts.stage ?? state.acidUnlocked;
@@ -92,6 +122,50 @@ export function build(state, type, options = {}, tile) {
   const check = checkBuild(state, type, options, tile);
   if (!check.ok) return check;
   payCost(state, check.cost);
+
+  if (type === 'blind_box') {
+    const internals = getInternals(state);
+    if (check.isFreeMini) {
+      internals.player.freeBlindBoxes = Math.max(0, (internals.player.freeBlindBoxes || 0) - 1);
+    } else {
+      internals.player.blindBoxReadyAt = state.now + (CONFIG.blindBox?.cooldown || 12);
+    }
+    state.player.freeBlindBoxes = internals.player.freeBlindBoxes || 0;
+    state.player.blindBoxReadyAt = internals.player.blindBoxReadyAt || 0;
+    const paidDream = check.isFreeMini
+      ? Math.round((check.regularCost?.dream || CONFIG.blindBox.baseCost) * 0.5)
+      : (check.cost.dream || 0);
+    const box = {
+      id: nextBuildingId(state),
+      type: 'blind_box',
+      level: 1,
+      tile: { x: tile.x, y: tile.y },
+      disabledUntil: 0,
+      overheat: 0,
+      immuneUntil: 0,
+      isStarter: false,
+      starter: false,
+      invested: { dream: check.isFreeMini ? 0 : (check.cost.dream || 0), reagent: 0 },
+      openAt: state.now + (CONFIG.blindBox?.openDelay || 0.65),
+      paidDream,
+      isFreeMini: Boolean(check.isFreeMini),
+      bedLevelAtOpen: state.player.bedLevel || 1,
+    };
+    state.buildings.push(box);
+    state.stats.builds += 1;
+    pushEvent(state, check.isFreeMini ? '拆开一枚免费迷你盲盒！' : '放下未知试剂盲盒，正在开启……', 'build');
+    pushFx(state, {
+      kind: 'text',
+      space: 'tile',
+      x: box.tile.x,
+      y: box.tile.y,
+      text: '盲盒开启中',
+      color: check.def.accent || '#ff9af2',
+      ttl: 0.75,
+    });
+    return { ok: true, id: box.id, isBlindBox: true };
+  }
+
   const building = {
     id: nextBuildingId(state),
     type,
@@ -99,6 +173,7 @@ export function build(state, type, options = {}, tile) {
     tile: { x: tile.x, y: tile.y },
     disabledUntil: 0,
     overheat: 0,
+    immuneUntil: 0,
     isStarter: false,
     starter: false, // 旧字段兼容别名
     invested: { dream: check.cost.dream || 0, reagent: check.cost.reagent || 0 },
@@ -137,6 +212,9 @@ export function upgradeBuilding(state, id) {
   payCost(state, cost);
   addInvested(building, cost);
   building.level = cost.nextLevel;
+  if (building.type === 'titanium_seal_pump') {
+    refreshPlayerDoorMaxHp(state, false);
+  }
   pushEvent(state, `${getBuildingLabel(building)} 升级完成。`, 'upgrade');
   pushFx(state, {
     kind: 'text',
@@ -162,9 +240,14 @@ export function sellBuilding(state, id) {
   const refund = investedRefund(building);
   refundCost(state, refund);
   state.buildings.splice(index, 1);
+  if (building.type === 'titanium_seal_pump') {
+    refreshPlayerDoorMaxHp(state, false);
+  }
+  const special = isSpecialFacilityType(building.type) ? getSpecialFacilityDef(building.type) : null;
+  const extraTag = special && special.rarity === 'N' ? '（清理废品）' : '';
   pushEvent(
     state,
-    `拆除 ${getBuildingLabel(building)}，返还梦能 ${refund.dream}${refund.reagent ? ` · 试剂 ${refund.reagent}` : ''}。`,
+    `拆除 ${getBuildingLabel(building)}${extraTag}，返还梦能 ${refund.dream}${refund.reagent ? ` · 试剂 ${refund.reagent}` : ''}。`,
     'sell',
   );
   pushFx(state, {
@@ -226,4 +309,3 @@ export function evolveAcid(state, id) {
 export function getBuildingById(state, id) {
   return buildingById(state, id);
 }
-

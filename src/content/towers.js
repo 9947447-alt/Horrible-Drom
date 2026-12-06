@@ -10,7 +10,7 @@ export const DAMAGE_TYPES = {
   physical: { name: '物理', color: '#d9c9ad', icon: 'impact' },
 };
 
-// 酸系主炮：一条全局解锁的进化线。
+// 酸系主炮：一条全局解锁的进化线，6 阶段 × 3 级严格单调递增不掉伤。
 export const ACID_STAGES = [
   {
     stage: 1,
@@ -22,11 +22,11 @@ export const ACID_STAGES = [
     damageType: 'physical',
     accent: '#9ee7d8',
     icon: 'tube',
-    baseDamage: 10,
+    baseDamage: 12,
     baseInterval: 1.0,
     baseRange: 3.9,
     aoe: 0,
-    buildCost: { dream: 55, reagent: 0 },
+    buildCost: { dream: 60, reagent: 0 },
     effects: { slow: 0.12 },
   },
   {
@@ -34,16 +34,16 @@ export const ACID_STAGES = [
     id: 'carbonic',
     name: '碳酸炮台',
     short: '碳酸',
-    desc: '高频气泡连射，单发伤害低，但能持续打断梦魇的施法。',
+    desc: '高频气泡连射，能持续压制并打断梦魇施法节奏。',
     mechanic: '连射 · 轻微击退',
     damageType: 'corrosion',
     accent: '#a7e9d4',
     icon: 'bubbles',
-    baseDamage: 6,
+    baseDamage: 17,
     baseInterval: 0.5,
-    baseRange: 3.4,
+    baseRange: 3.5,
     aoe: 0,
-    buildCost: { dream: 115, reagent: 2 },
+    buildCost: { dream: 160, reagent: 2 },
     effects: { knockback: 0.15 },
   },
   {
@@ -56,28 +56,28 @@ export const ACID_STAGES = [
     damageType: 'corrosion',
     accent: '#b8e37a',
     icon: 'droplet',
-    baseDamage: 18,
+    baseDamage: 86,
     baseInterval: 0.95,
     baseRange: 4.1,
     aoe: 0,
-    buildCost: { dream: 220, reagent: 10 },
-    effects: { sunder: 0.12 },
+    buildCost: { dream: 420, reagent: 8 },
+    effects: { sunder: 0.14 },
   },
   {
     stage: 4,
     id: 'sulfuric',
     name: '硫酸炮台',
     short: '硫酸',
-    desc: '脱水灼烧，留下持续伤害；对有机类梦魇尤其有效。',
-    mechanic: '灼烧 DoT · 溅射',
+    desc: '脱水灼烧，留下持续伤害并使梦魇一切回血效率降低 40%。',
+    mechanic: '灼烧减疗 · 溅射',
     damageType: 'heat',
     accent: '#ffb45e',
     icon: 'flask',
-    baseDamage: 22,
-    baseInterval: 1.2,
-    baseRange: 4.0,
-    aoe: 0.65,
-    buildCost: { dream: 400, reagent: 22 },
+    baseDamage: 285,
+    baseInterval: 1.15,
+    baseRange: 4.1,
+    aoe: 0.7,
+    buildCost: { dream: 1100, reagent: 22 },
     effects: { burn: 0.16, splash: 0.3 },
   },
   {
@@ -85,16 +85,16 @@ export const ACID_STAGES = [
     id: 'hypochlorous',
     name: '次氯酸炮台',
     short: '次氯酸',
-    desc: '氧化漂白：范围净化毒雾、照出潜影，同时造成风/热混合伤害。',
+    desc: '氧化漂白：范围净化毒雾、照出潜影，同时造成强力风蚀伤害。',
     mechanic: '净化 · 反隐',
     damageType: 'wind',
     accent: '#a7f0ff',
     icon: 'spray',
-    baseDamage: 17,
-    baseInterval: 0.9,
+    baseDamage: 590,
+    baseInterval: 0.90,
     baseRange: 4.3,
-    aoe: 0.9,
-    buildCost: { dream: 680, reagent: 38 },
+    aoe: 0.95,
+    buildCost: { dream: 2800, reagent: 56 },
     effects: { reveal: 4, purge: true },
   },
   {
@@ -102,17 +102,17 @@ export const ACID_STAGES = [
     id: 'perchloric',
     name: '高氯酸炮台',
     short: '高氯酸',
-    desc: '过氧爆轰：向门外投送大范围爆炸，代价是较高的试剂消耗。',
-    mechanic: '范围爆破 · 高热',
+    desc: '过氧爆轰：大范围高热爆炸，附带强力灼烧并克制梦魇回血。',
+    mechanic: '范围爆破 · 灼烧减疗',
     damageType: 'heat',
     accent: '#ff8d6b',
     icon: 'burst',
-    baseDamage: 42,
-    baseInterval: 1.6,
+    baseDamage: 2650,
+    baseInterval: 1.50,
     baseRange: 4.4,
-    aoe: 1.3,
-    buildCost: { dream: 1150, reagent: 60 },
-    effects: { splash: 0.6, burn: 0.08 },
+    aoe: 1.35,
+    buildCost: { dream: 7200, reagent: 140 },
+    effects: { splash: 0.6, burn: 0.10 },
   },
 ];
 
@@ -140,15 +140,19 @@ export function getAcidStats(stage, level = 1) {
   };
 }
 
-// 升级/进阶价格。level 为当前等级；未达 III 时返回普通升级，III 时返回进阶。
+// 升级/进阶价格：Lv.1→2 = 1.0× 造价，Lv.2→3 = 2.0× 造价，Lv.3 进阶 = 0.85× 下阶造价。
 export function getAcidUpgradeCost(stage, level) {
   const cur = getAcidStage(stage);
   if (level < CONFIG.acid.maxTier) {
+    const dreamMult = level === 1 ? 1.0 : 2.0;
+    const reagent = level === 1
+      ? 0
+      : (stage <= 1 ? 0 : Math.max(1, Math.round((cur.buildCost.reagent || 1) * 0.6)));
     return {
       kind: 'level',
       nextLevel: level + 1,
-      dream: Math.round(cur.buildCost.dream * (level === 1 ? 0.85 : 1.45)),
-      reagent: level === 1 ? 0 : Math.round(3 + stage * 1.4),
+      dream: Math.round(cur.buildCost.dream * dreamMult),
+      reagent,
     };
   }
   if (stage < CONFIG.acid.maxStage) {
@@ -164,7 +168,7 @@ export function getAcidUpgradeCost(stage, level) {
   return null;
 }
 
-// ---------- 特化炮台：I–X ----------
+// ---------- 特化炮台：I–X（2× 升费 + 1.74× 指数伤害） ----------
 
 export const SPECIAL_TOWERS = [
   {
@@ -172,71 +176,71 @@ export const SPECIAL_TOWERS = [
     category: 'tower',
     name: '氯酸钾炮台',
     short: '氯酸钾',
-    desc: '积累氧压，周期性轰出范围爆炸；连续射击会过热。适合清小怪与区域压制。',
+    desc: '积累氧压轰出范围热爆；连续射击会过热。适合清小怪与区域压制。',
     mechanic: '范围爆发 · 过热',
     damageType: 'heat',
     accent: '#ffe27a',
     icon: 'burst',
     maxLevel: 10,
-    buildCost: { dream: 185, reagent: 6 },
-    baseDamage: 32,
+    buildCost: { dream: 180, reagent: 4 },
+    baseDamage: 48,
     baseInterval: 2.0,
     baseRange: 3.7,
     baseAoe: 1.35,
-    levelGain: 0.16,
+    dmgGrowth: 1.74,
   },
   {
     type: 'benzene',
     category: 'tower',
     name: '苯炮台',
     short: '苯',
-    desc: '共振链在梦魇之间弹射，叠加共振层数；对双魇与群体目标的控制力极强。',
+    desc: '共振链在梦魇之间弹射并概率眩晕；双魇与群体控制力极强。',
     mechanic: '连锁 · 共振控制',
     damageType: 'physical',
     accent: '#ff9ab5',
     icon: 'ring',
     maxLevel: 10,
-    buildCost: { dream: 165, reagent: 5 },
-    baseDamage: 10,
+    buildCost: { dream: 160, reagent: 4 },
+    baseDamage: 18,
     baseInterval: 0.8,
     baseRange: 4.0,
     chains: 2,
-    levelGain: 0.15,
+    dmgGrowth: 1.74,
   },
   {
     type: 'cryo_turret',
     category: 'tower',
     name: '液氮冻塔',
     short: '液氮',
-    desc: '喷射超低温液氮射流，大幅减速目标并在累计 5 次命中后触发瞬间冰封眩晕。',
+    desc: '喷射超低温液氮，减速目标并在累计 5 次命中后触发瞬间冰封眩晕。',
     mechanic: '急冻减速 · 5发冰封',
     damageType: 'cold',
     accent: '#7de3ff',
     icon: 'cryo_turret',
     maxLevel: 10,
-    buildCost: { dream: 175, reagent: 6 },
-    baseDamage: 18,
+    buildCost: { dream: 180, reagent: 4 },
+    baseDamage: 26,
     baseInterval: 1.15,
     baseRange: 4.0,
-    levelGain: 0.16,
+    dmgGrowth: 1.74,
   },
   {
     type: 'tesla_coil',
     category: 'tower',
     name: '电弧线圈',
     short: '电弧',
-    desc: '释放高压连锁电弧同时打击多目标，穿透并击碎护盾（1.5× 破盾伤害）并照出潜影。',
+    desc: '释放高压连锁电弧打击多目标，穿透护盾（1.5× 破盾）并照出潜影。',
     mechanic: '连锁电击 · 破盾反隐',
     damageType: 'electric',
     accent: '#ffe866',
     icon: 'tesla_coil',
     maxLevel: 10,
-    buildCost: { dream: 210, reagent: 8 },
-    baseDamage: 16,
+    buildCost: { dream: 220, reagent: 6 },
+    baseDamage: 26,
     baseInterval: 0.95,
     baseRange: 4.2,
     chains: 2,
-    levelGain: 0.16,
+    dmgGrowth: 1.74,
   },
 ];
 
@@ -249,26 +253,26 @@ export function getSpecialDef(type) {
 export function getSpecialStats(type, level = 1) {
   const def = getSpecialDef(type);
   const l = Math.max(1, Math.min(def.maxLevel, level));
-  const dmgMult = 1 + def.levelGain * (l - 1);
+  const dmgMult = Math.pow(def.dmgGrowth || 1.74, l - 1);
   const base = {
     ...def,
     level: l,
     damage: def.baseDamage * dmgMult,
-    interval: Math.max(0.35, def.baseInterval - 0.035 * (l - 1)),
-    range: def.baseRange + 0.05 * (l - 1),
+    interval: Math.max(0.35, def.baseInterval * Math.pow(0.96, l - 1)),
+    range: def.baseRange + 0.06 * (l - 1),
   };
   if (type === 'chlorate') {
     return {
       ...base,
       aoe: def.baseAoe + 0.06 * (l - 1),
       overheatAfter: 5 + Math.floor(l / 2),
-      overheatDuration: 3.4,
+      overheatDuration: 3.2,
     };
   }
   if (type === 'cryo_turret') {
     return {
       ...base,
-      slowPct: Math.min(0.42, 0.18 + (l - 1) * 0.025),
+      slowPct: Math.min(0.45, 0.18 + (l - 1) * 0.03),
       freezeEvery: 5,
       freezeDuration: Math.min(1.6, 0.9 + (l - 1) * 0.07),
     };
@@ -293,16 +297,15 @@ export function getSpecialUpgradeCost(type, level) {
   const def = getSpecialDef(type);
   if (level >= def.maxLevel) return null;
   const next = level + 1;
-  const factor = Math.pow(1.42, level - 1) * 0.85;
   return {
     kind: 'level',
     nextLevel: next,
-    dream: Math.round(def.buildCost.dream * factor),
-    reagent: Math.round(3 + level * 2.5 + level * level * 0.4 + (type === 'chlorate' || type === 'tesla_coil' ? 1 : 0)),
+    dream: Math.round(def.buildCost.dream * Math.pow(2, level - 1)),
+    reagent: Math.round(4 * Math.pow(1.85, level - 1) + (type === 'tesla_coil' ? 1 : 0)),
   };
 }
 
-// ---------- 功能设备：矿机 I–VIII 与辅助设施 I–III ----------
+// ---------- 功能设备：矿机 I–X · 层析仪 I–VII · 辅助设备指数对齐 ----------
 
 export const DEVICES = [
   {
@@ -310,172 +313,195 @@ export const DEVICES = [
     category: 'device',
     name: '梦晶矿机',
     short: '梦晶矿',
-    desc: '独立提取宿舍深层梦境晶脉，持续产出高额梦能；可升级至 VIII 级，最多 4 座。',
+    desc: '独立提取宿舍梦境晶脉，产能逐级翻倍（I–X 级，最多 4 座）。',
     accent: '#6ff7d0',
     icon: 'dream_mine',
-    maxLevel: 8,
+    maxLevel: 10,
     maxCount: 4,
-    buildCost: { dream: 120, reagent: 0 },
-    dreamPerSec: [0, 2.5, 5.0, 9.5, 16.5, 28.0, 46.0, 75.0, 120.0],
-    upgradeDream: [0, 0, 130, 240, 430, 760, 1300, 2200, 3600],
-    upgradeReagent: [0, 0, 0, 4, 10, 20, 34, 55, 85],
+    buildCost: { dream: 140, reagent: 0 },
+    dreamPerSec: [0, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048],
+    upgradeDream: [0, 0, 160, 320, 640, 1280, 2560, 5120, 10240, 20480, 40960],
+    upgradeReagent: [0, 0, 0, 0, 4, 10, 24, 52, 112, 240, 500],
   },
   {
     type: 'analyzer',
     category: 'device',
     name: '层析仪',
     short: '层析仪',
-    desc: '持续分离梦能残液，产出试剂。高阶炮台与设施的燃料来源。',
+    desc: '分离梦能残液产出试剂（I–VII 级，产率逐级翻倍），纯梦能升级。',
     accent: '#63e0c2',
     icon: 'layers',
-    maxLevel: 3,
-    buildCost: { dream: 75, reagent: 0 },
-    reagentPerSec: [0, 0.55, 1.05, 1.8],
+    maxLevel: 7,
+    buildCost: { dream: 80, reagent: 0 },
+    reagentPerSec: [0, 0.5, 1, 2, 4, 8, 16, 32],
+    upgradeDream: [0, 0, 160, 360, 800, 1800, 4000, 9000],
+    upgradeReagent: [0, 0, 0, 0, 0, 0, 0, 0],
   },
   {
     type: 'condenser',
     category: 'device',
     name: '冷凝器',
     short: '冷凝器',
-    desc: '在范围内降低梦魇速度，并持续造成少量冷伤害；与通风柜形成低温凝析。',
+    desc: '范围内降低梦魇攻速与移速，并持续造成指数级冷伤害（I–V）。',
     accent: '#8fd8ff',
     icon: 'snow',
-    maxLevel: 3,
+    maxLevel: 5,
     buildCost: { dream: 85, reagent: 0 },
-    slowPct: [0, 0.18, 0.28, 0.38],
-    coldDps: [0, 1.5, 3, 5],
-    range: [0, 3.2, 3.8, 4.4],
+    slowPct: [0, 0.18, 0.26, 0.34, 0.40, 0.46],
+    coldDps: [0, 3, 12, 45, 160, 560],
+    range: [0, 3.2, 3.6, 4.0, 4.4, 4.8],
+    upgradeDream: [0, 0, 200, 500, 1250, 3100],
+    upgradeReagent: [0, 0, 2, 8, 22, 55],
   },
   {
     type: 'vent',
     category: 'device',
     name: '通风柜',
     short: '通风柜',
-    desc: '抽走毒雾、照出潜影，降低房间威胁；少量风伤害。',
+    desc: '抽走毒雾、照出潜影、降低威胁，并持续造成风属性伤害（I–V）。',
     accent: '#9ee7d8',
     icon: 'wind',
-    maxLevel: 3,
+    maxLevel: 5,
     buildCost: { dream: 80, reagent: 0 },
-    revealRange: [0, 4.2, 4.8, 5.4],
-    windDps: [0, 1.2, 2.4, 4.5],
-    threatReduction: [0, 0.1, 0.2, 0.3],
+    revealRange: [0, 4.2, 4.6, 5.0, 5.4, 5.8],
+    windDps: [0, 3, 12, 45, 160, 560],
+    threatReduction: [0, 0.1, 0.18, 0.26, 0.33, 0.4],
+    upgradeDream: [0, 0, 200, 500, 1250, 3100],
+    upgradeReagent: [0, 0, 2, 8, 22, 55],
   },
   {
     type: 'catalyst',
     category: 'device',
     name: '催化台',
     short: '催化台',
-    desc: '提高相邻酸系/氯酸钾炮台的反应效率，是反应链的核心。',
+    desc: '提高相邻酸系与氯酸钾炮台的反应链增伤效率（I–IV）。',
     accent: '#ffb45e',
     icon: 'spark',
-    maxLevel: 3,
-    buildCost: { dream: 110, reagent: 4 },
-    reactionBoost: [0, 0.2, 0.32, 0.45],
-    range: [0, 2.0, 2.3, 2.6],
+    maxLevel: 4,
+    buildCost: { dream: 120, reagent: 4 },
+    reactionBoost: [0, 0.22, 0.34, 0.48, 0.64],
+    range: [0, 2.0, 2.3, 2.6, 2.9],
+    upgradeDream: [0, 0, 260, 700, 1900],
+    upgradeReagent: [0, 0, 6, 16, 40],
   },
   {
     type: 'neutralizer',
     category: 'device',
     name: '中和池',
     short: '中和池',
-    desc: '靠近气密门时自动修补门体，清除腐蚀与酸雾。',
+    desc: '靠门降低承伤、清除腐蚀毒雾，并按比例+固定数值修补门体（I–IV）。',
     accent: '#c7e8a8',
     icon: 'pool',
-    maxLevel: 3,
-    buildCost: { dream: 100, reagent: 2 },
-    repairPerSec: [0, 4, 8, 14],
-    range: [0, 2.8, 3.3, 3.8],
-    doorDamageReduction: [0, 0.05, 0.09, 0.14],
+    maxLevel: 4,
+    buildCost: { dream: 110, reagent: 2 },
+    repairPerSec: [0, 6, 14, 30, 60],
+    repairPctPerSec: [0, 0.005, 0.008, 0.011, 0.014],
+    range: [0, 2.8, 3.2, 3.6, 4.0],
+    doorDamageReduction: [0, 0.06, 0.09, 0.12, 0.15],
+    upgradeDream: [0, 0, 260, 680, 1800],
+    upgradeReagent: [0, 0, 4, 12, 30],
   },
   {
     type: 'accelerator',
     category: 'device',
     name: '加速器',
     short: '加速器',
-    desc: '提高相邻炮台攻速；等级 II 起附带电属性。最多 2 座。',
+    desc: '大幅提高相邻炮台攻速；II 级起附带额外电伤（I–IV，最多 2 座）。',
     accent: '#ffe27a',
     icon: 'bolt',
-    maxLevel: 3,
-    buildCost: { dream: 135, reagent: 6 },
+    maxLevel: 4,
+    buildCost: { dream: 140, reagent: 6 },
     maxCount: 2,
-    attackSpeedBonus: [0, 0.2, 0.35, 0.5],
-    electric: [false, false, true, true],
-    range: [0, 2.0, 2.2, 2.5],
+    attackSpeedBonus: [0, 0.22, 0.36, 0.52, 0.70],
+    electric: [false, false, true, true, true],
+    range: [0, 2.0, 2.2, 2.5, 2.8],
+    upgradeDream: [0, 0, 340, 900, 2400],
+    upgradeReagent: [0, 0, 8, 20, 50],
   },
   {
     type: 'atm',
     category: 'device',
     name: '梦能取款机',
     short: '取款机',
-    desc: '把相邻炮台造成的伤害按比例结算成梦能，有每秒上限。最多 2 座。',
+    desc: '将相邻炮台伤害转化为梦能，每秒上限逐级翻倍（I–VI，最多 2 座）。',
     accent: '#c7a8ff',
     icon: 'cash',
-    maxLevel: 3,
-    buildCost: { dream: 145, reagent: 2 },
+    maxLevel: 6,
+    buildCost: { dream: 150, reagent: 2 },
     maxCount: 2,
-    conversion: [0, 0.08, 0.12, 0.16],
-    capPerSec: [0, 10, 18, 28],
-    range: [0, 2.0, 2.3, 2.6],
+    conversion: [0, 0.08, 0.11, 0.14, 0.17, 0.20, 0.24],
+    capPerSec: [0, 16, 32, 64, 128, 256, 512],
+    range: [0, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0],
+    upgradeDream: [0, 0, 200, 400, 800, 1600, 3200],
+    upgradeReagent: [0, 0, 4, 10, 22, 48, 96],
   },
   {
     type: 'repair_bot',
     category: 'device',
     name: '纳米焊门臂',
     short: '焊门臂',
-    desc: '按气密门上限百分比自动焊修房门，即使遭遇锁维修技能也能持续运作。最多 2 座。',
+    desc: '高额战时自动焊修气密门，无视锁修技能（I–IV，最多 2 座）。',
     accent: '#7ef0b8',
     icon: 'repair_bot',
-    maxLevel: 3,
+    maxLevel: 4,
     maxCount: 2,
-    buildCost: { dream: 185, reagent: 5 },
-    repairPctPerSec: [0, 0.008, 0.013, 0.019],
-    range: [0, 6.0, 7.0, 8.0],
+    buildCost: { dream: 190, reagent: 5 },
+    repairPctPerSec: [0, 0.012, 0.020, 0.030, 0.042],
+    range: [0, 6.0, 6.8, 7.6, 8.5],
+    upgradeDream: [0, 0, 420, 1100, 2800],
+    upgradeReagent: [0, 0, 8, 20, 50],
   },
   {
     type: 'thorns_grid',
     category: 'device',
     name: '荆棘电极网',
     short: '电极网',
-    desc: '挂接在气密门附近的反击电网，房门受到挠门或爪牙攻击时反弹高额电击伤害。最多 2 座。',
+    desc: '房门受击时按高百分比反弹电击伤害，越后期反伤越高（I–IV，最多 2 座）。',
     accent: '#ff7aa8',
     icon: 'thorns_grid',
-    maxLevel: 3,
+    maxLevel: 4,
     maxCount: 2,
-    buildCost: { dream: 125, reagent: 3 },
-    reflectPct: [0, 0.28, 0.45, 0.65],
-    flatReflect: [0, 8, 16, 28],
-    range: [0, 3.0, 3.5, 4.0],
+    buildCost: { dream: 130, reagent: 3 },
+    reflectPct: [0, 0.30, 0.48, 0.68, 0.90],
+    flatReflect: [0, 10, 30, 90, 270],
+    range: [0, 3.0, 3.4, 3.8, 4.2],
+    upgradeDream: [0, 0, 300, 780, 2000],
+    upgradeReagent: [0, 0, 6, 16, 40],
   },
   {
     type: 'emp_beacon',
     category: 'device',
     name: '震荡干扰塔',
     short: '脉冲塔',
-    desc: '周期向门外与相邻走廊释放电磁冲击，造成范围电伤、眩晕、反隐并打断蓄力爆燃。限 1 座。',
+    desc: '周期向门外与走廊释放强力电磁晕厥、反隐并截断逃跑与爆燃（I–V，限 1 座）。',
     accent: '#8cb4ff',
     icon: 'emp_beacon',
-    maxLevel: 3,
+    maxLevel: 5,
     maxCount: 1,
-    buildCost: { dream: 200, reagent: 8 },
-    pulseInterval: [0, 8.0, 6.5, 5.0],
-    pulseDamage: [0, 24, 45, 75],
-    stunDuration: [0, 0.9, 1.2, 1.5],
-    range: [0, 4.5, 5.2, 6.0],
+    buildCost: { dream: 210, reagent: 8 },
+    pulseInterval: [0, 8.0, 7.0, 6.2, 5.4, 4.8],
+    pulseDamage: [0, 45, 130, 380, 1100, 3200],
+    stunDuration: [0, 1.0, 1.2, 1.4, 1.6, 1.8],
+    range: [0, 4.5, 5.0, 5.5, 6.0, 6.5],
+    upgradeDream: [0, 0, 360, 900, 2250, 5600],
+    upgradeReagent: [0, 0, 8, 20, 48, 110],
   },
   {
     type: 'prism_relay',
     category: 'device',
     name: '棱镜增程仪',
     short: '增程仪',
-    desc: '光学折返核心：大幅拓宽相邻炮台的攻击射程并提升伤害，适合大宿舍后排布防。最多 2 座。',
+    desc: '拓宽相邻炮台的射程并提升伤害（I–IV，最多 2 座）。',
     accent: '#d8b4ff',
     icon: 'prism_relay',
-    maxLevel: 3,
+    maxLevel: 4,
     maxCount: 2,
-    buildCost: { dream: 135, reagent: 4 },
-    rangeBonus: [0, 0.7, 1.2, 1.8],
-    damageBonus: [0, 0.12, 0.2, 0.3],
-    range: [0, 2.2, 2.6, 3.0],
+    buildCost: { dream: 140, reagent: 4 },
+    rangeBonus: [0, 0.7, 1.2, 1.7, 2.2],
+    damageBonus: [0, 0.14, 0.24, 0.36, 0.50],
+    range: [0, 2.2, 2.5, 2.8, 3.1],
+    upgradeDream: [0, 0, 340, 900, 2400],
+    upgradeReagent: [0, 0, 8, 20, 50],
   },
 ];
 
@@ -533,9 +559,438 @@ export function getDeviceUpgradeCost(type, level) {
   return {
     kind: 'level',
     nextLevel: next,
-    dream: Math.round(def.buildCost.dream * (0.85 + 0.75 * level)),
-    reagent: Math.round(2 + level * 2.5),
+    dream: Math.round(def.buildCost.dream * Math.pow(2.2, level - 1)),
+    reagent: Math.round(2 + level * 3),
   };
+}
+
+// ---------- 特殊设施（12 种 · 不可购买 · 仅随机起始/盲盒开出 · 全部可拆除） ----------
+
+export const SPECIAL_FACILITIES = [
+  {
+    type: 'nmr_reactor',
+    category: 'special_facility',
+    rarity: 'SSR',
+    rarityLabel: 'SSR 超强',
+    buyable: false,
+    name: '核磁共振反应釜',
+    short: '核磁釜',
+    desc: '全房冷凝床与梦晶矿机产能乘算提高（1.6× 至 2.5×），每 25 秒额外凝结床产 10 秒的梦能脉冲。',
+    mechanic: '全房产能倍增 · 脉冲产梦',
+    accent: '#ffd86b',
+    icon: 'nmr_reactor',
+    maxLevel: 5,
+    maxPerRoom: 2,
+    incomeMult: [0, 1.60, 1.80, 2.05, 2.30, 2.50],
+    pulseInterval: 25,
+    pulseBedMult: 10,
+    upgradeDream: [0, 0, 400, 1600, 6400, 25600],
+    upgradeReagent: [0, 0, 8, 32, 128, 480],
+    scrapRefund: { dream: 400, reagent: 10 },
+  },
+  {
+    type: 'aqua_regia_cannon',
+    category: 'special_facility',
+    rarity: 'SSR',
+    rarityLabel: 'SSR 超强',
+    buyable: false,
+    isTower: true,
+    name: '王水超导炮',
+    short: '王水炮',
+    desc: '无视抗性与护盾恒按 1.35× 弱点结算，附加目标当前血量 1.2% 真伤、25% 破甲与灼烧（减疗 40%）。',
+    mechanic: '无视抗性 · 百分比真伤 · 减疗',
+    damageType: 'corrosion',
+    accent: '#ffb347',
+    icon: 'aqua_regia_cannon',
+    maxLevel: 8,
+    maxPerRoom: 2,
+    baseDamage: 48,
+    dmgGrowth: 1.75,
+    baseInterval: 1.2,
+    intervalDecay: 0.96,
+    baseRange: 5.2,
+    rangePerLevel: 0.1,
+    fixedWeaknessMult: 1.35,
+    hpPctDamage: 0.012,
+    hpPctCapMult: 3,
+    sunderPct: 0.25,
+    sunderDuration: 4,
+    burnPct: 0.12,
+    baseUpgradeDream: 320,
+    baseUpgradeReagent: 6,
+    scrapRefund: { dream: 450, reagent: 12 },
+  },
+  {
+    type: 'absolute_zero_spire',
+    category: 'special_facility',
+    rarity: 'SSR',
+    rarityLabel: 'SSR 超强',
+    buyable: false,
+    name: '绝对零度超流塔',
+    short: '绝对零度',
+    desc: '5.5 格极寒场减速 40%–55%（含逃跑梦魇），每 6 秒强行冰封并破隐；对 ≤22% 血梦魇触发 +35%–50% 全源增伤。',
+    mechanic: '极寒控场 · 残血脆断斩杀',
+    damageType: 'cold',
+    accent: '#78f0ff',
+    icon: 'absolute_zero_spire',
+    maxLevel: 5,
+    maxPerRoom: 2,
+    range: 5.5,
+    slowPct: [0, 0.40, 0.44, 0.48, 0.52, 0.55],
+    coldDps: [0, 25, 60, 140, 320, 720],
+    pulseInterval: 6,
+    freezeDuration: [0, 1.8, 1.95, 2.1, 2.25, 2.4],
+    brittleHpPct: 0.22,
+    brittleBonus: [0, 0.35, 0.38, 0.42, 0.46, 0.50],
+    upgradeDream: [0, 0, 400, 1600, 6400, 25600],
+    upgradeReagent: [0, 0, 8, 32, 128, 480],
+    scrapRefund: { dream: 400, reagent: 10 },
+  },
+  {
+    type: 'kekule_prism',
+    category: 'special_facility',
+    rarity: 'SR',
+    rarityLabel: 'SR 强力',
+    buyable: false,
+    name: '凯库勒共振棱柱',
+    short: '凯库勒柱',
+    desc: '大幅强化相邻 8 格炮台的伤害、攻速、射程与反应链效果，每 15 秒刷新一次防停机护罩。',
+    mechanic: '全能增幅光环 · 免控罩',
+    accent: '#d89bff',
+    icon: 'kekule_prism',
+    maxLevel: 4,
+    maxPerRoom: 2,
+    range: 1.45,
+    damageBonus: [0, 0.35, 0.45, 0.55, 0.65],
+    attackSpeedBonus: [0, 0.25, 0.32, 0.38, 0.45],
+    rangeBonus: [0, 1.2, 1.5, 1.75, 2.0],
+    reactionBoost: 0.20,
+    shieldInterval: 15,
+    shieldDuration: 8,
+    upgradeDream: [0, 0, 300, 1200, 4800],
+    upgradeReagent: [0, 0, 6, 24, 96],
+    scrapRefund: { dream: 260, reagent: 6 },
+  },
+  {
+    type: 'titanium_seal_pump',
+    category: 'special_facility',
+    rarity: 'SR',
+    rarityLabel: 'SR 强力',
+    buyable: false,
+    name: '钛合金气密增压泵',
+    short: '增压泵',
+    desc: '气密门上限 +35%–65% 且无视锁修持续自愈；门血跌破 30% 时触发高压反震晕敌 2 秒并瞬回 18% 门血。',
+    mechanic: '门上限倍增 · 危急反震',
+    accent: '#8fe6c4',
+    icon: 'titanium_seal_pump',
+    maxLevel: 4,
+    maxPerRoom: 1,
+    doorHpBonus: [0, 0.35, 0.45, 0.55, 0.65],
+    repairPctPerSec: [0, 0.008, 0.011, 0.014, 0.018],
+    surgeHpPct: 0.30,
+    surgeStun: 2.0,
+    surgeHealPct: 0.18,
+    surgeCooldown: 35,
+    upgradeDream: [0, 0, 300, 1200, 4800],
+    upgradeReagent: [0, 0, 6, 24, 96],
+    scrapRefund: { dream: 240, reagent: 6 },
+  },
+  {
+    type: 'soxhlet_extractor',
+    category: 'special_facility',
+    rarity: 'SR',
+    rarityLabel: 'SR 强力',
+    buyable: false,
+    name: '索氏提取回流塔',
+    short: '索氏塔',
+    desc: '额外产出当前床产 35% 梦能与高额试剂（I–V），纯梦能升级；兼顾攻击抽取试剂滴液。',
+    mechanic: '梦能试剂双产 · 免试剂升',
+    accent: '#63f2cf',
+    icon: 'soxhlet_extractor',
+    maxLevel: 5,
+    maxPerRoom: 2,
+    bedDreamShare: 0.35,
+    reagentPerSec: [0, 1.2, 2.4, 4.8, 9.6, 19.2],
+    siphonRange: 4.5,
+    siphonCapPerSec: [0, 0.6, 1.2, 2.4, 4.8, 9.6],
+    upgradeDream: [0, 0, 240, 720, 2160, 6480],
+    upgradeReagent: [0, 0, 0, 0, 0, 0],
+    scrapRefund: { dream: 240, reagent: 8 },
+  },
+  {
+    type: 'blindbox_vending',
+    category: 'special_facility',
+    rarity: 'SR',
+    rarityLabel: 'SR 强力',
+    buyable: false,
+    name: '全自动盲盒贩卖机',
+    short: '盲盒机',
+    desc: '本房买盲盒永久 7 折；每 65 秒自动存储 1 次免费迷你盲盒额度（最多存 2 次，SSR 概率减半）。',
+    mechanic: '盲盒 7 折 · 定时送免费盒',
+    accent: '#f6a8ff',
+    icon: 'blindbox_vending',
+    maxLevel: 1,
+    maxPerRoom: 1,
+    blindBoxDiscount: 0.7,
+    freeBoxInterval: 65,
+    freeBoxMax: 2,
+    scrapRefund: { dream: 280, reagent: 0 },
+  },
+  {
+    type: 'unstable_nitro_flask',
+    category: 'special_facility',
+    rarity: 'R',
+    rarityLabel: 'R 双刃剑',
+    buyable: false,
+    isTower: true,
+    name: '不稳定硝化反应瓶',
+    short: '硝化瓶',
+    desc: '同级氯酸钾 1.8× 的重型范围高热火力且不过热，附带灼烧减疗；但每次开火 12% 概率回火震伤自家门。',
+    mechanic: '超重热爆 · 12% 自震回火',
+    damageType: 'heat',
+    accent: '#ff8559',
+    icon: 'unstable_nitro_flask',
+    maxLevel: 6,
+    maxPerRoom: 2,
+    baseDamage: 86,
+    dmgGrowth: 1.92,
+    baseInterval: 1.9,
+    intervalDecay: 0.96,
+    baseRange: 4.0,
+    rangePerLevel: 0.08,
+    aoe: 1.5,
+    burnPct: 0.16,
+    backfireChance: 0.12,
+    backfireDoorPct: 0.025,
+    backfireDisableSec: 1.5,
+    baseUpgradeDream: 220,
+    baseUpgradeReagent: 4,
+    scrapRefund: { dream: 180, reagent: 4 },
+  },
+  {
+    type: 'dream_loan_terminal',
+    category: 'special_facility',
+    rarity: 'R',
+    rarityLabel: 'R 双刃剑',
+    buyable: false,
+    name: '黑市高利贷终端',
+    short: '高利贷',
+    desc: '每秒白送等于当前床产 100% 的梦能，但房间仇恨暴涨 +1.8 且气密门承伤 +15%；扛不住随时拆掉止损。',
+    mechanic: '双倍床产 · 引仇易伤',
+    accent: '#ffad5c',
+    icon: 'dream_loan_terminal',
+    maxLevel: 1,
+    maxPerRoom: 2,
+    bedDreamShare: 1.0,
+    threatBonus: 1.8,
+    doorVulnMult: 1.15,
+    scrapRefund: { dream: 160, reagent: 0 },
+  },
+  {
+    type: 'leaky_thermos',
+    category: 'special_facility',
+    rarity: 'N',
+    rarityLabel: 'N 拉完了',
+    buyable: false,
+    isTower: true,
+    name: '漏水老暖水瓶',
+    short: '漏水瓶',
+    desc: '每 4.5 秒泼出一滴固定 3 点伤害的温水（永不成长），还把地板弄湿令相邻 8 格炮台攻速 -5%。建议立刻敲碎。',
+    mechanic: '3点固定温水 · 湿滑减速',
+    damageType: 'heat',
+    accent: '#8a867c',
+    icon: 'leaky_thermos',
+    maxLevel: 1,
+    maxPerRoom: 3,
+    baseDamage: 3,
+    baseInterval: 4.5,
+    baseRange: 2.2,
+    adjacentSlowPenalty: 0.05,
+    scrapRefund: { dream: 60, reagent: 0 },
+  },
+  {
+    type: 'leaking_batteries',
+    category: 'special_facility',
+    rarity: 'N',
+    rarityLabel: 'N 拉完了',
+    buyable: false,
+    name: '漏液的干电池堆',
+    short: '漏液电池',
+    desc: '不断渗出腐蚀液：每 8 秒偷扣 2% 当前梦能（最少 2 点），相邻 8 格炮台攻速 -10%。越早拆掉越赚！',
+    mechanic: '每8秒偷梦能 · 邻炮减速',
+    accent: '#7c877c',
+    icon: 'leaking_batteries',
+    maxLevel: 1,
+    maxPerRoom: 3,
+    leakInterval: 8,
+    leakPct: 0.02,
+    leakMin: 2,
+    adjacentSlowPenalty: 0.10,
+    scrapRefund: { dream: 80, reagent: 0 },
+  },
+  {
+    type: 'expired_litmus_box',
+    category: 'special_facility',
+    rarity: 'N',
+    rarityLabel: 'N 拉完了',
+    buyable: false,
+    name: '过期石蕊试纸盒',
+    short: '过期试纸',
+    desc: '每秒只产 0.08 试剂（12.5 秒攒 1 瓶），梦魇经过只会变色提醒。拆掉直接拿 2 瓶启动试剂反而更划算。',
+    mechanic: '极低试剂 · 变色播报梗',
+    accent: '#9c8f96',
+    icon: 'expired_litmus_box',
+    maxLevel: 1,
+    maxPerRoom: 3,
+    reagentPerSec: 0.08,
+    senseRange: 5.0,
+    scrapRefund: { dream: 50, reagent: 2 },
+  },
+];
+
+export const SPECIAL_FACILITY_LOOKUP = Object.fromEntries(SPECIAL_FACILITIES.map((s) => [s.type, s]));
+
+export function isSpecialFacilityType(type) {
+  return Boolean(SPECIAL_FACILITY_LOOKUP[type]);
+}
+
+export function getSpecialFacilityDef(type) {
+  return SPECIAL_FACILITY_LOOKUP[type] || null;
+}
+
+export function getSpecialFacilityStats(type, level = 1) {
+  const def = getSpecialFacilityDef(type);
+  if (!def) return null;
+  const l = Math.max(1, Math.min(def.maxLevel || 1, level));
+  const pick = (arr, fallback = 0) => (Array.isArray(arr) ? (arr[l] ?? fallback) : (arr ?? fallback));
+  const out = {
+    ...def,
+    level: l,
+    incomeMult: pick(def.incomeMult, 1),
+    slowPct: pick(def.slowPct, 0),
+    coldDps: pick(def.coldDps, 0),
+    freezeDuration: pick(def.freezeDuration, 0),
+    brittleBonus: pick(def.brittleBonus, 0),
+    damageBonus: pick(def.damageBonus, 0),
+    attackSpeedBonus: pick(def.attackSpeedBonus, 0),
+    rangeBonus: pick(def.rangeBonus, 0),
+    doorHpBonus: pick(def.doorHpBonus, 0),
+    repairPctPerSec: pick(def.repairPctPerSec, 0),
+    reagentPerSec: pick(def.reagentPerSec, 0),
+    siphonCapPerSec: pick(def.siphonCapPerSec, 0),
+    range: pick(def.range, def.baseRange || 0),
+  };
+  if (def.isTower) {
+    if (def.dmgGrowth) {
+      out.damage = def.baseDamage * Math.pow(def.dmgGrowth, l - 1);
+      out.interval = Math.max(0.35, def.baseInterval * Math.pow(def.intervalDecay || 0.96, l - 1));
+      out.range = (def.baseRange || 3.5) + (def.rangePerLevel || 0) * (l - 1);
+    } else {
+      out.damage = def.baseDamage || 0;
+      out.interval = def.baseInterval || 1;
+      out.range = def.baseRange || 2.2;
+    }
+  }
+  return out;
+}
+
+export function getSpecialFacilityUpgradeCost(type, level) {
+  const def = getSpecialFacilityDef(type);
+  if (!def || level >= (def.maxLevel || 1)) return null;
+  const next = level + 1;
+  if (Array.isArray(def.upgradeDream)) {
+    return {
+      kind: 'level',
+      nextLevel: next,
+      dream: def.upgradeDream[next] || 0,
+      reagent: (Array.isArray(def.upgradeReagent) && def.upgradeReagent[next]) || 0,
+    };
+  }
+  if (def.baseUpgradeDream) {
+    return {
+      kind: 'level',
+      nextLevel: next,
+      dream: Math.round(def.baseUpgradeDream * Math.pow(2, level - 1)),
+      reagent: Math.round((def.baseUpgradeReagent || 4) * Math.pow(1.8, level - 1)),
+    };
+  }
+  return null;
+}
+
+// ---------- 未知试剂盲盒 ----------
+
+export const BLIND_BOX_DEF = {
+  type: 'blind_box',
+  category: 'blindbox',
+  buyable: true,
+  name: '未知试剂盲盒',
+  short: '盲盒',
+  desc: '随机开出任何东西：超强特殊设施、常规高阶炮台/设备、即时暴击补给，也可能开出“拉完了”整活物品。',
+  mechanic: '全物品随机 · 随床动态定价',
+  accent: '#ff9af2',
+  icon: 'blind_box',
+  maxLevel: 1,
+  buildCost: { dream: CONFIG.blindBox.baseCost, reagent: 0 },
+};
+
+export function getBlindBoxCost(bedLevel = 1, hasVending = false) {
+  const lv = Math.max(1, Math.min(CONFIG.bed.maxLevel, Math.floor(Number(bedLevel) || 1)));
+  const raw = (CONFIG.blindBox?.baseCost || 80) * Math.pow(2, lv - 1);
+  const mult = hasVending ? (CONFIG.blindBox?.vendingDiscount || 0.7) : 1;
+  return { dream: Math.round(raw * mult), reagent: 0 };
+}
+
+// ---------- 纯随机起始设施池（50% 常规保留 + 50% 特殊设施） ----------
+
+export const STARTER_POOL = [
+  // 50% 保留常规起始设施
+  { type: 'acid', stage: 1, level: 1, weight: 12 },
+  { type: 'dream_mine', level: 1, weight: 10 },
+  { type: 'analyzer', level: 1, weight: 7 },
+  { type: 'tesla_coil', level: 1, weight: 5 },
+  { type: 'cryo_turret', level: 1, weight: 5 },
+  { type: 'chlorate', level: 1, weight: 4 },
+  { type: 'repair_bot', level: 1, weight: 4 },
+  { type: 'catalyst', level: 1, weight: 1 },
+  { type: 'prism_relay', level: 1, weight: 1 },
+  { type: 'atm', level: 1, weight: 1 },
+  // 50% 特殊设施（SSR 9% / SR 18% / R 9% / N 14%）
+  { type: 'nmr_reactor', level: 1, weight: 3 },
+  { type: 'aqua_regia_cannon', level: 1, weight: 3 },
+  { type: 'absolute_zero_spire', level: 1, weight: 3 },
+  { type: 'kekule_prism', level: 1, weight: 4.5 },
+  { type: 'titanium_seal_pump', level: 1, weight: 4.5 },
+  { type: 'soxhlet_extractor', level: 1, weight: 4.5 },
+  { type: 'blindbox_vending', level: 1, weight: 4.5 },
+  { type: 'unstable_nitro_flask', level: 1, weight: 4.5 },
+  { type: 'dream_loan_terminal', level: 1, weight: 4.5 },
+  { type: 'leaky_thermos', level: 1, weight: 4.7 },
+  { type: 'leaking_batteries', level: 1, weight: 4.7 },
+  { type: 'expired_litmus_box', level: 1, weight: 4.6 },
+];
+
+export function rollStarterForRoom(room, rngFn = Math.random) {
+  const total = STARTER_POOL.reduce((sum, item) => sum + item.weight, 0);
+  let roll = Math.max(0, Math.min(0.999999, Number(rngFn()) || 0)) * total;
+  let picked = STARTER_POOL[0];
+  for (const entry of STARTER_POOL) {
+    roll -= entry.weight;
+    if (roll <= 0) {
+      picked = entry;
+      break;
+    }
+  }
+  const tile = room && room.starter && room.starter.tile
+    ? { x: room.starter.tile.x, y: room.starter.tile.y }
+    : { x: 4, y: 2 };
+  const starter = {
+    type: picked.type,
+    level: picked.level || 1,
+    tile,
+    revealed: false,
+  };
+  if (picked.type === 'acid') starter.stage = picked.stage || 1;
+  return starter;
 }
 
 // ---------- 统一建造目录 ----------
@@ -552,7 +1007,13 @@ export const ACID_DEF = {
   maxLevel: 3,
 };
 
-export const BUILD_DEFS = [ACID_DEF, ...SPECIAL_TOWERS, ...DEVICES];
+export const BUILD_DEFS = [
+  ACID_DEF,
+  ...SPECIAL_TOWERS,
+  ...DEVICES,
+  ...SPECIAL_FACILITIES,
+  BLIND_BOX_DEF,
+];
 
 export const BUILD_LOOKUP = Object.fromEntries(BUILD_DEFS.map((d) => [d.type, d]));
 
@@ -564,8 +1025,13 @@ export function getBuildCost(type, options = {}) {
   if (type === 'acid') {
     return getAcidBuildCost(options.stage || 1);
   }
+  if (type === 'blind_box') {
+    return getBlindBoxCost(options.bedLevel || 1, Boolean(options.hasVending));
+  }
   const def = getBuildDef(type);
-  return def ? { ...def.buildCost } : null;
+  if (!def) return null;
+  if (def.buyable === false) return def.scrapRefund ? { ...def.scrapRefund } : { dream: 0, reagent: 0 };
+  return def.buildCost ? { ...def.buildCost } : null;
 }
 
 export function getUpgradeCost(building) {
@@ -573,6 +1039,9 @@ export function getUpgradeCost(building) {
   if (building.type === 'acid') return getAcidUpgradeCost(building.stage, building.level);
   if (SPECIAL_LOOKUP[building.type]) return getSpecialUpgradeCost(building.type, building.level);
   if (DEVICE_LOOKUP[building.type]) return getDeviceUpgradeCost(building.type, building.level);
+  if (SPECIAL_FACILITY_LOOKUP[building.type]) {
+    return getSpecialFacilityUpgradeCost(building.type, building.level);
+  }
   return null;
 }
 
@@ -581,6 +1050,10 @@ export function getBuildingStats(building) {
   if (building.type === 'acid') return getAcidStats(building.stage, building.level);
   if (SPECIAL_LOOKUP[building.type]) return getSpecialStats(building.type, building.level);
   if (DEVICE_LOOKUP[building.type]) return getDeviceStats(building.type, building.level);
+  if (SPECIAL_FACILITY_LOOKUP[building.type]) {
+    return getSpecialFacilityStats(building.type, building.level);
+  }
+  if (building.type === 'blind_box') return { ...BLIND_BOX_DEF, level: 1 };
   return null;
 }
 
@@ -590,13 +1063,15 @@ export function getBuildingLabel(building) {
     const s = getAcidStage(building.stage);
     return `${s.short} ${roman(building.level)}`;
   }
+  if (building.type === 'blind_box') return BLIND_BOX_DEF.name;
   const def = getBuildDef(building.type);
   if (!def) return building.type;
+  if ((def.maxLevel || 1) <= 1) return def.short || def.name;
   return `${def.short} ${roman(building.level)}`;
 }
 
 export function roman(n) {
-  return ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n] || String(n);
+  return ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][n] || String(n);
 }
 
 export function formatCost(cost) {
@@ -605,4 +1080,67 @@ export function formatCost(cost) {
   if (cost.dream) parts.push(`梦能 ${cost.dream}`);
   if (cost.reagent) parts.push(`试剂 ${cost.reagent}`);
   return parts.join(' · ');
+}
+
+/**
+ * 统一拆除返还计算（供模拟层扣返、AI 估值与 UI 检查器共用，杜绝盲盒低买高卖套利）。
+ */
+export function getBuildingSellRefund(building) {
+  if (!building) return { dream: 0, reagent: 0 };
+  if (building.type === 'blind_box') {
+    const paid = building.invested?.dream || building.blindBoxPaidDream || 0;
+    return { dream: Math.floor(paid * (CONFIG.sellRefund || 0.5)), reagent: 0 };
+  }
+  if (isSpecialFacilityType(building.type)) {
+    const def = getSpecialFacilityDef(building.type);
+    const scrap = def?.scrapRefund || { dream: 50, reagent: 0 };
+    const inv = building.invested || { dream: 0, reagent: 0 };
+    let baseDream = scrap.dream || 0;
+    let baseReagent = scrap.reagent || 0;
+    if (building.fromBlindBox) {
+      const cap = Math.floor((building.blindBoxPaidDream || CONFIG.blindBox.baseCost || 80) * 0.48);
+      baseDream = Math.min(baseDream, cap);
+      baseReagent = Math.min(baseReagent, 2);
+    }
+    return {
+      dream: baseDream + Math.floor((inv.dream || 0) * (CONFIG.sellRefund || 0.5)),
+      reagent: baseReagent + Math.floor((inv.reagent || 0) * (CONFIG.sellRefund || 0.5)),
+    };
+  }
+  if (building.invested && Number.isFinite(building.invested.dream)) {
+    return {
+      dream: Math.floor((building.invested.dream || 0) * (CONFIG.sellRefund || 0.5)),
+      reagent: Math.floor((building.invested.reagent || 0) * (CONFIG.sellRefund || 0.5)),
+    };
+  }
+  // 兼容 UI 预览/mock 未挂载 invested 字段的情况
+  let totalDream = 0;
+  let totalReagent = 0;
+  if (building.type === 'acid') {
+    const bc = getAcidBuildCost(building.stage || 1);
+    totalDream += bc.dream || 0;
+    totalReagent += bc.reagent || 0;
+    for (let lv = 1; lv < (building.level || 1); lv += 1) {
+      const uc = getAcidUpgradeCost(building.stage || 1, lv);
+      if (uc) {
+        totalDream += uc.dream || 0;
+        totalReagent += uc.reagent || 0;
+      }
+    }
+  } else {
+    const def = getBuildDef(building.type);
+    totalDream += (def?.buildCost?.dream) || 0;
+    totalReagent += (def?.buildCost?.reagent) || 0;
+    for (let lv = 1; lv < (building.level || 1); lv += 1) {
+      const uc = getUpgradeCost({ ...building, level: lv });
+      if (uc) {
+        totalDream += uc.dream || 0;
+        totalReagent += uc.reagent || 0;
+      }
+    }
+  }
+  return {
+    dream: Math.floor(totalDream * (CONFIG.sellRefund || 0.5)),
+    reagent: Math.floor(totalReagent * (CONFIG.sellRefund || 0.5)),
+  };
 }

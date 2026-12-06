@@ -50,7 +50,7 @@ test('特化炮台 I–X 与 12 种设备等级上限', () => {
   }
   assert.equal(DEVICES.length, 12);
   for (const d of DEVICES) {
-    assert.ok(d.maxLevel >= 3 && d.maxLevel <= 8);
+    assert.ok(d.maxLevel >= 3 && d.maxLevel <= 10);
     assert.ok(getDeviceStats(d.type, d.maxLevel));
     assert.equal(getDeviceUpgradeCost(d.type, d.maxLevel), null);
   }
@@ -95,7 +95,7 @@ test('难度矩阵完整、取消天亮且后期数值缩放显著提升', () =>
   assert.equal(CONFIG.nightmare.maxLevel, 14);
   assert.ok(CONFIG.nightmare.hpScale[14] >= 12);
   assert.ok(CONFIG.nightmare.dmgScale[14] >= 12);
-  assert.equal(CONFIG.nightmare.maxRetreats, 2);
+  assert.equal(CONFIG.nightmare.maxRetreats, Infinity);
 });
 
 test('建筑标签可读', () => {

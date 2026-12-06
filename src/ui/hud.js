@@ -80,9 +80,11 @@ export function buildFacilityViewModel(state) {
   const bedLevel = Math.max(1, Math.min(CONFIG.bed.maxLevel, num(player.bedLevel, 1)));
   const bedCost = getBedUpgradeCost(bedLevel);
   const nextBedLevel = bedLevel < CONFIG.bed.maxLevel ? bedLevel + 1 : bedLevel;
+  const curBedIncome = bedIncome(state);
+  const curBaseIncome = Math.max(1, CONFIG.bed.income[bedLevel] || 1);
   const bedNextIncome = bedLevel < CONFIG.bed.maxLevel
-    ? (CONFIG.bed.income[nextBedLevel] || 0) * difficultyOf(state && state.difficulty).economyMult
-    : bedIncome(state);
+    ? (CONFIG.bed.income[nextBedLevel] || 0) * (curBedIncome / curBaseIncome)
+    : curBedIncome;
   const gate = bedUpgradeGate(state);
 
   const doorLevel = Math.max(1, Math.min(CONFIG.door.maxLevel, num(player.doorLevel, 1)));
@@ -677,6 +679,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
         const active = ACTIVE_STATUS.filter((st) => num(statuses[st.key], 0) > now);
         const extra = [];
         if (num(nm.revealUntil, 0) > now) extra.push({ label: '显形', icon: 'eye', tone: 'light' });
+        if (nm.state === 'retreat') extra.push({ label: '回巢回血', icon: 'heart', tone: 'warn' });
         if (num(nm.disabledUntil, 0) > now && !active.some((a) => a.key === 'stunUntil')) {
           extra.push({ label: '受制', icon: 'bolt', tone: 'light' });
         }
@@ -824,7 +827,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       ul.innerHTML = '';
       mateRefs = [];
       if (!list.length) {
-        ROOMMATE_NAMES.forEach((meta) => {
+        ROOMMATE_NAMES.slice(0, CONFIG.roommates.count || 5).forEach((meta) => {
           const li = document.createElement('li');
           li.className = 'mate mate--ghost';
           li.style.setProperty('--mate-color', meta.color);
@@ -1000,8 +1003,10 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     }
     if (refs.doorNote) {
       const note = door.locked
-        ? '臭气弥漫：门体操作被锁定'
-        : (door.hp < door.maxHp ? `当前维修需 ${door.repairCost} 梦能` : '密封完整 · 门体未受损');
+        ? '臭气弥漫：门体与自动回血锁定'
+        : (door.hp < door.maxHp
+          ? `维修需 ${door.repairCost} 梦能 · 自动回血 0.25%–0.65%/s`
+          : '密封完整 · 门体自动缓慢回血');
       setText(refs.doorNote, note);
     }
 

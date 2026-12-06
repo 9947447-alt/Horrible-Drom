@@ -11,12 +11,13 @@ import {
   getRoomFloorMeta,
   isNearRoomBed,
 } from '../content/index.js';
+import { getBuildingLabel, getSpecialFacilityDef, isSpecialFacilityType } from '../content/index.js';
 import { getInternals } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
 import { doorInfo } from './geometry.js';
 import { buildStarterBuilding } from './build.js';
 import { initRoommateRoom } from './roommates.js';
-import { ensurePlayable } from './economy.js';
+import { ensurePlayable, refreshPlayerDoorMaxHp } from './economy.js';
 import { recomputeReactions } from './reactions.js';
 import { findPath, isTileWalkable } from './pathfinding.js';
 
@@ -227,22 +228,15 @@ export function assignRoommateTargets(state) {
 
     const candidates = ROOMS
       .filter((room) => !taken.has(room.id))
-      .map((room) => {
+      .map((room, rIdx) => {
         const meta = getRoomFloorMeta(room.id);
         const dist = Math.hypot(
           roommate.pos.x - meta.bedAccessWorld.x,
           roommate.pos.y - meta.bedAccessWorld.y,
         );
-        // 高智商选房权重：综合距离与起始装置价值（矿机/炮台/经济装置加分）
-        const starterType = room.starter?.type;
-        let bonus = 0;
-        if (starterType === 'dream_mine') bonus = 8;
-        else if (starterType === 'tesla_coil' || starterType === 'cryo_turret' || starterType === 'chlorate' || starterType === 'acid') bonus = 5;
-        else if (starterType === 'analyzer' || starterType === 'repair_bot' || starterType === 'prism_relay') bonus = 4;
-        if (roommate.trait === 'economist' && (starterType === 'dream_mine' || starterType === 'atm')) bonus += 6;
-        if (roommate.trait === 'gunner' && (starterType === 'tesla_coil' || starterType === 'chlorate' || starterType === 'acid')) bonus += 6;
-        if (roommate.trait === 'turtle' && (starterType === 'repair_bot' || starterType === 'thorns_grid')) bonus += 6;
-        const score = dist - bonus;
+        // 进房前所有人（包括 AI）都看不到起始设施，仅按距离与性格轻微偏好抢房
+        const tieOffset = ((rIdx + roommate.id.charCodeAt(roommate.id.length - 1)) % 5) * 0.25;
+        const score = dist + tieOffset;
         return { room, meta, score, dist };
       })
       .sort((a, b) => a.score - b.score || a.dist - b.dist || a.room.id.localeCompare(b.room.id));
@@ -285,6 +279,8 @@ export function boardBed(state, roomId = null) {
   state.doorPoint = door.point;
 
   if (!state.rooms) state.rooms = createRoomStates(room.id, true, state.player.doorMaxHp);
+  const existingStarter = state.rooms[room.id]?.starter || room.starter;
+  if (existingStarter) existingStarter.revealed = true;
   state.rooms[room.id] = {
     roomId: room.id,
     locked: true,
@@ -293,13 +289,17 @@ export function boardBed(state, roomId = null) {
     ownerId: 'player',
     doorHp: state.player.doorHp,
     doorMaxHp: state.player.doorMaxHp,
+    starter: existingStarter || null,
   };
 
+  let starterBuilding = null;
   if (state.buildings.length === 0) {
-    state.buildings.push(buildStarterBuilding(room));
+    starterBuilding = buildStarterBuilding(room, existingStarter);
+    if (starterBuilding) state.buildings.push(starterBuilding);
     const internals = getInternals(state);
     internals.buildingSeq = Math.max(internals.buildingSeq, 1);
   }
+  refreshPlayerDoorMaxHp(state, true);
   recomputeReactions(state);
 
   // 防止已预约或刚进入该房间的 AI 室友继续滞留或抢房
@@ -328,15 +328,20 @@ export function boardBed(state, roomId = null) {
     }
   }
 
-  pushEvent(state, `你躺上了 ${room.number}「${room.name}」的冷凝床，气密门已锁闭。`, 'build');
+  const starterLabel = starterBuilding ? getBuildingLabel(starterBuilding) : '无';
+  const specialDef = starterBuilding && isSpecialFacilityType(starterBuilding.type)
+    ? getSpecialFacilityDef(starterBuilding.type)
+    : null;
+  const starterTag = specialDef ? `【${specialDef.rarityLabel}】` : '';
+  pushEvent(state, `你躺上了 ${room.number}「${room.name}」的冷凝床，随机揭晓：${starterTag}${starterLabel}！`, 'build');
   pushFx(state, {
     kind: 'text',
     space: 'tile',
     x: room.bed.x,
     y: room.bed.y,
-    text: '已上床',
-    color: '#7ed9a7',
-    ttl: 1.4,
+    text: starterBuilding ? `${starterTag}${starterLabel}` : '已上床',
+    color: specialDef ? specialDef.accent : '#7ed9a7',
+    ttl: 1.8,
   });
 
   return { ok: true, roomId: room.id };
@@ -403,6 +408,8 @@ function lockRoommateIntoBed(state, roommate, roomId) {
   roommate.path = [];
   initRoommateRoom(state, roommate, room.id);
   if (state.rooms) {
+    const existingStarter = state.rooms[room.id]?.starter || null;
+    if (existingStarter) existingStarter.revealed = true;
     state.rooms[room.id] = {
       roomId: room.id,
       locked: true,
@@ -411,6 +418,7 @@ function lockRoommateIntoBed(state, roommate, roomId) {
       ownerId: roommate.id,
       doorHp: roommate.doorHp,
       doorMaxHp: roommate.maxDoorHp,
+      starter: existingStarter,
     };
   }
   // 若玩家正在自动寻路前往刚被室友锁掉的房间，清空路径

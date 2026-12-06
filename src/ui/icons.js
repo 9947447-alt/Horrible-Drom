@@ -122,6 +122,19 @@ const P = {
   thorns_grid: '<path d="M4 18.5h16M5.5 18.5 8 10l2.5 8.5L13 8.5l2.5 10L18 11l1.5 7.5"/><path d="M7.5 7.5 9 5.5M12.5 6 14 4M17 8l1.5-2" stroke-width="1.15" opacity=".8"/>',
   emp_beacon: '<circle cx="12" cy="12" r="2.6"/><path d="M7.5 16.5a6.4 6.4 0 0 1 0-9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.8 19.2a10.2 10.2 0 0 1 0-14.4M19.2 4.8a10.2 10.2 0 0 1 0 14.4" stroke-width="1.25"/>',
   prism_relay: '<path d="M12 4 4.5 18.5h15Z"/><path d="M12 4v14.5M8.2 11.5h7.6M2.5 12h2M19.5 12h2" stroke-width="1.2"/>',
+  blind_box: '<path d="M4 7.5 12 3.2l8 4.3v9l-8 4.3-8-4.3Z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v8.8" stroke-width="1.25"/><path d="M9.5 9.2a2.5 2.5 0 0 1 4.4 1.5c0 1.2-1.2 1.6-1.9 2.2M12 15.2v.2" stroke-width="1.35"/>',
+  nmr_reactor: '<circle cx="12" cy="12" r="8.2"/><ellipse cx="12" cy="12" rx="8.2" ry="3.2" transform="rotate(35 12 12)"/><ellipse cx="12" cy="12" rx="8.2" ry="3.2" transform="rotate(-35 12 12)"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>',
+  aqua_regia_cannon: '<path d="M4 18h16M7 18l2-6h6l2 6M10 12l2-8 2 8"/><path d="M12 2.5v2M6 6.5l2 2M18 6.5l-2 2" stroke-width="1.2"/>',
+  absolute_zero_spire: '<path d="M12 2.5 16 9l3.5 9.5H4.5L8 9Z"/><path d="M12 2.5v16M7.5 12.5h9M9 9l6 6M15 9l-6 6" stroke-width="1.15"/>',
+  kekule_prism: '<path d="M12 3 19.5 7.5v9L12 21 4.5 16.5v-9Z"/><circle cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
+  titanium_seal_pump: '<rect x="5" y="4.5" width="14" height="15" rx="2"/><path d="M9 19.5v-8h6v8M8.5 8.5h7M12 2.5v2" stroke-width="1.3"/>',
+  soxhlet_extractor: '<path d="M9 3h6v4l3 4-3 4v6H9v-6l-3-4 3-4Z"/><path d="M12 7v10M9 11h6" stroke-width="1.15"/>',
+  blindbox_vending: '<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8 7h8v5H8ZM8 15h4M15.5 15h.5M8 18h8" stroke-width="1.25"/>',
+  unstable_nitro_flask: '<path d="M9 3h6M10.5 3v4L5.5 17a2 2 0 0 0 1.8 3h9.4a2 2 0 0 0 1.8-3L13.5 7V3"/><path d="M12 10l-1.5 3.2h2.8L11.8 17" stroke-width="1.35"/>',
+  dream_loan_terminal: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 10h8M8 14h5M15.5 14h.5" stroke-width="1.3"/>',
+  leaky_thermos: '<path d="M8.5 5h7l-.8 13.5H9.3Z"/><path d="M10 3h4v2h-4ZM6 20c2-1 4 1 6 0s4 1 6 0" stroke-width="1.2"/>',
+  leaking_batteries: '<rect x="6" y="6" width="12" height="13" rx="1.5"/><path d="M9.5 4h5v2h-5ZM12 9.5v5M9.5 12h5M5 20.5h14" stroke-width="1.2"/>',
+  expired_litmus_box: '<rect x="5" y="6" width="14" height="12" rx="1.5"/><path d="M8 10h8M8 13.5h5M15 4l2 2" stroke-width="1.2"/>',
 };
 
 const ALIASES = {

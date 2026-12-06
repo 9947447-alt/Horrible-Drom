@@ -3,12 +3,12 @@
 // 用法：node tools/balance-sim.mjs [--runs 20] [--difficulty normal] [--strategy mixed]
 import {
   createRun, step, build, upgradeBuilding, sellBuilding, upgradeBed, upgradeDoor,
-  repairDoor, useShower, evolveAcid, getBuildLimit, getIncomeRates,
+  repairDoor, useShower, evolveAcid, getBuildLimit, getIncomeRates, getPlayerBlindBoxInfo,
 } from '../src/game/index.js';
 import {
   CONFIG, DIFFICULTIES, ROOMS, getRoom, isBuildableTile,
   getBuildCost, getUpgradeCost, getAcidBuildCost, getAcidStats, getBuildingStats,
-  getSpecialStats, getBedUpgradeCost, getDoorUpgradeCost,
+  getSpecialStats, getBedUpgradeCost, getDoorUpgradeCost, getSpecialFacilityDef,
 } from '../src/content/index.js';
 
 const argv = process.argv.slice(2);
@@ -97,6 +97,30 @@ function highestAcid(state) {
 }
 
 function maybeUpgradeTowers(state, strategy) {
+  // 优先拆除 N 级拉跨特殊设施 & 危急时止损梦能高利贷终端
+  for (const b of state.buildings) {
+    const spec = getSpecialFacilityDef(b.type);
+    if (!spec) continue;
+    if (spec.rarity === 'N') {
+      const r = sellBuilding(state, b.id);
+      if (r?.ok) return r;
+    }
+    if (b.type === 'dream_loan_terminal' && (state.player.doorMaxHp > 0 && state.player.doorHp / state.player.doorMaxHp < 0.45)) {
+      const r = sellBuilding(state, b.id);
+      if (r?.ok) return r;
+    }
+  }
+  // 特殊强力设施优先升级（SSR / SR）
+  const specialFacs = state.buildings
+    .filter((b) => {
+      const spec = getSpecialFacilityDef(b.type);
+      return spec && (spec.rarity === 'SSR' || spec.rarity === 'SR');
+    })
+    .sort((a, b) => (a.level || 1) - (b.level || 1));
+  for (const sf of specialFacs) {
+    const cost = getUpgradeCost(sf);
+    if (cost && canAfford(state, cost)) return upgradeBuilding(state, sf.id);
+  }
   // 主炮优先：先升到 III，再进阶。
   const acids = state.buildings.filter((b) => b.type === 'acid');
   const acid = acids.sort((a, b) => (a.stage * 10 + a.level) - (b.stage * 10 + b.level)).at(-1);
@@ -121,12 +145,12 @@ function maybeUpgradeTowers(state, strategy) {
       if (cost && canAfford(state, cost)) return upgradeBuilding(state, s.id);
     }
   }
-  const econDevices = state.buildings.filter((b) => b.type === 'dream_mine' && b.level < 8);
+  const econDevices = state.buildings.filter((b) => b.type === 'dream_mine' && b.level < 10);
   for (const d of econDevices) {
     const cost = getUpgradeCost(d);
     if (cost && canAfford(state, cost)) return upgradeBuilding(state, d.id);
   }
-  const analyzers = state.buildings.filter((b) => b.type === 'analyzer' && b.level < 3);
+  const analyzers = state.buildings.filter((b) => b.type === 'analyzer' && b.level < 7);
   for (const a of analyzers) {
     const cost = getUpgradeCost(a);
     if (cost && canAfford(state, cost)) return upgradeBuilding(state, a.id);
@@ -148,23 +172,39 @@ function act(state, strategy) {
   const p = state.player;
   const doorRatio = p.doorMaxHp > 0 ? p.doorHp / p.doorMaxHp : 1;
 
-  // 1) 保命
+  // 1) 保命与拆除 N 级废品
+  for (const b of state.buildings) {
+    const spec = getSpecialFacilityDef(b.type);
+    if (spec?.rarity === 'N') {
+      const r = sellBuilding(state, b.id);
+      if (r?.ok) return;
+    }
+    if (b.type === 'dream_loan_terminal' && doorRatio < 0.45) {
+      const r = sellBuilding(state, b.id);
+      if (r?.ok) return;
+    }
+  }
   if (doorRatio < 0.65) {
     const shower = useShower(state);
     if (shower.ok) return;
-    if (doorRatio < 0.55) {
+    if (doorRatio < 0.42) {
+      const doorCostLow = getDoorUpgradeCost(p.doorLevel);
+      if (doorCostLow && canAfford(state, doorCostLow)) {
+        const up = upgradeDoor(state);
+        if (up.ok) return;
+      }
       const repair = repairDoor(state);
       if (repair.ok) return;
     }
   }
 
-  // 2) 门 / 床（支持完整升至 Lv.8）
+  // 2) 门 / 床（支持完整升至床 Lv.10 / 门 Lv.12）
   const doorCost = getDoorUpgradeCost(p.doorLevel);
   const bedCost = getBedUpgradeCost(p.bedLevel);
   const gate = CONFIG.bed.doorGate[p.bedLevel + 1];
-  const desiredDoor = Math.max(gate || 1, Math.min(8, Math.ceil((state.pressure?.level || 1) * 0.6)));
+  const desiredDoor = Math.max(gate || 1, Math.min(CONFIG.door.maxLevel, Math.ceil((state.pressure?.level || 1) * 0.85)));
   if (doorCost && canAfford(state, doorCost)) {
-    if (doorRatio < 0.78 || p.doorLevel < desiredDoor || p.dream > doorCost.dream * 1.45) {
+    if (doorRatio < 0.62 || p.doorLevel < desiredDoor || (p.dream > doorCost.dream * 1.45 && (!bedCost || !gate || p.doorLevel < gate))) {
       const r = upgradeDoor(state);
       if (r.ok) return;
     }
@@ -201,6 +241,18 @@ function act(state, strategy) {
     if (outdated) {
       const s = sellBuilding(state, outdated.id);
       if (s?.ok) return;
+    }
+  }
+
+  // 3.6) 盲盒抽奖（有免费券或经济充裕时抽 1 个）
+  const free = freeTiles(state);
+  if (free.length >= 2) {
+    const bb = getPlayerBlindBoxInfo(state);
+    if (bb.freeCharges > 0 || (bb.cooldown <= 0 && p.bedLevel >= 2 && p.dream >= bb.cost.dream * 2.1 && state.nightElapsed > 0)) {
+      if (canAfford(state, bb.cost)) {
+        const tile = pickTile(state, 'blind_box', { awayFromDoor: true });
+        if (tile && build(state, 'blind_box', {}, tile)?.ok) return;
+      }
     }
   }
 

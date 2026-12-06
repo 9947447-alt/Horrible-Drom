@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   build,
   createRun,
+  sellBuilding,
   setPlayerMoveTarget,
   step,
 } from '../src/game/index.js';
@@ -183,6 +184,12 @@ test('梦魇索敌其它舍友时，只要在玩家炮台射程内（走廊经�
 
 test('射程外或未反隐潜行的梦魇不会被打到，攻击玩家自身房门的兼容射程仍生效', () => {
   const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 11, autoBed: true });
+  state.player.dream = 10000;
+  state.player.reagent = 500;
+  if (state.buildings[0] && state.buildings[0].type !== 'acid') {
+    sellBuilding(state, state.buildings[0].id);
+    build(state, 'acid', { stage: 1 }, getRoom('room-301').starter.tile);
+  }
   protectAllDoors(state);
   advanceToNightSpawn(state);
   const nightmare = state.activeNightmares[0];

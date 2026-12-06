@@ -1,11 +1,12 @@
 // 模拟主循环：60Hz 固定子步推进准备/夜晚、刷怪、战斗、压力、胜负。
 
-import { BUILD_DEFS } from '../content/index.js';
+import { BUILD_DEFS, getSpecialFacilityStats } from '../content/index.js';
 import { getInternals } from './internals.js';
 import { pruneFx, pushEvent } from './fx.js';
-import { getIncomeRates, tickEconomy } from './economy.js';
+import { getIncomeRates, getPlayerBlindBoxInfo, tickDoorRegen, tickEconomy } from './economy.js';
 import { getVentThreatReduction, tickDevices } from './devices.js';
 import { isTowerType, tickTowers } from './combat.js';
+import { tickBlindBoxes } from './blindbox.js';
 import {
   applyPressureLevels,
   hasPendingNightmare,
@@ -54,7 +55,13 @@ function updatePlayerThreat(state) {
   }
   const towerCount = state.buildings.filter((building) => isTowerType(building.type)).length;
   const ventReduction = getVentThreatReduction(state);
-  const base = 2.4 + towerCount * 0.35 + state.player.bedLevel * 0.12;
+  let loanThreat = 0;
+  for (const b of state.buildings) {
+    if (b && b.type === 'dream_loan_terminal' && b.disabledUntil <= state.now) {
+      loanThreat += getSpecialFacilityStats('dream_loan_terminal', b.level)?.threatBonus || 1.8;
+    }
+  }
+  const base = 2.4 + towerCount * 0.35 + state.player.bedLevel * 0.12 + loanThreat;
   state.player.threat = Math.max(0.6, base * (1 - Math.min(0.5, ventReduction)));
 }
 
@@ -84,6 +91,7 @@ function tick(state, dt) {
       tickEconomy(state, dt);
     }
     tickRoommates(state, dt);
+    tickBlindBoxes(state);
     if (state.prepRemaining <= 1e-9) enterNight(state);
     pruneFx(state);
     return;
@@ -99,6 +107,7 @@ function tick(state, dt) {
   }
   updatePlayerThreat(state);
   tickDevices(state, dt);
+  tickDoorRegen(state, dt);
   tickSpawns(state);
   tickNightmares(state, dt);
   if (state.result) {
@@ -108,6 +117,7 @@ function tick(state, dt) {
   tickMinions(state, dt);
   tickTowers(state, dt);
   tickRoommates(state, dt);
+  tickBlindBoxes(state);
   tickSocial(state, dt);
 
   const newLevels = tickPressure(state, dt);
@@ -141,6 +151,7 @@ export function getPreviewStats(state) {
     buildLimits[def.type] = getBuildLimit(state, def.type);
   }
   const pendingSpawn = !internals.mainSpawned && state.now < state.spawnAt;
+  const blindBoxInfo = getPlayerBlindBoxInfo(state);
   return {
     dreamPerSec: Math.round(income.dreamPerSec * 100) / 100,
     reagentPerSec: Math.round(income.reagentPerSec * 100) / 100,
@@ -149,6 +160,10 @@ export function getPreviewStats(state) {
     acidUnlocked: state.acidUnlocked,
     availableAcidStages: getAvailableAcidStages(state),
     buildLimits,
+    blindBoxCost: blindBoxInfo.cost,
+    blindBoxRegularCost: blindBoxInfo.regularCost,
+    blindBoxCooldown: Math.round(blindBoxInfo.cooldown * 10) / 10,
+    freeBlindBoxes: blindBoxInfo.freeCharges,
     doorHpPct: state.player.doorMaxHp > 0 ? state.player.doorHp / state.player.doorMaxHp : 0,
     clock: state.clock,
     nextSpawnIn: pendingSpawn ? Math.max(0, state.spawnAt - state.now) : 0,

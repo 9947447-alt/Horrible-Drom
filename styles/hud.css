@@ -1507,6 +1507,13 @@
   color: var(--coral);
 }
 
+.hd-ui .mini-chip--rarity {
+  border-color: color-mix(in srgb, var(--rarity-accent, #ffc75a) 62%, transparent);
+  background: color-mix(in srgb, var(--rarity-accent, #ffc75a) 16%, transparent);
+  color: var(--rarity-accent, #ffc75a);
+  font-weight: 700;
+}
+
 .hd-ui .inspector__actions {
   display: flex;
   align-items: center;
@@ -1565,7 +1572,7 @@
 
 .hd-ui .dock-tab {
   flex: 1 1 0;
-  min-height: 34px;
+  min-height: 28px;
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;

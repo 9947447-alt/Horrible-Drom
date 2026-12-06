@@ -186,7 +186,7 @@ test('点击地面寻路自动上床，且 AI 室友不会抢占玩家房间', (
     assert.notEqual(rm.roomId, state.player.roomId, `室友 ${rm.name} 不得抢占玩家房间`);
     occupiedRooms.add(rm.roomId);
   }
-  assert.equal(occupiedRooms.size, 1 + ROOMMATE_NAMES.length, '全部角色应占据互异的宿舍');
+  assert.equal(occupiedRooms.size, 1 + CONFIG.roommates.count, '玩家与 5 名 AI 舍友应占据 6 间互异的宿舍');
 });
 
 test('延迟上床与碰魇判负：30s 结束未上床不立即死；梦魇走廊追击碰撞即刻 result/defeat；及时逃进房可存活', () => {

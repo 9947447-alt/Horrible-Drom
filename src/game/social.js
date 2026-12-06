@@ -6,10 +6,16 @@
 // - 只在夜晚生效（准备阶段与结算后无效）；
 // - 所有随机都走独立的 social RNG 流，不改变 v1 战斗的随机序列。
 
-import { RELIC_REWARDS, ROOMMATE_TRAITS } from '../content/index.js';
+import { CONFIG, RELIC_REWARDS, ROOMMATE_TRAITS } from '../content/index.js';
 import { getInternals, pickRandom, roommateState } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
 import { canPayCost, payCost } from './economy.js';
+
+function bedScaleForSocial(state) {
+  const lv = Math.max(1, Math.min(CONFIG.bed.maxLevel, state?.player?.bedLevel || 1));
+  const income = CONFIG.bed.income[lv] || 4;
+  return Math.max(1, income / 4);
+}
 
 export const SOCIAL = {
   firstRequestMin: 45,
@@ -76,6 +82,22 @@ export function getActiveRoommateRequest(state) {
 function makeRequest(state, roommate, trait) {
   const internals = getInternals(state);
   const template = trait.request || {};
+  const scale = bedScaleForSocial(state);
+  const costDream = Math.round((Number(template.cost && template.cost.dream) || 0) * scale);
+  const costReagent = Math.round((Number(template.cost && template.cost.reagent) || 0) * Math.sqrt(scale));
+  const rawKind = (template.reward && template.reward.kind) || 'dream';
+  let rewardVal = Number(template.reward && template.reward.value) || 0;
+  let rewardLabelText = template.rewardLabel || '';
+  if (rawKind === 'dream') {
+    rewardVal = Math.round(rewardVal * scale);
+    rewardLabelText = `梦能 +${rewardVal}`;
+  } else if (rawKind === 'reagent') {
+    rewardVal = Math.round(rewardVal * Math.sqrt(scale));
+    rewardLabelText = `试剂 +${rewardVal}`;
+  } else if (rawKind === 'roommateOffense') {
+    rewardVal = Math.round(rewardVal * scale * 10) / 10;
+    rewardLabelText = `${roommate.name} 火力 +${rewardVal}/s`;
+  }
   internals.requestSeq += 1;
   return {
     id: `req-${internals.requestSeq}`,
@@ -83,14 +105,14 @@ function makeRequest(state, roommate, trait) {
     title: template.title || '无线电求援',
     text: template.text || '',
     cost: {
-      dream: Number(template.cost && template.cost.dream) || 0,
-      reagent: Number(template.cost && template.cost.reagent) || 0,
+      dream: costDream,
+      reagent: costReagent,
     },
-    rewardLabel: template.rewardLabel || '',
+    rewardLabel: rewardLabelText,
     expiresAt: state.now + SOCIAL.requestTtl,
     reward: {
-      kind: (template.reward && template.reward.kind) || 'dream',
-      value: Number(template.reward && template.reward.value) || 0,
+      kind: rawKind,
+      value: rewardVal,
     },
   };
 }
@@ -168,17 +190,18 @@ export function applySocialReward(state, roommate, rewardInput) {
   const reward = rewardInput || { kind: 'dream', value: 0 };
   const kind = reward.kind;
   if (kind === 'lucky') {
+    const scale = bedScaleForSocial(state);
     const roll = socialRandom(state);
     if (roll < 1 / 3) {
       return applySocialReward(state, roommate, {
         kind: 'dream',
-        value: socialInt(state, SOCIAL.luckyDreamMin, SOCIAL.luckyDreamMax),
+        value: Math.round(socialInt(state, SOCIAL.luckyDreamMin, SOCIAL.luckyDreamMax) * scale),
       });
     }
     if (roll < 2 / 3) {
       return applySocialReward(state, roommate, {
         kind: 'reagent',
-        value: socialInt(state, SOCIAL.luckyReagentMin, SOCIAL.luckyReagentMax),
+        value: Math.round(socialInt(state, SOCIAL.luckyReagentMin, SOCIAL.luckyReagentMax) * Math.sqrt(scale)),
       });
     }
     return applySocialReward(state, roommate, {
@@ -353,18 +376,19 @@ export function createRoommateRelic(state, roommate) {
 }
 
 function rollRelicReward(state, relic) {
+  const scale = bedScaleForSocial(state);
   const reward = relic.reward || { kind: 'dream', min: 70, max: 120 };
   const kind = reward.kind || 'dream';
   if (kind === 'dream') {
     return applySocialReward(state, null, {
       kind: 'dream',
-      value: socialInt(state, Number(reward.min) || 70, Number(reward.max) || 120),
+      value: Math.round(socialInt(state, Number(reward.min) || 70, Number(reward.max) || 120) * scale),
     });
   }
   if (kind === 'reagent') {
     return applySocialReward(state, null, {
       kind: 'reagent',
-      value: socialInt(state, Number(reward.min) || 12, Number(reward.max) || 22),
+      value: Math.round(socialInt(state, Number(reward.min) || 12, Number(reward.max) || 22) * Math.sqrt(scale)),
     });
   }
   if (kind === 'doorHealPct') {

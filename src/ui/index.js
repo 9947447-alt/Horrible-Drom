@@ -609,9 +609,9 @@ export function createUI(options = {}) {
         call('repairDoor');
         return;
       }
-      if (/^[0-9]$/.test(key)) {
+      if (/^[0-9bB]$/.test(key)) {
         if (local.view && typeof local.view.handleHotkey === 'function') {
-          if (local.view.handleHotkey(key)) event.preventDefault();
+          if (local.view.handleHotkey(key.toUpperCase())) event.preventDefault();
         }
       }
       return;

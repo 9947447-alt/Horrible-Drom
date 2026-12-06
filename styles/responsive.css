@@ -176,7 +176,7 @@
   }
 
   .hd-ui .dock__tabs { width: 72px; gap: 3px; padding-right: 5px; }
-  .hd-ui .dock-tab { grid-template-columns: 14px minmax(0, 1fr); gap: 4px; padding: 0 5px; font-size: 12px; }
+  .hd-ui .dock-tab { min-height: 24px; grid-template-columns: 14px minmax(0, 1fr); gap: 4px; padding: 0 5px; font-size: 12px; }
   .hd-ui .dock-tab__count,
   .hd-ui .dock__mode,
   .hd-ui .dock__preview,

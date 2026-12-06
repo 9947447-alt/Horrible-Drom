@@ -12,6 +12,7 @@ function createInternals(state) {
     // 室友网络与 AI 决策使用独立随机流，避免改变 v1 战斗的随机序列（v1 行为不回归）
     socialRng: createRng(normalizeSeed(`${state.seed}:social`)),
     roommateRng: createRng(normalizeSeed(`${state.seed}:roommates`)),
+    blindBoxRng: createRng(normalizeSeed(`${state.seed}:blindbox`)),
     // 自增 id 计数器
     buildingSeq: Math.max(1, buildingCount),
     nightmareSeq: 0,
@@ -28,13 +29,18 @@ function createInternals(state) {
     monsters: new Map(), // nightmareId -> 见 monsterState()
     minionStates: new Map(),
     roommateStates: new Map(),
-    // 玩家侧临时状态（技能造成的减益 / 净化）
+    // 玩家侧临时状态（技能造成的减益 / 净化 / 门受击 / 盲盒与超频）
     player: {
       dreamMultUntil: 0,
       dreamMult: 1,
       towerSlowUntil: 0,
       towerSlowMult: 1,
       purifyUntil: 0,
+      lastDoorHitAt: -1e9,
+      overclockUntil: 0,
+      blindBoxReadyAt: 0,
+      freeBlindBoxes: 0,
+      pumpCooldownUntil: 0,
     },
     // 刷怪 / 宣告
     mainSpawned: false,
@@ -137,6 +143,11 @@ export function monsterState(state, nightmareId) {
       retreatUntil: 0,
       nextRetreatAt: 0,
       retreatsUsed: 0,
+      retreatPhase: null,
+      retreatMoveElapsed: 0,
+      retreatRecoverElapsed: 0,
+      brittleUntil: 0,
+      brittleBonus: 0,
       frenzyStacks: 0,
       nextStealthAt: 0,
       nextSummonAt: 0,
@@ -181,6 +192,11 @@ export function roommateState(state, roommateId) {
       timer: 0,
       aiTimer: 0.45,
       purifyUntil: 0,
+      lastDoorHitAt: -1e9,
+      overclockUntil: 0,
+      blindBoxReadyAt: 0,
+      freeBlindBoxes: 0,
+      pumpCooldownUntil: 0,
       buildingSeq: 1,
       offenseBonus: 0,
       towers: new Map(),
