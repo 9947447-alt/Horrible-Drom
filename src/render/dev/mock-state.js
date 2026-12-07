@@ -1,5 +1,5 @@
 // 开发预览用的假 GameState（仅 src/render/dev 使用，不进入生产入口）。
-// 与 docs/CONTRACT.md 的字段保持一致；用真实 content 数据决定外观。
+// 与真实 GameState 结构保持一致；用真实 content 数据决定外观。
 
 import {
   getRoom, ROOMS, NIGHTMARES, REACTIONS, getAcidStage, getBuildDef,

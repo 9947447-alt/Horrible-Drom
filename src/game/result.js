@@ -35,7 +35,7 @@ function gradeOf(state, outcome) {
 
 /**
  * 结束本局。幂等：重复调用直接返回已有 result。
- * result 形状见 docs/CONTRACT.md：{ outcome, reason, grade, title, lines }
+ * result 形状：{ outcome, reason, grade, title, lines }（由 tests/contract-invariants.test.js 校验）。
  */
 export function finishRun(state, outcome, reason, options = {}) {
   if (state.result) return state.result;

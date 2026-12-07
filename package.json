@@ -11,6 +11,7 @@
     "test:e2e": "node --test 'tests/e2e/*.test.js'",
     "test:regress": "node tools/qa/regress.mjs",
     "check": "node --check src/main.js",
-    "check:production": "node tools/check-production.mjs"
+    "check:production": "node tools/check-production.mjs",
+    "check:all": "npm run check && npm run check:production && node src/render/selfcheck.mjs && npm run test:unit"
   }
 }

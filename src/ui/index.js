@@ -4,7 +4,7 @@
 //   import { createUI } from './src/ui/index.js';
 //   const ui = createUI({
 //     root: document.querySelector('#ui'),
-//     actions: { ... },            // 见 docs/CONTRACT.md
+//     actions: { ... },            // 控制器动作集合（见 src/app/controller.js）
 //     getSettings: () => state.settings,
 //   });
 //   // 每帧：ui.update(state, dt)

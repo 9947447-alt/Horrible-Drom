@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // 无头平衡模拟器：用简单的“玩家机器人”跑不同难度/种子，输出胜率、时长、门压。
-// 用法：node tools/balance-sim.mjs [--runs 20] [--difficulty normal] [--strategy mixed]
+// 用法：node tools/balance-sim.mjs [--runs 20] [--difficulty normal] [--strategy mixed] [--assert]
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   createRun, step, build, upgradeBuilding, sellBuilding, upgradeBed, upgradeDoor,
   repairDoor, useShower, evolveAcid, getBuildLimit, getIncomeRates, getPlayerBlindBoxInfo,
@@ -11,6 +13,15 @@ import {
   getSpecialStats, getBedUpgradeCost, getDoorUpgradeCost, getSpecialFacilityDef,
 } from '../src/content/index.js';
 
+export const BALANCE_TARGETS = Object.freeze({
+  easy: { min: 0.85, max: 1.0 },
+  normal: { min: 0.60, max: 0.75 },
+  nightmare: { min: 0.30, max: 0.45 },
+  abyss: { min: 0.20, max: 0.30 },
+  afk: { min: 0, max: 0 },
+});
+
+const __filename = fileURLToPath(import.meta.url);
 const argv = process.argv.slice(2);
 function arg(name, fallback) {
   const i = argv.indexOf(`--${name}`);
@@ -22,6 +33,7 @@ const STRATEGY = arg('strategy', 'mixed');
 const ROOM_ID = arg('room', 'room-301');
 const CORRIDOR = argv.includes('--corridor');
 const AFK = argv.includes('--afk');
+const ASSERT_MODE = argv.includes('--assert');
 
 // 调参覆盖（仅模拟进程内，不写文件）：--base-hp 2200 --base-dmg 16 --interval 1.8 --normal-hp 1.2 等
 for (const [key, value] of Object.entries({
@@ -432,20 +444,43 @@ function runSeed(seed) {
   };
 }
 
-const results = [];
-for (let i = 0; i < RUNS; i += 1) {
-  const seed = 1009 + i * 7919;
-  results.push(runSeed(seed));
+export function runCli() {
+  const results = [];
+  for (let i = 0; i < RUNS; i += 1) {
+    const seed = 1009 + i * 7919;
+    results.push(runSeed(seed));
+  }
+  const wins = results.filter((r) => r.outcome === 'victory').length;
+  const defeats = results.filter((r) => r.outcome === 'defeat').length;
+  const timeouts = RUNS - wins - defeats;
+  const winRate = wins / Math.max(1, RUNS);
+  const avg = (key) => (results.reduce((sum, r) => sum + r[key], 0) / results.length).toFixed(1);
+  console.log(`\n${DIFFICULTY} / ${STRATEGY}${AFK ? ' / AFK' : ''} / ${ROOM_ID} / ${RUNS} seeds`);
+  console.log(`wins ${wins}/${RUNS} (${(winRate * 100).toFixed(0)}%) · defeats ${defeats} · timeout ${timeouts}`);
+  console.log(`avg night ${avg('night')}s · avg pressure Lv${avg('level')} · avg kills ${avg('kills')} · avg damage ${avg('damage')} · avg worst door ${avg('worstDoor')}% · avg buildings ${avg('buildings')}`);
+  console.log(`AI roommates: avgMaxBed Lv.${avg('aiMaxBed')} (avgBed ${avg('aiAvgBed')}) · avgMaxDoor Lv.${avg('aiMaxDoor')} · avgMaxAcid S.${avg('aiMaxAcid')} · avgShowers ${avg('aiShowerUses')} · avgAlive ${avg('aiAlive')}`);
+  console.table(results.map((r) => ({
+    seed: r.seed, outcome: r.outcome, night: r.night, door: r.door, worstDoor: r.worstDoor,
+    Lv: r.level, kills: r.kills, acid: r.acid, reactions: r.reactions, grade: r.grade,
+    aiBed: r.aiMaxBed, aiDoor: r.aiMaxDoor, aiAcid: r.aiMaxAcid, aiShw: r.aiShowerUses,
+  })));
+
+  if (ASSERT_MODE) {
+    const targetKey = AFK ? 'afk' : DIFFICULTY;
+    const band = BALANCE_TARGETS[targetKey];
+    const errors = [];
+    if (timeouts > 0) errors.push(`存在 ${timeouts} 局 timeout`);
+    if (band && (winRate < band.min - 1e-9 || winRate > band.max + 1e-9)) {
+      errors.push(`${targetKey} 胜率 ${(winRate * 100).toFixed(1)}% 超出目标区间 [${(band.min * 100).toFixed(0)}%, ${(band.max * 100).toFixed(0)}%]`);
+    }
+    if (errors.length > 0) {
+      console.error(`[balance-sim] FAIL: ${errors.join('; ')}`);
+      process.exit(1);
+    }
+    console.log(`[balance-sim] PASS: ${targetKey} 胜率 ${(winRate * 100).toFixed(1)}% 符合目标区间，0 timeout`);
+  }
 }
-const wins = results.filter((r) => r.outcome === 'victory').length;
-const defeats = results.filter((r) => r.outcome === 'defeat').length;
-const avg = (key) => (results.reduce((sum, r) => sum + r[key], 0) / results.length).toFixed(1);
-console.log(`\n${DIFFICULTY} / ${STRATEGY}${AFK ? ' / AFK' : ''} / ${ROOM_ID} / ${RUNS} seeds`);
-console.log(`wins ${wins}/${RUNS} (${((wins / RUNS) * 100).toFixed(0)}%) · defeats ${defeats} · timeout ${RUNS - wins - defeats}`);
-console.log(`avg night ${avg('night')}s · avg pressure Lv${avg('level')} · avg kills ${avg('kills')} · avg damage ${avg('damage')} · avg worst door ${avg('worstDoor')}% · avg buildings ${avg('buildings')}`);
-console.log(`AI roommates: avgMaxBed Lv.${avg('aiMaxBed')} (avgBed ${avg('aiAvgBed')}) · avgMaxDoor Lv.${avg('aiMaxDoor')} · avgMaxAcid S.${avg('aiMaxAcid')} · avgShowers ${avg('aiShowerUses')} · avgAlive ${avg('aiAlive')}`);
-console.table(results.map((r) => ({
-  seed: r.seed, outcome: r.outcome, night: r.night, door: r.door, worstDoor: r.worstDoor,
-  Lv: r.level, kills: r.kills, acid: r.acid, reactions: r.reactions, grade: r.grade,
-  aiBed: r.aiMaxBed, aiDoor: r.aiMaxDoor, aiAcid: r.aiMaxAcid, aiShw: r.aiShowerUses,
-})));
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  runCli();
+}
