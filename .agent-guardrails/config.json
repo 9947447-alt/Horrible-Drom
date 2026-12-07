@@ -4,15 +4,15 @@
   "workflow": {
     "planDefaults": {
       "allowedPaths": [],
-      "requiredCommands": [],
+      "requiredCommands": [
+        "npm run check:all"
+      ],
       "evidencePaths": [
         ".agent-guardrails/evidence/current-task.md"
       ]
     },
     "readBeforeWrite": [
-      "AGENTS.md",
-      "docs/PROJECT_STATE.md",
-      "README.md (if it exists)"
+      "AGENTS.md"
     ],
     "constraints": [
       "Keep visual changes local and avoid broad style churn.",
@@ -27,7 +27,7 @@
   },
   "checks": {
     "maxChangedFilesPerTask": 20,
-    "requireTestsWithSourceChanges": false,
+    "requireTestsWithSourceChanges": true,
     "allowedPaths": [],
     "consistency": {
       "maxChangedFilesPerTask": 20,
@@ -36,7 +36,7 @@
       "warnOnBroadChanges": true
     },
     "correctness": {
-      "requireTestsWithSourceChanges": false,
+      "requireTestsWithSourceChanges": true,
       "requireCommandsReported": false,
       "requireEvidenceFiles": true
     },
@@ -45,29 +45,11 @@
       "warnOnInterfaceChangesWithoutContract": true,
       "warnOnConfigOrMigrationChanges": true
     },
-    "sourceRoots": [],
-    "sourceExtensions": [
-      ".html",
-      ".css",
-      ".js",
-      ".jsx",
-      ".ts",
-      ".tsx",
-      ".vue",
-      ".svelte",
-      ".svg",
-      ".scss",
-      ".less"
-    ],
-    "testRoots": [],
-    "testExtensions": [
-      ".js",
-      ".ts"
-    ],
-    "testFileSignals": [
-      ".test.",
-      ".spec."
-    ],
+    "sourceRoots": ["src", "styles"],
+    "sourceExtensions": [".html", ".css", ".js", ".svg"],
+    "testRoots": ["tests"],
+    "testExtensions": [".js"],
+    "testFileSignals": [".test."],
     "mutation": {
       "enabled": false,
       "survivalThreshold": 50,
@@ -89,11 +71,7 @@
   ],
   "productionProfiles": {
     "default-frontend": {
-      "focus": [
-        "correctness",
-        "maintainability",
-        "accessibility"
-      ],
+      "focus": ["correctness", "maintainability", "accessibility"],
       "validationProfile": "standard"
     }
   },
@@ -112,9 +90,7 @@
     }
   },
   "languagePlugins": {},
-  "criticalPaths": [
-    "index.html"
-  ],
+  "criticalPaths": ["index.html"],
   "runtimeSurfaces": [],
   "performanceSensitiveAreas": [],
   "review": {
