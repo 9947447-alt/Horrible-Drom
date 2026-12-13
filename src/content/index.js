@@ -25,3 +25,4 @@ export {
   ROOMMATE_TRAITS, RELIC_REWARDS, ACHIEVEMENTS, ACHIEVEMENT_LOOKUP,
   DAILY_MODIFIERS, DAILY_LOOKUP, dailyKey, getDailyPlan, getDailyEffects,
 } from './social.js';
+export { TUTORIAL_CHAPTER_DEFS, renderTemplate } from './tutorial-chapters.js';

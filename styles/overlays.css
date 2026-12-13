@@ -85,6 +85,8 @@
   height: min(846px, 89dvh);
   max-height: 89vh;
   max-height: 89dvh;
+  overflow: hidden;
+  overflow: clip;
 }
 .hd-ui .overlay__panel.panel--pause { width: min(660px, 94vw); }
 .hd-ui .overlay__panel.panel--settings { width: min(680px, 94vw); }
@@ -322,9 +324,22 @@
 /* ── 帮助与图鉴 ─────────────────────────────────────────────── */
 
 .hd-ui .panel--help .overlay__body { gap: 10px; padding-top: 12px; overflow: hidden; }
-.hd-ui .help-tabs { flex: none; display: flex; gap: 5px; padding-bottom: 8px; border-bottom: 1.5px solid rgba(34, 27, 20, 0.22); }
+.hd-ui .help-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid rgba(34, 27, 20, 0.22);
+}
+.hd-ui .help-tabs { flex: 1 1 auto; min-width: 0; max-width: 100%; display: flex; gap: 5px; }
 
 .hd-ui .help-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -340,9 +355,354 @@
 .hd-ui .help-tab:hover { background: rgba(34, 27, 20, 0.08); color: var(--ink-text); }
 .hd-ui .help-tab.is-active { background: #221b14; border-color: #221b14; color: var(--lamp); }
 
+.hd-ui .help-chapters-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid rgba(126, 82, 4, 0.45);
+  border-radius: 2px;
+  background: rgba(255, 190, 85, 0.16);
+  color: #5c3b00;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.hd-ui .help-chapters-btn:hover {
+  background: rgba(255, 190, 85, 0.28);
+  border-color: rgba(126, 82, 4, 0.72);
+  color: var(--ink-text);
+}
+
+.hd-ui .help-chapters-btn.is-active {
+  background: #221b14;
+  border-color: #221b14;
+  color: var(--lamp);
+}
+
+.hd-ui .help-chapters-btn__badge {
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid currentColor;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.hd-ui .ops-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
 .hd-ui .help-panels { flex: 1; min-height: 0; display: flex; }
 .hd-ui .help-panel { display: none; width: 100%; min-height: 0; overflow-y: auto; padding: 2px 4px 10px 2px; }
 .hd-ui .help-panel.is-active { display: block; }
+.hd-ui .help-panel--chapters.is-active { display: flex; min-width: 0; max-width: 100%; overflow: hidden; padding: 0; }
+
+/* ── 图鉴教程章节页 ─────────────────────────────────────────── */
+
+.hd-ui .tut-layout {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  height: 100%;
+}
+
+.hd-ui .tut-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  padding: 10px;
+  border: 1px solid rgba(34, 27, 20, 0.24);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.hd-ui .tut-progress {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed rgba(34, 27, 20, 0.24);
+}
+
+.hd-ui .tut-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.hd-ui .tut-progress__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  color: var(--ink-text);
+}
+
+.hd-ui .tut-progress__count {
+  font-size: 12px;
+  font-weight: 700;
+  color: #704f1e;
+}
+
+.hd-ui .bar--tut {
+  height: 5px;
+  background: rgba(34, 27, 20, 0.14);
+  border: 0;
+}
+
+.hd-ui .bar--tut .bar__fill {
+  background: linear-gradient(90deg, #1a7c68, #b87b1e);
+}
+
+.hd-ui .tut-chapter-list {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 2px;
+}
+
+.hd-ui .tut-chapter-btn {
+  display: grid;
+  grid-template-columns: 22px 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid rgba(34, 27, 20, 0.16);
+  border-left: 3px solid transparent;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.3);
+  color: var(--ink-text);
+  font-size: 13px;
+  text-align: left;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.hd-ui .tut-chapter-btn:hover {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(34, 27, 20, 0.36);
+}
+
+.hd-ui .tut-chapter-btn.is-read {
+  border-left-color: rgba(26, 124, 104, 0.6);
+}
+
+.hd-ui .tut-chapter-btn.is-active {
+  background: #221b14;
+  border-color: #221b14;
+  border-left-color: var(--lamp);
+  color: var(--lamp);
+}
+
+.hd-ui .tut-chapter-btn__num {
+  font-size: 12px;
+  color: var(--ink-text-faint);
+}
+
+.hd-ui .tut-chapter-btn.is-active .tut-chapter-btn__num {
+  color: var(--lamp-soft);
+}
+
+.hd-ui .tut-chapter-btn__ico {
+  display: inline-flex;
+  color: #704f1e;
+}
+
+.hd-ui .tut-chapter-btn.is-active .tut-chapter-btn__ico {
+  color: var(--lamp);
+}
+
+.hd-ui .tut-chapter-btn__title {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hd-ui .tut-chapter-btn__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  color: #135f50;
+  white-space: nowrap;
+}
+
+.hd-ui .tut-chapter-btn.is-active .tut-chapter-btn__state {
+  color: var(--aqua);
+}
+
+.hd-ui .tut-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(34, 27, 20, 0.24);
+}
+
+.hd-ui .tut-reader {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 14px 14px;
+  border: 1px solid rgba(34, 27, 20, 0.24);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.hd-ui .tut-reader__head {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 9px;
+  border-bottom: 1.5px solid rgba(34, 27, 20, 0.2);
+}
+
+.hd-ui .tut-reader__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hd-ui .tut-reader__kicker {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--coral-deep);
+}
+
+.hd-ui .tut-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 2px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hd-ui .tut-badge--read {
+  background: rgba(26, 124, 104, 0.13);
+  border: 1px solid rgba(26, 124, 104, 0.5);
+  color: #135f50;
+}
+
+.hd-ui .tut-badge--unread {
+  background: rgba(34, 27, 20, 0.06);
+  border: 1px dashed rgba(34, 27, 20, 0.28);
+  color: var(--ink-text-faint);
+}
+
+.hd-ui .tut-reader__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--ink-text);
+}
+
+.hd-ui .tut-reader__summary {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-text-dim);
+}
+
+.hd-ui .tut-paragraphs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hd-ui .tut-para {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border: 1px solid rgba(34, 27, 20, 0.18);
+  border-left: 3px solid rgba(112, 79, 30, 0.52);
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.36);
+}
+
+.hd-ui .tut-para__heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-text);
+}
+
+.hd-ui .tut-para__idx {
+  font-size: 12px;
+  color: #704f1e;
+}
+
+.hd-ui .tut-para__body {
+  font-size: 13px;
+  line-height: 1.8;
+  color: #3a2f22;
+}
+
+.hd-ui .tut-val {
+  display: inline;
+  padding: 0 4px;
+  border-bottom: 1px solid rgba(126, 82, 4, 0.45);
+  border-radius: 2px;
+  background: rgba(255, 190, 85, 0.24);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #6e4400;
+}
+
+.hd-ui .tut-term {
+  font-weight: 600;
+  color: var(--ink-text);
+}
+
+.hd-ui .tut-reader__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(34, 27, 20, 0.26);
+}
 
 .hd-ui .codex-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 
@@ -600,8 +960,49 @@
   .hd-ui .ops-grid,
   .hd-ui .about-grid,
   .hd-ui .records-grid { grid-template-columns: 1fr; }
+  .hd-ui .help-bar { flex-wrap: wrap; gap: 6px; padding-bottom: 6px; }
   .hd-ui .help-tabs { flex-wrap: wrap; }
   .hd-ui .help-tab { padding: 5px 8px; font-size: 12px; }
+  .hd-ui .help-chapters-btn { padding: 5px 9px; font-size: 12px; }
+  .hd-ui .tut-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .hd-ui .tut-sidebar {
+    flex: none;
+    padding: 8px;
+    gap: 6px;
+  }
+  .hd-ui .tut-progress { padding-bottom: 5px; }
+  .hd-ui .tut-chapter-list {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    padding-right: 0;
+    padding-bottom: 2px;
+  }
+  .hd-ui .tut-chapter-list::-webkit-scrollbar { display: none; }
+  .hd-ui .tut-chapter-btn {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 40px;
+    scroll-snap-align: start;
+    grid-template-columns: auto auto auto auto;
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .hd-ui .tut-chapter-btn__title { font-size: 12px; }
+  .hd-ui .tut-reader {
+    flex: 1 1 0;
+    padding: 10px 11px 12px;
+  }
+  .hd-ui .tut-reader__title { font-size: 17px; }
+  .hd-ui .tut-reader__foot {
+    flex-wrap: wrap;
+  }
   .hd-ui .tutorial { grid-template-columns: 1fr; gap: 10px; }
   .hd-ui .tutorial__art { width: 66px; height: 66px; }
   .hd-ui .tutorial__art .ico { width: 32px; height: 32px; }
@@ -642,6 +1043,11 @@
   .hd-ui .overlay__foot .btn {
     min-height: 44px;
   }
+  .hd-ui .help-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
   .hd-ui .help-tabs {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -654,6 +1060,22 @@
     flex: 0 0 auto;
     min-height: 40px;
     white-space: nowrap;
+  }
+  .hd-ui .help-chapters-btn {
+    justify-content: center;
+    min-height: 40px;
+  }
+  .hd-ui .tut-reader__foot {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .hd-ui .tut-reader__foot .btn {
+    width: 100%;
+    min-height: 44px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
   }
 }
 
@@ -676,3 +1098,13 @@
   .hd-ui:not(.hd-reduce-motion) .overlay { animation: hd-fade-in 0.16s ease both; }
   .hd-ui:not(.hd-reduce-motion) .overlay__panel { animation: hd-panel-in 0.2s cubic-bezier(0.22, 0.8, 0.32, 1) both; }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .hd-ui .help-tab,
+  .hd-ui .help-chapters-btn,
+  .hd-ui .tut-chapter-btn { transition: none; }
+}
+
+.hd-ui.hd-reduce-motion .help-tab,
+.hd-ui.hd-reduce-motion .help-chapters-btn,
+.hd-ui.hd-reduce-motion .tut-chapter-btn { transition: none; }

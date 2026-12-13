@@ -50,7 +50,7 @@ export function pickNightmarePreview(difficulty) {
   return { mainId: main.id, secondaryId: secondary?.id || null };
 }
 
-function makeMetaState(screen, difficulty, settings, records, preview) {
+function makeMetaState(screen, difficulty, settings, records, preview, tutorial = null) {
   return {
     version: 1,
     screen,
@@ -96,6 +96,7 @@ function makeMetaState(screen, difficulty, settings, records, preview) {
     newAchievements: [],
     settings,
     records,
+    tutorial,
     nightmarePreview: preview,
   };
 }
@@ -131,10 +132,11 @@ export function createController(canvas, uiRoot) {
   const save = loadSave();
   const settings = save.settings;
   let records = save.records;
+  let tutorial = save.tutorial;
   let difficulty = 'normal';
   let preview = pickNightmarePreview(difficulty);
   let dailyPlan = null;
-  let state = makeMetaState('menu', difficulty, settings, records, preview);
+  let state = makeMetaState('menu', difficulty, settings, records, preview, tutorial);
   let pausedByUI = false;
   let lastFrame = nowMs();
   let rafId = 0;
@@ -231,7 +233,7 @@ export function createController(canvas, uiRoot) {
       clearPointerInteractions();
       dailyPlan = null;
       preview = pickNightmarePreview(difficulty);
-      state = makeMetaState('roomSelect', difficulty, settings, records, preview);
+      state = makeMetaState('roomSelect', difficulty, settings, records, preview, tutorial);
       audio.stopNight();
       audio.play('click');
       ui?.update(state, 0);
@@ -240,7 +242,7 @@ export function createController(canvas, uiRoot) {
       clearMoveKeys(false);
       clearPointerInteractions();
       dailyPlan = null;
-      state = makeMetaState('menu', difficulty, settings, records, preview);
+      state = makeMetaState('menu', difficulty, settings, records, preview, tutorial);
       audio.stopNight();
       audio.play('click');
       ui?.update(state, 0);
@@ -593,6 +595,24 @@ export function createController(canvas, uiRoot) {
     getRecords() {
       return records;
     },
+    getTutorial() {
+      return tutorial;
+    },
+    markTutorialChapterRead(chapterId) {
+      if (typeof chapterId !== 'string' || !chapterId) return tutorial;
+      const latest = loadSave();
+      const base = latest.tutorial || tutorial || {};
+      const list = Array.isArray(base.chaptersRead) ? base.chaptersRead.slice() : [];
+      if (!list.includes(chapterId)) list.push(chapterId);
+      tutorial = {
+        guide: base.guide ? { ...base.guide } : { status: 'not-started', stepId: null, updatedAt: 0 },
+        hints: base.hints ? { ...base.hints } : {},
+        chaptersRead: list,
+      };
+      state.tutorial = tutorial;
+      saveSave({ settings, records, tutorial });
+      return tutorial;
+    },
   };
 
   const ui = createUI({
@@ -600,6 +620,7 @@ export function createController(canvas, uiRoot) {
     actions,
     getSettings: () => settings,
     getRecords: () => records,
+    getTutorial: () => tutorial,
   });
 
   function startRun(roomId, diff, options = {}) {
@@ -633,6 +654,7 @@ export function createController(canvas, uiRoot) {
     run.screen = 'game';
     run.settings = settings;
     run.records = records;
+    run.tutorial = tutorial;
     run.mode = mode;
     run.daily = daily;
     run.newAchievements = [];
