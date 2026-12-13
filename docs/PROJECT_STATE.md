@@ -1,0 +1,23 @@
+# PROJECT_STATE
+
+## 项目
+
+- 《熄灯之后：反应 / Horrible Dorm: Reaction》：零依赖浏览器端化学幻想宿舍生存塔防。
+- 本地版本：v6.1.0，原生 JS ES Modules，零第三方依赖。
+- 仓库：~/Developer/Horrible-Drom-v3-p2；教程开发在独立 Worktree ~/Developer/Horrible-Drom-tutorial（feat/tutorial 分支）。
+
+## 门禁
+
+- npm run check:all 必须真实通过；禁止靠改弱测试或跳过检查过关。
+- 每阶段运行 npx agent-guardrails plan 登记计划、npx agent-guardrails check --base-ref HEAD~1 检查，并更新 .agent-guardrails/evidence/current-task.md。
+- 禁止移动 release/v1.0 或重打 v1.0.0 标签。
+
+## 当前状态（2026-12-13）
+
+- 新手教程 Phase 1（数据模型/状态机/存档迁移+测试）与 Phase 2（12 章图鉴教程页+已读持久化，合入 `ablation/cond-c` 三系主炮对齐后基线 141/141）均已完成并推送。
+- Phase 7 建造菜单翻新（中改+保留抽屉、6 分类统一、卡片信息层级与缺资源明细、放置预览射程+邻格反应链、档案卡拆除返还常显、移动端半开/全开两档及唯一 `data-build-*` 元素标识契约）已完成代码实现、契约测试与独立审计（`npm run check:all` 146/146 全绿，较基线 +5；按 `AUDIT.md` 审计无重大问题放行，5 项非重大记录在案）；桌面 1280×720 与移动 390×844 浏览器真机截图验收按用户指示跳过（未验证），已执行提交检查点。
+- 顺序：Phase 2 → 建造菜单翻新 → 移动端 bug → Phase 3/4/5 → Pages + Release → 在线化 → App Store。
+
+## 更新规则
+
+- 每阶段提交时同步更新本文件的「当前状态」一节；只写已验证事实，未验证项明确标注未验证。

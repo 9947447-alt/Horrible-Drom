@@ -1,10 +1,10 @@
 // 实验装置档案卡（建筑检查面板）：展示选中装置的属性、反应链激活状态、升级/研究费用与拆除返还。
 // 悬浮于建造抽屉上方，高度受控，不遮住屏幕中央 25%–75% × 30%–70%。
 
-import { getBuildDef, getSpecialFacilityDef, getUpgradeCost, isSeriesTowerType } from '../content/index.js';
+import { CONFIG, getBuildDef, getSpecialFacilityDef, getUpgradeCost, isSeriesTowerType } from '../content/index.js';
 import { icon } from './icons.js';
 import {
-  esc, num, buildingName, buildingLevelLabel, buildingIconName, buildingAccent,
+  esc, num, fmtPct, buildingName, buildingLevelLabel, buildingIconName, buildingAccent,
   buildingStatParts, upgradeSummary, refundEstimate, refundEstimateDetails, disabledReasonForResource,
   pips, roman, activeReactionsForBuilding, reactionsForBuildingType, reactionRequiresText,
 } from './kit.js';
@@ -131,14 +131,17 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
 
     if (refs.sellBtn) {
       const reagent = refundDetails?.reagent || 0;
+      const ratioText = fmtPct(CONFIG.sellRefund);
+      const ratioSuffix = vm.isSpecialFacility || building.type === 'blind_box' ? '' : `（${ratioText}）`;
       const tip = reagent > 0
-        ? `拆除返还 ${refund} 梦能 · ${reagent} 试剂`
-        : `拆除返还 ${refund} 梦能（50%）`;
+        ? `拆除返还 ${refund} 梦能 · ${reagent} 试剂${ratioSuffix}`
+        : `拆除返还 ${refund} 梦能${ratioSuffix}`;
       refs.sellBtn.setAttribute('data-tip', tip);
       refs.sellBtn.setAttribute('title', tip);
+      refs.sellBtn.setAttribute('aria-label', tip);
       const refundEl = refs.sellBtn.querySelector('[data-refund]');
       if (refundEl) {
-        const nextRefundText = reagent > 0 ? `+${refund} / +${reagent}试` : `+${refund}`;
+        const nextRefundText = reagent > 0 ? `返 +${refund}梦 +${reagent}试` : `返 +${refund}梦`;
         if (refundEl.textContent !== nextRefundText) refundEl.textContent = nextRefundText;
       }
     }
@@ -202,8 +205,8 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
         <button type="button" class="btn btn--study btn--sm" data-insp="evolve" hidden>
           ${icon('spark', 'btn__ico', 14)}<span class="btn__label" data-label>研究下一阶段</span><span class="btn__cost" data-cost></span>
         </button>
-        <button type="button" class="btn btn--coral btn--sm" data-insp="sell">
-          ${icon('trash', 'btn__ico', 14)}<span class="btn__label">拆除</span><span class="btn__cost inspector__refund" data-refund>+${vm.refund}${vm.refundDetails?.reagent ? ` / +${vm.refundDetails.reagent}试` : ''}</span>
+        <button type="button" class="btn btn--coral btn--sm" data-insp="sell" data-build-demolish="1">
+          ${icon('trash', 'btn__ico', 14)}<span class="btn__label">拆除</span><span class="btn__cost inspector__refund" data-refund>返 +${vm.refund}梦${vm.refundDetails?.reagent ? ` +${vm.refundDetails.reagent}试` : ''}</span>
         </button>
         <button type="button" class="iconbtn iconbtn--xs inspector__close" data-insp="deselect" aria-label="关闭档案卡" data-tip="关闭（Esc）">
           ${icon('close', '', 14)}

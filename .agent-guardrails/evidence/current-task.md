@@ -1,45 +1,37 @@
 # Current Task Evidence
 
-- Task: 实现新手教程 Phase 2：补全全部 12 章教程纯数据、新建图鉴教程章节页 UI 并接入「帮助与图鉴」及 `tutorial.chaptersRead` 存档持久化
-- Spec: `docs/tutorial/TUTORIAL_SPEC.md`（§1、§2、§5、§6、§7）、`docs/tutorial/PLAN.md`（§二、§三）、`docs/tutorial/PHASE2-PROMPT.md`
-- Scope (`src/content/`, `src/tutorial/`, `src/ui/`, `src/app/controller.js`, `styles/overlays.css`, `tests/`):
-  - `src/content/tutorial-chapters.js`（新增）：
-    - 定义并冻结全部 12 章纯数据 `TUTORIAL_CHAPTER_DEFS`（`ch01-goal` 至 `ch12-playbook`）与 `renderTemplate`，零 DOM/Storage 依赖、零 Emoji、零模板手写魔法数；
-    - 全部数值严格从 `src/content/*`（`config.js`、`towers.js`、`nightmares.js`、`rooms.js`、`reactions.js`、`social.js`）导出注入；第 5 章与三大六阶主炮（`TOWER_SERIES`：酸系主炮 / 氧化主炮 / 络合主炮，共 3 系 18 阶）及 2 座特化炮台（`SPECIAL_TOWERS`：液氮冻塔 / 电弧线圈）一一对应，第 6 章与 `DEVICES`（12 项）一一对应，第 7 章与 `REACTIONS`（10 项，含 `爆鸣氧化` 氧化主炮与 `配位共振` 络合主炮）一一对应，第 8 章覆盖 12 种特殊设施，第 9 章覆盖 6 种梦魇，第 10 章覆盖 5 种舍友流派与 3 类遗物，第 11 章覆盖 4 档难度（含 `xpMult` 与深渊次魇 `secondaryAt: 250` = `4 分 10 秒`）与 4 种每日修饰词。
-  - `src/content/index.js`（扩展）：导出 `TUTORIAL_CHAPTER_DEFS` 与 `renderTemplate`。
-  - `src/tutorial/steps.js`（更新）：
-    - 从 `../content/index.js` 复用 `TUTORIAL_CHAPTER_DEFS` 与 `renderTemplate`，补全全部 12 章 `TUTORIAL_CHAPTERS` 并与既有 5 个 Phase 1 实战步骤双向绑定（`ch01-goal` 1 步、`ch02-boarding` 1 步、`ch03-economy` 3 步，其余 9 章 `stepIds: []`）；保留所有既有步骤 id 与查询函数，零 DOM/Storage 依赖。
-  - `src/ui/tutorial.js`（新增）：
-    - 导出 `getTutorialChapters`、`renderInjectedParagraphHtml`、`renderTutorialChaptersMarkup`、`mountTutorialChaptersPanel`；
-    - 渲染 12 章目录列表、进度条、正文段落、`.tut-val` / `.tut-term` 数值注入高亮及已读标记，支持点击切换、上一章/下一章翻页与键盘 `ArrowUp`/`ArrowDown`；切换章节时直接滚动 `.tut-chapter-list` 自身而不滚动外层弹窗，仅经回调触发已读写入，不直接修改模拟 `state`。
-  - `src/ui/overlays.js`（更新）：
-    - 保留 `HELP_TABS` 原有 4 个 `[data-help-tab]`（确保 `tests/e2e/smoke.test.js` 4 页签契约零破坏），在 `.help-bar` 右侧（`role="tablist"` 之外，遵循 Modern Web Guidance）新增「教程章节（已读 X/12）」切换按钮 `data-tutorial-chapters-open="1"`，挂载 `data-tutorial-chapters-panel="1"`，并在「操作与规则」面板补充跳转入口，支持 `openOverlay('help', 'chapters')`。
-  - `src/ui/index.js`（更新）：接收 `getTutorial`，向 `overlayContext` 暴露 `getTutorialChaptersRead` 与 `markTutorialChapterRead`。
-  - `src/app/controller.js`（更新）：加载 `save.tutorial` 挂载到状态与 `createUI`，新增 `actions.getTutorial()` 与 `actions.markTutorialChapterRead(chapterId)`，通过既有 `loadSave()` / `saveSave()` 持久化 `tutorial.chaptersRead`（不覆盖 `guide`/`hints`）。
-  - `styles/overlays.css`（更新并合入 `075fe1a`）：适配 Citron Cadre 暗色设计令牌（`--surface`、`--surface-raised`、`--hairline`、`--text`、`--lamp`、`--on-citron`、`--aqua` 等），实现桌面双栏与移动竖屏单栏横向章节条排版；为 `.panel--help` 保留 `overflow: hidden; overflow: clip` 杜绝窄屏横向滚偏；全部 CSS 字号严格 `>= 12px` 并支持 `prefers-reduced-motion` 与 `.hd-reduce-motion`。
-  - `docs/tutorial/PLAN.md`（更新）：同步第 5 章炮台体系大纲（三系六阶主炮 + 2 座特化炮台）与第 7 章反应链大纲（`爆鸣氧化`、`配位共振`）。
-  - `tests/tutorial-content.test.js`（扩展，共 7 条用例）：覆盖 12 章齐全与图标有效性、逐章注入数值核对、三系六阶主炮（`acid`/`oxid`/`chelate` 共 18 阶）与 2 座特化炮台（`cryo_turret`/`tesla_coil`）、设备（12/12）、反应链（10/10）、特殊设施、梦魇、舍友流派及难度（含深渊 `secondaryAt === 250` 与 `xpMult`）一一对应断言。
-  - `tests/tutorial-ui-contract.test.js`（新增，共 6 条用例）：验证 `src/ui/tutorial.js` 导出、全量段落去标签无损渲染与注入高亮、12 章列表与已读标记渲染、「帮助与图鉴」4 页签保留及章节页入口、`storage` 已读读写路径、分层边界零跨层与 CSS 字号 `>= 12px`。
+- Task: Phase 7 建造菜单翻新（中改+保留抽屉）：统一 6 分类与卡片信息层级、放置预览（射程+邻格反应链）、拆除返还常显、移动端半开/全开两档与唯一元素标识契约
+- Spec: `docs/tutorial/BUILD_MENU_SPEC.md`（唯一事实源）、`docs/tutorial/PHASE7-PROMPT.md`、`docs/tutorial/AUDIT.md`、`DESIGN.md`、`AGENTS.md`
+- Scope (`src/ui/`, `styles/`, `tests/`, `docs/PROJECT_STATE.md`, `.agent-guardrails/`):
+  - `src/ui/kit.js`：升级 `disabledReasonForResource(state, cost)`，明确输出缺哪种资源与具体差额（`缺梦能 X` / `缺试剂 Y` / `缺梦能 X · 缺试剂 Y`），作为全 UI 唯一缺资源文案来源。
+  - `src/ui/dock.js`：
+    - 修复并统一 `getNeighborReactionSuggestions(state, tile)` 邻接判定半径（`Math.max(1.42, deviceAuraRange(...))`），与 `src/game/geometry.js` `isNear` 及 `src/game/reactions.js` `computeReactionPairs` 完全对齐，并从 `getBuildDef('neutralizer')` 读取名称；
+    - 新增纯只读导出 `getBuildCardState`、`getItemPreviewRange`、`getPlacementPreviewInfo`（直接复用 `getNeighborReactionSuggestions` 与 `disabledReasonForResource`，零模拟状态突变）；
+    - 桌面 `createDock` 统一为 `MOBILE_DOCK_TABS` 全部 6 分类、统一 4 层卡片信息（图标、名称、关键数值、成本+状态胶囊）、1280×720+ 显式放置预览区（射程/作用范围 + 悬停格邻接反应链），保持就地 DOM 更新不吞点击；
+    - 移动 `createMobileBuildSheet` 升级为半开（`half`，默认）/ 全开（`full`）两档高度，单行横滑 6 分类 + `scrollIntoView` 保持当前分类可见，统一卡片状态区与放置预览区，并修复首次调用 `openArm` 时被 `lastRunKey` 重置的边界问题；
+    - 桌面与移动均支持 `setContractActive(flag)`，按活跃端输出唯一 `data-build-dock`、`data-build-tab`、`data-build-item`、`data-build-cost`、`data-build-state`、`data-build-preview`。
+  - `src/ui/inspector.js`：为拆除按钮 `[data-insp="sell"]` 增加 `data-build-demolish="1"`，常显返还金额（`getBuildingSellRefund`），移除手写 `（50%）` 并改为从 `CONFIG.sellRefund` 动态格式化。
+  - `src/ui/hud.js`：新增 `syncBuildContract` 随视口/输入模式同步桌面与移动唯一 `data-build-*` 契约，在 `destroy()` 中清理 `resize` 监听。
+  - `styles/hud.css`、`styles/responsive.css`：严格沿用 `DESIGN.md`（Citron Cadre）设计令牌；1280×720+ 展示 `.dock__preview` 并调整 `.hud-banner`/`.inspector` 底距避让；移动端 `.mbuild-sheet.is-half` 上限 `min(30dvh, 252px)`（避开 390×844 下最靠南 302 室门墙 `558px`）、`.is-full` 上限 `min(74dvh, 620px)`，全部交互热区 `>= 44px`，全样式表 `font-size >= 12px`，动效遵循 `prefers-reduced-motion` 与 `.hd-reduce-motion`。
+  - `tests/build-menu-contract.test.js`（新增，5 条用例）：覆盖 7 项元素标识存在且全局唯一、6 分类与 `MOBILE_DOCK_TABS` 一致、缺资源/冷却/上限与 `disabledReasonForResource` 对齐、放置预览复用 `getNeighborReactionSuggestions` 且只读并与 `computeReactionPairs` 一致、档案卡拆除返还来源与无手写比例、移动端两档抽屉及样式热区/字号/降动效守卫。
+  - `docs/PROJECT_STATE.md`：同步当前状态（仅记录已验证事实并如实标注浏览器验收按用户要求跳过）。
 
 ## Non-Functional & Guardrail Notes
-- Security: 全部动态文案与注入值均经 `esc()` HTML 转义，无 `innerHTML` 未转义插值；仅在本地 `localStorage` 持久化非敏感已读章节 id，无认证、密钥、权限或网络请求变更。
+- Security: 所有动态文本均经 `esc()` 转义或 `textContent` 写入，无未转义 `innerHTML` 注入；无认证、密钥、权限、存档结构或网络请求变更。
 - Dependencies: 零新增第三方依赖，`package.json` 保持零依赖原生 ES Modules，无 lockfile 变更。
-- Performance: 章节数据为模块加载期一次冻结的纯对象，无轮询、无高频定时器与额外网络请求；对局内渲染帧率与首屏加载无负面影响。
-- Accessibility: 遵循 Modern Web Guidance 标签页规范，非 tab 按钮置于 `role="tablist"` 外，激活章节同时以深色底+金色字+左侧实线边条标识（不只靠颜色），支持键盘上下切换、移动端 40px–44px 触控热区及降动效模式。
-- Understanding / Tradeoffs: `tools/check-production.mjs` 的 `LAYER_ALLOWED_TARGETS` 规定 `src/ui/*` 仅可导入 `ui`/`content`、`src/app/*` 仅可导入 `app`/`game`/`render`/`ui`/`core`/`content`，为严格遵守「不改既有检查规则」且避免双份数据漂移，将 12 章纯只读数据放在 `src/content/tutorial-chapters.js` 作为唯一事实源，再由 `src/tutorial/steps.js` 装配 `stepIds` 导出 `TUTORIAL_CHAPTERS`、`src/ui/tutorial.js` 从 `../content/index.js` 只读消费；保留 `HELP_TABS` 4 个 `[data-help-tab]` 并将「教程章节」作为独立视图切换按钮置于 `.help-bar`，同时满足用户入口可达性与 `tests/e2e/smoke.test.js` 既有 4 页签断言。
-- Continuity: 完全复用 `src/ui/overlays.js` 手札纸面浮层、`src/core/storage.js` `loadSave`/`saveSave` 与 `styles/base.css` 令牌体系；未改动 `src/game/`、`src/render/`、`index.html`、游戏平衡数值、AI 行为或任何既有测试与检查规则。
+- Performance: 桌面与移动卡片沿用就地 DOM 更新（资源高频跳变时不重建卡片节点），预览区带结构/坐标缓存键防无意义重绘，无新增定时器或后台轮询。
+- Accessibility: 遵循 Modern Web Guidance 标签页与降动效规范——激活标签使用边框+底线形状双重指示（不只靠颜色）、横滑分类自动 `scrollIntoView({ block: 'nearest', inline: 'nearest' })`、移动端所有可点控件 `>= 44px`、全站字号 `>= 12px`、抽屉高度过渡仅在 `prefers-reduced-motion: no-preference` 且非 `.hd-reduce-motion` 时启用。
+- Understanding / Tradeoffs: 为同时满足「桌面与移动同一套 `data-build-*` 标识且全页唯一」与「不破坏既有 `smoke.test.js` 对 `.dock`/`.mbuild-sheet` 同时挂载的兼容断言」，由 `hud.js` 依据 `isMobileUiMode` 动态切换两端的 `contractActive` 属性集，既确保单端运行期全局唯一，又避免大改 HUD 挂载结构。
+- Continuity: 完整复用 `src/content/`、`src/ui/kit.js`、`src/ui/icons.js` 与 `styles/base.css` 令牌体系；未改动 `src/content/`、`src/game/`、`src/render/`、`index.html`、Phase 2 教程章节契约、存档格式或任何既有测试与检查规则。
 
-## Plan A Alignment Update (`Horrible-Drom-v3-p2` Merge & Sync)
-- Upstream commit in sibling worktree `Horrible-Drom-v3-p2` (`ablation/cond-c`): `fbf0854`（合入三系六阶主炮 `acid`/`oxid`/`chelate` + `cryo_turret`/`tesla_coil`、Citron Cadre 暗色 UI 与难度/梦魇平衡更新，未含 `pnpm-lock.yaml` 与 `.agent-guardrails/`）。
-- Merge commit in `feat/tutorial`: `075fe1a`（`Merge branch 'ablation/cond-c' into feat/tutorial`，无损解决 `src/app/controller.js` 与 `styles/overlays.css` 冲突）。
-- Uncommitted alignment edits on top of `075fe1a`: `src/content/tutorial-chapters.js`、`tests/tutorial-content.test.js`、`docs/tutorial/PLAN.md`。
-
-## Verification Commands & Observed Results (after final edits)
+## Verification Commands & Observed Results
+- `npx agent-guardrails plan ...`: PASS（已写入 `.agent-guardrails/task-contract.json`）
+- `node --test tests/build-menu-contract.test.js`: PASS（`5 / 5` 通过，0 失败）
 - `npm run check:all`: PASS（exit 0）
-  - `npm run check` (`node --check src/main.js`): PASS
-  - `npm run check:production`: PASS（语法校验 59 files、模拟零DOM 21 files、禁外链资源 65 files、禁Emoji文案 60 files、零依赖ESM包 1 file、纯ESM规范 59 files、分层有向边界 58 files、禁网络请求 58 files、入口与降动效 18 files 全部 PASS）
-  - `node src/render/selfcheck.mjs`: PASS（`render selfcheck: 180705 项 2D 投影与坐标反算断言全部通过`）
-  - `npm run test:unit` (`node --test 'tests/*.test.js'`): PASS（`141 / 141` 通过，0 失败，0 跳过；含 `tests/nightmare-buff.test.js`、更新后的 `tests/content.test.js`、`tests/tutorial-content.test.js`、`tests/tutorial-ui-contract.test.js`）
-- `npx agent-guardrails check --base-ref HEAD~1 --commands-run "npm run check:all"`: BLOCKED（Score 0/100，47 files changed，2 errors / 20 warnings，未改弱任何检查规则）：
-  - 仅因本次经用户批准按方案 A 合入 `ablation/cond-c`（`fbf0854` → 合并提交 `075fe1a`，共 47 个上游文件），`HEAD~1..HEAD` 超出原 Phase 2 契约的 `allowedPaths`/`intendedFiles` 范围（报 `task-path-violation`、`intended-file-violation` 及大改动面告警），无代码逻辑或测试失败。
-- `git status --short`: 仅包含本次对齐改动 `src/content/tutorial-chapters.js`、`tests/tutorial-content.test.js`、`.agent-guardrails/{task-contract.json,evidence/current-task.md}` 及既有未跟踪 `docs/`（含更新后的 `docs/tutorial/PLAN.md`）。
+  - `npm run check`: PASS
+  - `npm run check:production`: PASS（零外链、零 Emoji、分层边界、入口与降动效全通过）
+  - `node src/render/selfcheck.mjs`: PASS
+  - `npm run test:unit`: PASS（`146 / 146` 通过，较基线 141 新增 5 条，0 失败，0 跳过）
+- 浏览器真机验收（桌面 1280×720 与移动 390×844 截图）：按用户明确指示「不开浏览器验收」跳过（未执行，待后续按需补测）。
+- 独立审计（2026-12-13，按 `docs/tutorial/AUDIT.md` 执行）：PASS（无重大问题，可放行）；独立复跑 `npm run check:all` 真实通过（exit 0，`146 / 146` 通过，0 失败，0 跳过；既有 `tests/` 与检查规则零删减/改弱；`release/v1.0` 与 `v1.0.0` 未变动）。记录 5 项非重大项供 Phase 5 统一清理或备查（`buildCardHtml` / 移动卡片初始模板未写 `data-state-code`、`arm` 模式下 `getPlacementPreviewInfo` 的 `hoverTile` 冗余回退、`styles/hud.css:667` 右栏默认底距、浏览器截图验收按指示跳过、`PHASE7-PROMPT.md` 示例 `git add` 漏列 `hud.js`/`inspector.js`）。
+- `npx agent-guardrails check --base-ref HEAD~1 --commands-run "npm run check:all"`（提交后）：PASS（exit 0，Score `80/100` `pass-with-concerns`，`Changed files: 9`，`Errors: 0`，`Warnings: 4`，全部改动文件严格落在 `allowedPaths` 与 `intendedFiles` 内，未改弱任何规则）。

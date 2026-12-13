@@ -96,6 +96,15 @@ export function getCatalogBySubCategory(subCategory) {
   return CATALOG.filter((item) => item.subCategory === subCategory);
 }
 
+const DEVICE_TYPE_SET = new Set(DEVICES.map((def) => def.type));
+
+function deviceAuraRange(type, level = 1) {
+  if (!DEVICE_TYPE_SET.has(type)) return 0;
+  const stats = getDeviceStats(type, level);
+  if (!stats) return 0;
+  return Math.max(Number(stats.range) || 0, Number(stats.revealRange) || 0);
+}
+
 export function getNeighborReactionSuggestions(state, tile) {
   if (!state || !tile || !Number.isInteger(tile.x) || !Number.isInteger(tile.y)) return [];
   const buildings = (state.buildings || []).filter((b) => b && b.tile);
@@ -112,12 +121,13 @@ export function getNeighborReactionSuggestions(state, tile) {
         const range = Number(getDeviceStats('neutralizer', 1)?.range) || 2.8;
         if (dDoor <= range + 1e-9 && !seen.has(`${def.id}:neutralizer`)) {
           seen.add(`${def.id}:neutralizer`);
+          const neutralizerDef = getBuildDef('neutralizer');
           suggestions.push({
             reactionId: def.id,
             reactionName: def.name,
             accent: def.accent || '#c7e8a8',
             buildType: 'neutralizer',
-            buildName: '中和池',
+            buildName: neutralizerDef?.name || '中和池',
           });
         }
       }
@@ -125,11 +135,11 @@ export function getNeighborReactionSuggestions(state, tile) {
     }
     const [aType, bType] = def.requires;
     for (const b of buildings) {
-      const distTiles = Math.hypot(tile.x - b.tile.x, tile.y - b.tile.y);
-      const isCardinal = distTiles <= 1.05;
-      if (!isCardinal) continue;
       const partner = b.type === aType ? bType : (b.type === bType ? aType : null);
       if (!partner) continue;
+      const distTiles = Math.hypot(tile.x - b.tile.x, tile.y - b.tile.y);
+      const radius = Math.max(1.42, deviceAuraRange(partner, 1), deviceAuraRange(b.type, b.level || 1));
+      if (distTiles > radius + 1e-9) continue;
       const key = `${def.id}:${partner}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -300,33 +310,118 @@ export function cardBuildInfo(item, state, preferredStage = null) {
   };
 }
 
-export function unavailableReason(item, state, preferredStage = null) {
+export function getBuildCardState(item, state, preferredStage = null) {
+  if (!item) return { status: 'limit', label: '未知装置', reason: '未知装置' };
   if (isSeriesTowerType(item.type)) {
     const stage = resolveSeriesStageChoice(state, item.type, preferredStage);
     const targetCost = getSeriesBuildCost(item.type, stage);
     const targetReason = disabledReasonForResource(state, targetCost);
-    if (!targetReason) return '';
+    if (!targetReason) return { status: 'ready', label: '可建造', reason: '' };
     const cheapest = getSeriesBuildCost(item.type, 1);
     const cheapestReason = disabledReasonForResource(state, cheapest);
-    if (cheapestReason) return `最低阶段也造不起：${cheapestReason}`;
-    return targetReason;
+    const reason = cheapestReason ? `最低阶段也造不起：${cheapestReason}` : targetReason;
+    return { status: 'poor', label: targetReason, reason };
   }
   if (item.type === 'blind_box') {
     const info = getBlindBoxUiInfo(state);
-    if (info.freeCharges > 0) return '';
-    if (info.cooldown > 0.05) return `盲盒冷却中（还剩 ${Math.ceil(info.cooldown)}s）`;
-    return disabledReasonForResource(state, info.cost);
+    if (info.freeCharges > 0) {
+      return { status: 'ready', label: `免费可开 x${info.freeCharges}`, reason: '' };
+    }
+    if (info.cooldown > 0.05) {
+      const sec = Math.ceil(info.cooldown);
+      return { status: 'cooldown', label: `冷却 ${sec}s`, reason: `盲盒冷却中（还剩 ${sec}s）` };
+    }
+    const resReason = disabledReasonForResource(state, info.cost);
+    if (resReason) return { status: 'poor', label: resReason, reason: resReason };
+    return { status: 'ready', label: '可建造', reason: '' };
   }
   const def = getBuildDef(item.type);
-  if (!def) return '未知装置';
+  if (!def) return { status: 'limit', label: '未知装置', reason: '未知装置' };
   const count = countBuildings(state, item.type);
-  if (def.maxCount && count >= def.maxCount) return `已达数量上限（${count}/${def.maxCount}）`;
-  return disabledReasonForResource(state, def.buildCost);
+  if (def.maxCount && count >= def.maxCount) {
+    return {
+      status: 'limit',
+      label: `已达上限 ${count}/${def.maxCount}`,
+      reason: `已达数量上限（${count}/${def.maxCount}）`,
+    };
+  }
+  const resReason = disabledReasonForResource(state, def.buildCost);
+  if (resReason) return { status: 'poor', label: resReason, reason: resReason };
+  return { status: 'ready', label: '可建造', reason: '' };
 }
 
-function buildCardHtml(item, state, hotkeyEnabled, selectedStage) {
+export function unavailableReason(item, state, preferredStage = null) {
+  return getBuildCardState(item, state, preferredStage).reason;
+}
+
+export function getItemPreviewRange(item, state, preferredStage = null) {
+  if (!item) return { value: 0, label: '' };
+  if (isSeriesTowerType(item.type)) {
+    const stageNum = resolveSeriesStageChoice(state, item.type, preferredStage);
+    const stage = getSeriesStage(item.type, stageNum);
+    const value = Number(stage?.baseRange) || 0;
+    return { value, label: value > 0 ? '射程' : '' };
+  }
+  if (item.category === 'tower') {
+    const stats = getSpecialStats(item.type, 1);
+    const value = Number(stats?.range) || 0;
+    return { value, label: value > 0 ? '射程' : '' };
+  }
+  if (item.category === 'device') {
+    const stats = getDeviceStats(item.type, 1);
+    const range = Number(stats?.range) || 0;
+    const reveal = Number(stats?.revealRange) || 0;
+    const value = Math.max(range, reveal);
+    return { value, label: value > 0 ? (reveal > range ? '反隐范围' : '作用范围') : '' };
+  }
+  return { value: 0, label: '' };
+}
+
+export function getPlacementPreviewInfo(item, state, preferredStage = null, tile = null) {
+  const targetTile = tile || state?.ui?.hoverTile || state?.ui?.pendingTile || null;
+  const tileSuggestions = targetTile ? getNeighborReactionSuggestions(state, targetTile) : [];
+  if (!item) {
+    return {
+      item: null,
+      info: null,
+      range: { value: 0, label: '' },
+      cardState: null,
+      tile: targetTile,
+      tileSuggestions,
+      matchingReactions: [],
+      potentialReactions: [],
+    };
+  }
+  const info = cardBuildInfo(item, state, preferredStage);
+  const range = getItemPreviewRange(item, state, preferredStage);
+  const cardState = getBuildCardState(item, state, preferredStage);
+  const matchingReactions = tileSuggestions.filter((sug) => sug.buildType === item.type);
+  const potentialReactions = reactionsForBuildingType(item.type);
+  return {
+    item,
+    info,
+    range,
+    cardState,
+    tile: targetTile,
+    tileSuggestions,
+    matchingReactions,
+    potentialReactions,
+  };
+}
+
+function setAttrIf(node, attr, active, value = '1') {
+  if (!node) return;
+  if (active) {
+    if (node.getAttribute(attr) !== String(value)) node.setAttribute(attr, String(value));
+  } else if (node.hasAttribute(attr)) {
+    node.removeAttribute(attr);
+  }
+}
+
+function buildCardHtml(item, state, hotkeyEnabled, selectedStage, contractActive = true) {
   const info = cardBuildInfo(item, state, selectedStage);
-  const reason = unavailableReason(item, state, selectedStage);
+  const cardState = getBuildCardState(item, state, selectedStage);
+  const reason = cardState.reason;
   const tip = reason ? `${reason}｜${info.tip}` : info.tip;
   const isSeries = isSeriesTowerType(item.type);
   const badgeHtml = isSeries
@@ -335,18 +430,24 @@ function buildCardHtml(item, state, hotkeyEnabled, selectedStage) {
   const keyHtml = hotkeyEnabled && item.hotkey
     ? `<span class="build-card__key">${esc(item.hotkey)}</span>`
     : '<span class="build-card__key" hidden></span>';
+  const itemAttr = contractActive ? ` data-build-item="${esc(item.type)}"` : '';
+  const costAttr = contractActive ? ' data-build-cost="1"' : '';
+  const stateAttr = contractActive ? ` data-build-state="${esc(cardState.status)}"` : '';
   return `
     <button type="button" class="build-card${reason ? ' is-poor' : ''}${hotkeyEnabled ? '' : ' no-hotkey'}"
-      data-dock-build="${esc(item.type)}" data-tip="${esc(tip)}" title="${esc(tip)}"
-      style="--card-accent:${esc(info.accent)}" aria-label="${esc(info.name)}，${esc(info.meta)}">
+      data-dock-build="${esc(item.type)}"${itemAttr} data-tip="${esc(tip)}" title="${esc(tip)}"
+      style="--card-accent:${esc(info.accent)}" aria-label="${esc(info.name)}，${esc(info.meta)}，${esc(cardState.label)}">
       <span class="build-card__top">
         <span class="build-card__icon">${icon(info.icon, '', 18)}</span>
+        <span class="build-card__name">${esc(info.name)}</span>
         ${badgeHtml}
         ${keyHtml}
       </span>
-      <span class="build-card__name">${esc(info.name)}</span>
       <span class="build-card__meta">${esc(info.meta)}</span>
-      <span class="build-card__cost">${info.cost && (info.cost.dream || info.cost.reagent) ? costHtml(info.cost) : `<span class="cost cost--free">${item.type === 'blind_box' ? '免费' : '—'}</span>`}</span>
+      <span class="build-card__foot">
+        <span class="build-card__cost"${costAttr}>${info.cost && (info.cost.dream || info.cost.reagent) ? costHtml(info.cost) : `<span class="cost cost--free">${item.type === 'blind_box' ? '免费' : '—'}</span>`}</span>
+        <span class="build-card__state is-${esc(cardState.status)}"${stateAttr}>${esc(cardState.label)}</span>
+      </span>
     </button>`;
 }
 
@@ -376,8 +477,9 @@ function stageRowHtml(seriesType, stage, unlocked, selectedStage, state) {
     </button>`;
 }
 
-function previewHtml(item, state, selectedStage) {
-  if (!item) {
+function previewHtml(item, state, selectedStage, tile = null) {
+  const preview = getPlacementPreviewInfo(item, state, selectedStage, tile);
+  if (!item || !preview.info) {
     const acidLv = getSeriesUnlocked(state, 'acid');
     const oxidLv = getSeriesUnlocked(state, 'oxid');
     const chelateLv = getSeriesUnlocked(state, 'chelate');
@@ -385,57 +487,71 @@ function previewHtml(item, state, selectedStage) {
     const reactions = ((state && state.reactions) || []).length;
     return `
       <div class="dock__preview-head">
-        <span class="dock__preview-kicker">实验台 · 建造抽屉</span>
+        <span class="dock__preview-kicker">放置预览 · 实验台</span>
         <span class="dock__preview-badge">反应 ${reactions}/${REACTIONS.length}</span>
       </div>
       <p class="dock__preview-stats">酸 ${roman(acidLv)} / 氧 ${roman(oxidLv)} / 络 ${roman(chelateLv)} · 已部署 ${count} 座</p>
-      <p class="dock__preview-react">点主卡直接建塔 · 点角标切换系列阶段</p>`;
+      <p class="dock__preview-react">点卡进入放置 · 悬停空格查看射程与反应链</p>`;
   }
-  const info = cardBuildInfo(item, state, selectedStage);
-  const reactions = reactionsForBuildingType(item.type);
-  const reactionText = reactions.length
-    ? reactions.slice(0, 2).map((r) => `${r.name}（${reactionRequiresText(r)}）`).join(' · ')
-    : (isSeriesTowerType(item.type) ? getSeriesMeta(item.type).positioning : '独立运作 · 可受辅助装置光环增幅');
+  const { info, range, matchingReactions, potentialReactions, tile: activeTile } = preview;
+  const rangeBadge = range.value > 0
+    ? `${range.label} ${fmtNum(range.value, 1)}格`
+    : info.typeMeta;
+  const coordText = activeTile && Number.isInteger(activeTile.x) && Number.isInteger(activeTile.y)
+    ? ` (${activeTile.x},${activeTile.y})`
+    : '';
+  let reactionClass = 'dock__preview-react';
+  let reactionText = '';
+  if (matchingReactions.length) {
+    reactionClass += ' is-match';
+    reactionText = `此格触发：${matchingReactions.map((r) => r.reactionName).join(' · ')}`;
+  } else if (activeTile && state?.ui?.buildMode?.type === item.type) {
+    reactionText = potentialReactions.length
+      ? `此格无邻接反应 · 可配 ${potentialReactions.slice(0, 2).map((r) => r.name).join(' / ')}`
+      : '此格可放置 · 独立生效';
+  } else if (potentialReactions.length) {
+    reactionText = `可配：${potentialReactions.slice(0, 2).map((r) => `${r.name}（${reactionRequiresText(r)}）`).join(' · ')}`;
+  } else {
+    reactionText = isSeriesTowerType(item.type) ? getSeriesMeta(item.type).positioning : '独立运作 · 可受辅助光环增幅';
+  }
   return `
     <div class="dock__preview-head" style="--preview-accent:${esc(info.accent)}">
-      <span class="dock__preview-title">${icon(info.icon, '', 14)}<b>${esc(isSeriesTowerType(item.type) ? info.stageName : info.name)}</b></span>
-      <span class="dock__preview-badge">${esc(info.typeMeta)}</span>
+      <span class="dock__preview-title">${icon(info.icon, '', 14)}<b>${esc(isSeriesTowerType(item.type) ? info.stageName : info.name)}${esc(coordText)}</b></span>
+      <span class="dock__preview-badge">${esc(rangeBadge)}</span>
     </div>
     <p class="dock__preview-stats">${esc(info.statsLine || info.tip)}</p>
-    <p class="dock__preview-react">${icon('spark', '', 12)}<span>${esc(reactionText)}</span></p>`;
+    <p class="${reactionClass}">${icon('spark', '', 12)}<span>${esc(reactionText)}</span></p>`;
 }
 
 export function createDock({ onBuild, onCancel, notify, getState }) {
   const el = document.createElement('footer');
   el.className = 'dock';
   el.setAttribute('aria-label', '实验台建造抽屉');
-  const towerCount = CATALOG.filter((item) => item.category === 'tower').length;
-  const deviceCount = CATALOG.filter((item) => item.category === 'device').length;
+  el.setAttribute('data-build-dock', '1');
+  const tabsHtml = MOBILE_DOCK_TABS.map((tab, idx) => {
+    const countLabel = tab.id === 'blindbox' ? 'B' : String(getCatalogBySubCategory(tab.id).length);
+    return `
+      <button type="button" class="dock-tab${idx === 0 ? ' is-active' : ''}"
+        data-dock-tab="${esc(tab.id)}" data-build-tab="${esc(tab.id)}"
+        role="tab" aria-selected="${idx === 0 ? 'true' : 'false'}">
+        <span class="dock-tab__ico">${icon(tab.icon, '', 14)}</span>
+        <span class="dock-tab__label">${esc(tab.label)}</span>
+        <span class="dock-tab__count">${esc(countLabel)}</span>
+      </button>`;
+  }).join('');
   el.innerHTML = `
-    <div class="dock__tabs" role="tablist" aria-label="建造分类">
-      <button type="button" class="dock-tab is-active" data-dock-tab="tower" role="tab" aria-selected="true">
-        <span class="dock-tab__ico">${icon('burst', '', 15)}</span>
-        <span class="dock-tab__label">炮台</span>
-        <span class="dock-tab__count">${towerCount}</span>
-      </button>
-      <button type="button" class="dock-tab" data-dock-tab="device" role="tab" aria-selected="false">
-        <span class="dock-tab__ico">${icon('flask', '', 15)}</span>
-        <span class="dock-tab__label">设备</span>
-        <span class="dock-tab__count">${deviceCount}</span>
-      </button>
-      <button type="button" class="dock-tab" data-dock-tab="blindbox" role="tab" aria-selected="false">
-        <span class="dock-tab__ico">${icon('blind_box', '', 15)}</span>
-        <span class="dock-tab__label">盲盒</span>
-        <span class="dock-tab__count">B</span>
-      </button>
+    <div class="dock__bar">
+      <div class="dock__tabs" role="tablist" aria-label="建造分类">${tabsHtml}</div>
       <div class="dock__mode" hidden data-dock-mode>
         <span class="dock__mode-dot" aria-hidden="true"></span>
         <span data-dock-mode-label>建造中</span>
         <button type="button" class="dock__mode-x" data-dock-cancel aria-label="取消建造" title="取消建造（Esc）">${icon('close', '', 12)}</button>
       </div>
     </div>
-    <div class="dock__cards" data-dock-cards></div>
-    <div class="dock__preview" data-dock-preview></div>
+    <div class="dock__body">
+      <div class="dock__cards" data-dock-cards></div>
+      <div class="dock__preview" data-dock-preview data-build-preview="1"></div>
+    </div>
     <div class="dock-pop paper" data-dock-pop hidden role="dialog" aria-label="选择炮台系列与阶段"></div>`;
 
   const cardsEl = el.querySelector('[data-dock-cards]');
@@ -445,6 +561,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   const popEl = el.querySelector('[data-dock-pop]');
   const previewEl = el.querySelector('[data-dock-preview]');
 
+  let contractActive = true;
   let category = 'tower';
   let state = null;
   let popOpen = false;
@@ -460,6 +577,30 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   const cardRefs = new Map();
   let popRowRefs = [];
   let popSeriesTabRefs = [];
+
+  function applyContractAttrs() {
+    setAttrIf(el, 'data-build-dock', contractActive, '1');
+    setAttrIf(previewEl, 'data-build-preview', contractActive, '1');
+    tabs.forEach((tab) => {
+      setAttrIf(tab, 'data-build-tab', contractActive, tab.getAttribute('data-dock-tab') || '');
+    });
+    cardRefs.forEach((card, type) => {
+      setAttrIf(card, 'data-build-item', contractActive, type);
+      setAttrIf(card.querySelector('.build-card__cost'), 'data-build-cost', contractActive, '1');
+      const stateEl = card.querySelector('.build-card__state');
+      if (stateEl) {
+        const status = stateEl.getAttribute('data-state-code') || 'ready';
+        setAttrIf(stateEl, 'data-build-state', contractActive, status);
+      }
+    });
+  }
+
+  function setContractActive(flag) {
+    const next = Boolean(flag);
+    if (next === contractActive) return;
+    contractActive = next;
+    applyContractAttrs();
+  }
 
   function currentState() {
     const s = typeof getState === 'function' ? getState() : state;
@@ -492,7 +633,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   function makeCard(item, hotkeyEnabled, s) {
     const wrap = document.createElement('div');
     const stageChoice = effectiveStageFor(s, item.type);
-    wrap.innerHTML = buildCardHtml(item, s, hotkeyEnabled, stageChoice).trim();
+    wrap.innerHTML = buildCardHtml(item, s, hotkeyEnabled, stageChoice, contractActive).trim();
     return wrap.firstElementChild;
   }
 
@@ -502,7 +643,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
     builtCategory = category;
     cardsEl.innerHTML = '';
     cardRefs.clear();
-    CATALOG.filter((item) => item.category === category).forEach((item) => {
+    getCatalogBySubCategory(category).forEach((item) => {
       const card = makeCard(item, true, s);
       cardsEl.appendChild(card);
       cardRefs.set(item.type, card);
@@ -517,9 +658,13 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
     const targetType = hoveredType || armedType || null;
     const item = targetType ? CATALOG.find((entry) => entry.type === targetType) || null : null;
     const stageChoice = item ? effectiveStageFor(s, item.type) : null;
+    const hoverTile = (armedType && s?.ui?.hoverTile) ? s.ui.hoverTile : null;
+    const tileKey = hoverTile ? `${hoverTile.x},${hoverTile.y}` : '-';
     const key = [
       item ? item.type : 'summary',
       stageChoice || 0,
+      armedType || '',
+      tileKey,
       getSeriesUnlocked(s, 'acid'),
       getSeriesUnlocked(s, 'oxid'),
       getSeriesUnlocked(s, 'chelate'),
@@ -530,7 +675,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
     ].join('|');
     if (key === lastPreviewKey) return;
     lastPreviewKey = key;
-    previewEl.innerHTML = previewHtml(item, s, stageChoice);
+    previewEl.innerHTML = previewHtml(item, s, stageChoice, hoverTile);
   }
 
   function refreshCards() {
@@ -540,14 +685,18 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
       const card = cardRefs.get(item.type);
       if (!card) return;
       const stageChoice = effectiveStageFor(s, item.type);
-      const reason = unavailableReason(item, s, stageChoice);
+      const cardState = getBuildCardState(item, s, stageChoice);
+      const reason = cardState.reason;
       const info = cardBuildInfo(item, s, stageChoice);
       card.classList.toggle('is-poor', Boolean(reason));
       const tip = reason ? `${reason}｜${info.tip}` : info.tip;
       if (card.getAttribute('data-tip') !== tip) card.setAttribute('data-tip', tip);
       if (card.getAttribute('title') !== tip) card.setAttribute('title', tip);
+      const nextAria = `${info.name}，${info.meta}，${cardState.label}`;
+      if (card.getAttribute('aria-label') !== nextAria) card.setAttribute('aria-label', nextAria);
       card.classList.toggle('is-arming', armedType === item.type);
       card.style.setProperty('--card-accent', info.accent);
+      setAttrIf(card, 'data-build-item', contractActive, item.type);
       const icoEl = card.querySelector('.build-card__icon');
       if (icoEl) {
         const nextIco = icon(info.icon, '', 18);
@@ -564,10 +713,23 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
       if (metaEl && metaEl.textContent !== info.meta) metaEl.textContent = info.meta;
       const costEl = card.querySelector('.build-card__cost');
       if (costEl) {
+        setAttrIf(costEl, 'data-build-cost', contractActive, '1');
         const next = info.cost && (info.cost.dream || info.cost.reagent)
           ? costHtml(info.cost)
           : (item.type === 'blind_box' ? '<span class="cost cost--free">免费</span>' : '');
         if (costEl.innerHTML !== next) costEl.innerHTML = next;
+      }
+      const stateEl = card.querySelector('.build-card__state');
+      if (stateEl) {
+        if (stateEl.textContent !== cardState.label) stateEl.textContent = cardState.label;
+        if (stateEl.getAttribute('data-state-code') !== cardState.status) {
+          stateEl.setAttribute('data-state-code', cardState.status);
+        }
+        setAttrIf(stateEl, 'data-build-state', contractActive, cardState.status);
+        stateEl.classList.toggle('is-ready', cardState.status === 'ready');
+        stateEl.classList.toggle('is-poor', cardState.status === 'poor');
+        stateEl.classList.toggle('is-cooldown', cardState.status === 'cooldown');
+        stateEl.classList.toggle('is-limit', cardState.status === 'limit');
       }
       if (isSeriesTowerType(item.type)) {
         const stageBtn = card.querySelector('[data-dock-series-badge]');
@@ -586,11 +748,14 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   }
 
   function setCategory(next) {
-    if (next !== 'tower' && next !== 'device' && next !== 'blindbox') return;
-    if (next === category) return;
-    category = next;
+    const normalized = next === 'device' ? 'economy' : next;
+    if (!MOBILE_DOCK_TABS.some((t) => t.id === normalized)) return;
+    if (normalized === category) return;
+    category = normalized;
     if (popOpen) closePopover();
     renderCards(true);
+    const activeTab = tabs.find((t) => t.getAttribute('data-dock-tab') === category);
+    activeTab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
   function popoverPosition() {
@@ -755,7 +920,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
     if (kind === 'build') {
       const item = CATALOG.find((entry) => entry.type === value);
       if (!item) return;
-      if (item.category !== category) setCategory(item.category);
+      if (item.subCategory && item.subCategory !== category) setCategory(item.subCategory);
       activate(item);
       return;
     }
@@ -845,7 +1010,10 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
     }
   });
 
-  function update(nextState) {
+  function update(nextState, opts = null) {
+    if (opts && typeof opts.contractActive === 'boolean') {
+      setContractActive(opts.contractActive);
+    }
     state = nextState || state;
     const runKey = state ? `${state.seed}|${state.roomId || ''}|${state.mode || ''}` : '';
     if (runKey && runKey !== lastRunKey) {
@@ -884,7 +1052,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
     if (popOpen) closePopover();
     const item = CATALOG.find((entry) => entry.hotkey === upper);
     if (!item) return false;
-    if (item.category !== category) setCategory(item.category);
+    if (item.subCategory && item.subCategory !== category) setCategory(item.subCategory);
     activate(item);
     return true;
   }
@@ -899,6 +1067,8 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   return {
     el,
     update,
+    setContractActive,
+    setCategory,
     handleHotkey,
     handleEscape,
     closePopover,
@@ -912,12 +1082,15 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
 
 export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous, onClose, notify, getState }) {
   const el = document.createElement('section');
-  el.className = 'mobile-sheet mbuild-sheet';
+  el.className = 'mobile-sheet mbuild-sheet is-half';
   el.hidden = true;
+  el.dataset.sheetSnap = 'half';
   el.setAttribute('role', 'region');
   el.setAttribute('aria-label', '手机建造面板');
+  el.setAttribute('data-build-dock', '1');
   el.innerHTML = `
-    <div class="mobile-sheet__head mbuild-sheet__head">
+    <div class="mobile-sheet__head mbuild-sheet__head" data-ms-head>
+      <span class="mbuild-sheet__handle" aria-hidden="true"></span>
       <div class="mobile-sheet__heading">
         <span class="mobile-sheet__ico">${icon('grid', '', 16)}</span>
         <div class="mobile-sheet__titles">
@@ -929,15 +1102,20 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
         <button type="button" class="btn btn--quiet btn--xs mbuild-cont" data-ms-cont hidden aria-pressed="false">
           ${icon('restart', 'btn__ico', 13)}<span class="btn__label">连续放置</span>
         </button>
+        <button type="button" class="btn btn--quiet btn--xs mbuild-snap-btn" data-ms-snap aria-expanded="false" aria-label="展开全屏抽屉">
+          <span class="btn__label" data-ms-snap-label>展开</span>
+        </button>
         <button type="button" class="iconbtn mobile-sheet__close" data-ms-close aria-label="关闭建造面板">
           ${icon('close', '', 18)}
         </button>
       </div>
     </div>
-    <div class="mbuild-rxn" data-ms-rxn hidden></div>
+    <div class="mbuild-preview" data-ms-preview data-build-preview="1"></div>
     <div class="mbuild-tabs" role="tablist" aria-label="建造细分分类">
       ${MOBILE_DOCK_TABS.map((tab, idx) => `
-        <button type="button" class="mbuild-tab${idx === 0 ? ' is-active' : ''}" data-ms-tab="${esc(tab.id)}" role="tab" aria-selected="${idx === 0 ? 'true' : 'false'}">
+        <button type="button" class="mbuild-tab${idx === 0 ? ' is-active' : ''}"
+          data-ms-tab="${esc(tab.id)}" data-build-tab="${esc(tab.id)}"
+          role="tab" aria-selected="${idx === 0 ? 'true' : 'false'}">
           <span class="mbuild-tab__ico">${icon(tab.icon, '', 14)}</span>
           <span class="mbuild-tab__label">${esc(tab.label)}</span>
         </button>`).join('')}
@@ -945,14 +1123,19 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
     <div class="mbuild-stages" data-ms-stages hidden></div>
     <div class="mbuild-grid" data-ms-grid></div>`;
 
+  const headEl = el.querySelector('[data-ms-head]');
   const titleEl = el.querySelector('[data-ms-title]');
   const subEl = el.querySelector('[data-ms-sub]');
   const contBtn = el.querySelector('[data-ms-cont]');
-  const rxnEl = el.querySelector('[data-ms-rxn]');
+  const snapBtn = el.querySelector('[data-ms-snap]');
+  const snapLabelEl = el.querySelector('[data-ms-snap-label]');
+  const previewEl = el.querySelector('[data-ms-preview]');
   const tabs = Array.from(el.querySelectorAll('[data-ms-tab]'));
   const stagesEl = el.querySelector('[data-ms-stages]');
   const gridEl = el.querySelector('[data-ms-grid]');
 
+  let contractActive = true;
+  let sheetSnap = 'half';
   let activeSub = 'tower';
   let activeSeries = 'acid';
   const selectedStageBySeries = { acid: null, oxid: null, chelate: null };
@@ -964,8 +1147,52 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
   let stageRefs = [];
   let seriesBtnRefs = [];
   let lastStagesStructKey = '';
-  let lastRxnStructKey = '';
+  let lastPreviewStructKey = '';
   let lastHeaderKey = '';
+  let dragStartY = null;
+
+  function applyContractAttrs() {
+    setAttrIf(el, 'data-build-dock', contractActive, '1');
+    setAttrIf(previewEl, 'data-build-preview', contractActive, '1');
+    tabs.forEach((tab) => {
+      setAttrIf(tab, 'data-build-tab', contractActive, tab.getAttribute('data-ms-tab') || '');
+    });
+    for (const ref of cardRefs) {
+      setAttrIf(ref.btn, 'data-build-item', contractActive, ref.item.type);
+      setAttrIf(ref.costEl, 'data-build-cost', contractActive, '1');
+      if (ref.stateEl) {
+        const status = ref.stateEl.getAttribute('data-state-code') || 'ready';
+        setAttrIf(ref.stateEl, 'data-build-state', contractActive, status);
+      }
+    }
+  }
+
+  function setContractActive(flag) {
+    const next = Boolean(flag);
+    if (next === contractActive) return;
+    contractActive = next;
+    applyContractAttrs();
+  }
+
+  function setSnap(next) {
+    const resolved = next === 'full' ? 'full' : 'half';
+    sheetSnap = resolved;
+    el.dataset.sheetSnap = resolved;
+    el.classList.toggle('is-half', resolved === 'half');
+    el.classList.toggle('is-full', resolved === 'full');
+    if (snapBtn) {
+      snapBtn.setAttribute('aria-expanded', resolved === 'full' ? 'true' : 'false');
+      snapBtn.setAttribute('aria-label', resolved === 'full' ? '收起为半开抽屉' : '展开全屏抽屉');
+    }
+    if (snapLabelEl) {
+      snapLabelEl.textContent = resolved === 'full' ? '收半' : '展开';
+    }
+  }
+
+  function scrollActiveTabIntoView() {
+    const activeTab = tabs.find((tab) => tab.getAttribute('data-ms-tab') === activeSub);
+    activeTab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
 
   function currentState() {
     return (typeof getState === 'function' ? getState() : state) || state;
@@ -1001,21 +1228,53 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
       }
     });
 
-    if (rxnEl) {
-      const suggestions = isTileMode ? getNeighborReactionSuggestions(s, pendingTile) : [];
-      const topSuggestions = suggestions.slice(0, 3);
-      const rxnStructKey = topSuggestions.map((sug) => `${sug.buildType}:${sug.reactionName}`).join('|');
-      if (rxnStructKey !== lastRxnStructKey) {
-        lastRxnStructKey = rxnStructKey;
-        if (topSuggestions.length) {
-          rxnEl.hidden = false;
-          rxnEl.innerHTML = `<span class="mbuild-rxn__label">${icon('spark', '', 13)} 邻格可触发</span>` + topSuggestions.map((sug) => `
-            <button type="button" class="mbuild-rxn__chip" data-ms-suggest="${esc(sug.buildType)}" style="--rxn-accent:${esc(sug.accent)}">
-              <b>${esc(sug.buildName)}</b><small>→ ${esc(sug.reactionName)}</small>
-            </button>`).join('');
+    if (previewEl) {
+      const subItems = getCatalogBySubCategory(activeSub);
+      const armedType = s?.ui?.buildMode?.type || null;
+      const focusItem = (armedType && CATALOG.find((entry) => entry.type === armedType))
+        || subItems[0]
+        || null;
+      const focusStage = focusItem && isSeriesTowerType(focusItem.type)
+        ? resolveSeriesStageChoice(s, focusItem.type, selectedStageBySeries[focusItem.type])
+        : null;
+      const preview = getPlacementPreviewInfo(focusItem, s, focusStage, isTileMode ? pendingTile : null);
+      const topSuggestions = preview.tileSuggestions.slice(0, 3);
+      const rangeBadge = preview.range.value > 0
+        ? `${preview.range.label} ${fmtNum(preview.range.value, 1)}格`
+        : (preview.info?.typeMeta || '');
+      const previewStructKey = [
+        isTileMode ? `${pendingTile.x},${pendingTile.y}` : 'arm',
+        focusItem ? focusItem.type : '',
+        focusStage || 0,
+        rangeBadge,
+        topSuggestions.map((sug) => `${sug.buildType}:${sug.reactionName}`).join('|'),
+      ].join('#');
+      if (previewStructKey !== lastPreviewStructKey) {
+        lastPreviewStructKey = previewStructKey;
+        if (isTileMode && topSuggestions.length) {
+          previewEl.innerHTML = `
+            <div class="mbuild-preview__row">
+              <span class="mbuild-rxn__label">${icon('spark', '', 13)} 邻格可触发</span>
+              ${rangeBadge ? `<span class="mbuild-preview__range">${esc(rangeBadge)}</span>` : ''}
+            </div>
+            <div class="mbuild-preview__chips">${topSuggestions.map((sug) => `
+              <button type="button" class="mbuild-rxn__chip" data-ms-suggest="${esc(sug.buildType)}" style="--rxn-accent:${esc(sug.accent)}">
+                <b>${esc(sug.buildName)}</b><small>→ ${esc(sug.reactionName)}</small>
+              </button>`).join('')}
+            </div>`;
         } else {
-          rxnEl.hidden = true;
-          rxnEl.innerHTML = '';
+          const rxnHint = preview.potentialReactions.length
+            ? `可配：${preview.potentialReactions.slice(0, 2).map((r) => r.name).join(' · ')}`
+            : (isTileMode ? `格 (${pendingTile.x}, ${pendingTile.y}) 暂无邻接反应` : '选中设施后点击房间空格放置');
+          const focusName = preview.info
+            ? (isSeriesTowerType(focusItem.type) ? preview.info.stageName : preview.info.name)
+            : '放置预览';
+          previewEl.innerHTML = `
+            <div class="mbuild-preview__row">
+              <span class="mbuild-preview__title">${icon('spark', '', 13)}<b>${esc(focusName)}</b></span>
+              ${rangeBadge ? `<span class="mbuild-preview__range">${esc(rangeBadge)}</span>` : ''}
+            </div>
+            <p class="mbuild-preview__hint">${esc(rxnHint)}</p>`;
         }
       }
     }
@@ -1078,7 +1337,7 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
         cardRefs = [];
         const items = getCatalogBySubCategory(activeSub);
         gridEl.innerHTML = items.map((item) => `
-          <button type="button" class="mbuild-card" data-mbuild-type="${esc(item.type)}"
+          <button type="button" class="mbuild-card" data-mbuild-type="${esc(item.type)}"${contractActive ? ` data-build-item="${esc(item.type)}"` : ''}
             data-reason="" aria-label="${esc(item.name)}">
             <span class="mbuild-card__top">
               <span class="mbuild-card__ico" data-mc-ico></span>
@@ -1087,8 +1346,8 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
             </span>
             <span class="mbuild-card__meta" data-mc-meta></span>
             <span class="mbuild-card__foot">
-              <span class="mbuild-card__cost" data-mc-cost></span>
-              <span class="mbuild-card__reason" data-mc-reason hidden></span>
+              <span class="mbuild-card__cost" data-mc-cost${contractActive ? ' data-build-cost="1"' : ''}></span>
+              <span class="mbuild-card__state" data-mc-state${contractActive ? ' data-build-state="ready"' : ''}></span>
             </span>
           </button>`).join('');
         const nodes = Array.from(gridEl.querySelectorAll('[data-mbuild-type]'));
@@ -1102,7 +1361,7 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
             badgeEl: btn.querySelector('[data-mc-badge]'),
             metaEl: btn.querySelector('[data-mc-meta]'),
             costEl: btn.querySelector('[data-mc-cost]'),
-            reasonEl: btn.querySelector('[data-mc-reason]'),
+            stateEl: btn.querySelector('[data-mc-state]'),
             lastIcon: '',
             lastCostHtml: '',
             lastAccent: '',
@@ -1111,16 +1370,18 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
       }
       const armedType = s?.ui?.buildMode?.type || null;
       for (const ref of cardRefs) {
-        const { item, btn, icoEl, nameEl, badgeEl, metaEl, costEl, reasonEl } = ref;
+        const { item, btn, icoEl, nameEl, badgeEl, metaEl, costEl, stateEl } = ref;
         const isSeries = isSeriesTowerType(item.type);
         const stageChoice = isSeries
           ? resolveSeriesStageChoice(s, item.type, selectedStageBySeries[item.type])
           : null;
         const info = cardBuildInfo(item, s, stageChoice);
-        const reason = unavailableReason(item, s, stageChoice);
+        const cardState = getBuildCardState(item, s, stageChoice);
+        const reason = cardState.reason;
         const title = isSeries ? info.stageName : info.name;
         btn.classList.toggle('is-poor', Boolean(reason));
         btn.classList.toggle('is-arming', armedType === item.type);
+        setAttrIf(btn, 'data-build-item', contractActive, item.type);
         const nextReason = reason || '';
         if (btn.getAttribute('data-reason') !== nextReason) {
           btn.setAttribute('data-reason', nextReason);
@@ -1129,7 +1390,7 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
           ref.lastAccent = info.accent;
           btn.style.setProperty('--card-accent', info.accent);
         }
-        const nextAria = `${title}，${info.meta}`;
+        const nextAria = `${title}，${info.meta}，${cardState.label}`;
         if (btn.getAttribute('aria-label') !== nextAria) btn.setAttribute('aria-label', nextAria);
         if (icoEl && ref.lastIcon !== info.icon) {
           ref.lastIcon = info.icon;
@@ -1143,6 +1404,7 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
         }
         if (metaEl && metaEl.textContent !== info.meta) metaEl.textContent = info.meta;
         if (costEl) {
+          setAttrIf(costEl, 'data-build-cost', contractActive, '1');
           const nextCostHtml = info.cost && (info.cost.dream || info.cost.reagent)
             ? costHtml(info.cost)
             : `<span class="cost cost--free">${item.type === 'blind_box' ? '免费开启' : '—'}</span>`;
@@ -1151,16 +1413,44 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
             costEl.innerHTML = nextCostHtml;
           }
         }
-        if (reasonEl) {
-          reasonEl.hidden = !nextReason;
-          if (nextReason && reasonEl.textContent !== nextReason) reasonEl.textContent = nextReason;
+        if (stateEl) {
+          if (stateEl.textContent !== cardState.label) stateEl.textContent = cardState.label;
+          if (stateEl.getAttribute('data-state-code') !== cardState.status) {
+            stateEl.setAttribute('data-state-code', cardState.status);
+          }
+          setAttrIf(stateEl, 'data-build-state', contractActive, cardState.status);
+          stateEl.classList.toggle('is-ready', cardState.status === 'ready');
+          stateEl.classList.toggle('is-poor', cardState.status === 'poor');
+          stateEl.classList.toggle('is-cooldown', cardState.status === 'cooldown');
+          stateEl.classList.toggle('is-limit', cardState.status === 'limit');
         }
       }
     }
   }
 
+  if (headEl) {
+    headEl.addEventListener('pointerdown', (event) => {
+      if (event.target.closest('button')) return;
+      dragStartY = event.clientY;
+    });
+    headEl.addEventListener('pointerup', (event) => {
+      if (dragStartY === null) return;
+      const dy = event.clientY - dragStartY;
+      dragStartY = null;
+      if (dy < -28) setSnap('full');
+      else if (dy > 28) setSnap('half');
+    });
+    headEl.addEventListener('pointercancel', () => {
+      dragStartY = null;
+    });
+  }
+
   el.addEventListener('click', (event) => {
     const s = currentState();
+    if (event.target.closest('[data-ms-snap]')) {
+      setSnap(sheetSnap === 'half' ? 'full' : 'half');
+      return;
+    }
     if (event.target.closest('[data-ms-close]')) {
       armOpen = false;
       if (typeof onClose === 'function') onClose();
@@ -1178,6 +1468,7 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
       if (nextSub && nextSub !== activeSub) {
         activeSub = nextSub;
         renderContent(s, s?.ui?.pendingTile || null);
+        scrollActiveTabIntoView();
       }
       return;
     }
@@ -1189,6 +1480,7 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
         activeSub = item.subCategory;
         if (isSeriesTowerType(suggestType)) activeSeries = suggestType;
         renderContent(s, s?.ui?.pendingTile || null);
+        scrollActiveTabIntoView();
       }
       return;
     }
@@ -1232,11 +1524,16 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
   });
 
   function openArm(preferredSub) {
+    const s = currentState();
+    const runKey = s ? `${s.seed}|${s.roomId || ''}|${s.mode || ''}` : '';
+    if (runKey) lastRunKey = runKey;
     if (preferredSub && MOBILE_DOCK_TABS.some((t) => t.id === preferredSub)) {
       activeSub = preferredSub;
     }
     armOpen = true;
-    update(currentState());
+    setSnap('half');
+    update(s);
+    scrollActiveTabIntoView();
   }
 
   function closeArm() {
@@ -1246,7 +1543,10 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
     return true;
   }
 
-  function update(nextState) {
+  function update(nextState, opts = null) {
+    if (opts && typeof opts.contractActive === 'boolean') {
+      setContractActive(opts.contractActive);
+    }
     state = nextState || state;
     const s = currentState();
     const runKey = s ? `${s.seed}|${s.roomId || ''}|${s.mode || ''}` : '';
@@ -1258,11 +1558,16 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
       selectedStageBySeries.oxid = null;
       selectedStageBySeries.chelate = null;
       armOpen = false;
+      setSnap('half');
     }
     const pending = s?.ui?.pendingTile || null;
     if (pending) armOpen = false;
+    const wasShown = !el.hidden;
     const shouldShow = Boolean(s?.player?.inBed && (pending || armOpen) && !s?.ui?.selectedBuildingId && !s?.ui?.quickTarget);
     el.hidden = !shouldShow;
+    if (!wasShown && shouldShow) {
+      setSnap('half');
+    }
     if (shouldShow) {
       renderContent(s, pending);
     }
@@ -1272,6 +1577,9 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
     el,
     openArm,
     closeArm,
+    setContractActive,
+    setSnap,
+    getSnap: () => sheetSnap,
     isArmOpen: () => armOpen,
     isOpen: () => !el.hidden,
     update,

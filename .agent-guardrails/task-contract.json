@@ -3,12 +3,10 @@
   "acknowledgedSkips": [],
   "allowedChangeTypes": [],
   "allowedPaths": [
-    "src/content/",
-    "src/tutorial/",
     "src/ui/",
-    "src/app/controller.js",
-    "styles/overlays.css",
+    "styles/",
     "tests/",
+    "docs/PROJECT_STATE.md",
     ".agent-guardrails/"
   ],
   "assumptions": [],
@@ -22,7 +20,7 @@
   "continuityRequirements": [
     "Mention reuse targets and any deliberate continuity break in evidence."
   ],
-  "createdAt": "1797129460873",
+  "createdAt": "1797131403547",
   "dependencyRequirements": [
     "Mention new or upgraded packages, lockfile changes, and dependency impact explicitly."
   ],
@@ -36,16 +34,15 @@
   "expectedPublicSurfaceChanges": [],
   "expectedTestTargets": [],
   "intendedFiles": [
-    "src/content/tutorial-chapters.js",
-    "src/content/index.js",
-    "src/tutorial/steps.js",
-    "src/ui/tutorial.js",
-    "src/ui/overlays.js",
-    "src/ui/index.js",
-    "src/app/controller.js",
-    "styles/overlays.css",
-    "tests/tutorial-content.test.js",
-    "tests/tutorial-ui-contract.test.js"
+    "src/ui/kit.js",
+    "src/ui/dock.js",
+    "src/ui/inspector.js",
+    "src/ui/hud.js",
+    "styles/hud.css",
+    "styles/responsive.css",
+    "tests/build-menu-contract.test.js",
+    "docs/PROJECT_STATE.md",
+    ".agent-guardrails/evidence/current-task.md"
   ],
   "intendedSymbols": [],
   "nfrRequirements": [],
@@ -80,7 +77,7 @@
     ],
     "changedFiles": [],
     "contractSource": "preset-defaults",
-    "createdAt": "1797129460873",
+    "createdAt": "1797131403547",
     "evidencePathSuggested": ".agent-guardrails/evidence/current-task.md",
     "finishCheckHints": [
       "Report the commands you actually ran: npm run check:all",
@@ -116,12 +113,12 @@
     },
     "riskSignals": [],
     "selectedFiles": [],
-    "sessionId": "rust-plan-47405-1797129460873",
-    "taskRequest": "实现新手教程 Phase 2：补全全部 12 章教程纯数据、新建图鉴教程章节页 UI 并接入帮助与图鉴及已读存档持久化",
+    "sessionId": "rust-plan-60493-1797131403547",
+    "taskRequest": "Phase 7 建造菜单翻新（中改+保留抽屉）：统一6分类与信息层级、放置预览、拆除返还、移动端半开/全开两档与唯一元素标识契约",
     "version": 1
   },
   "smallestViableChange": "",
-  "task": "实现新手教程 Phase 2：补全全部 12 章教程纯数据、新建图鉴教程章节页 UI 并接入帮助与图鉴及已读存档持久化",
+  "task": "Phase 7 建造菜单翻新（中改+保留抽屉）：统一6分类与信息层级、放置预览、拆除返还、移动端半开/全开两档与唯一元素标识契约",
   "understandingRequirements": [
     "Explain the main tradeoffs so future maintainers can follow the change."
   ],

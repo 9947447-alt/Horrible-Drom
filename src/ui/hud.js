@@ -434,6 +434,19 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     return Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches);
   }
 
+  function syncBuildContract(s) {
+    const mobile = isMobileUiMode(s);
+    dock.setContractActive(!mobile);
+    mobileBuildSheet.setContractActive(mobile);
+    return mobile;
+  }
+
+  const onViewportResize = () => {
+    syncBuildContract(state);
+  };
+  if (typeof window !== 'undefined') window.addEventListener('resize', onViewportResize);
+  syncBuildContract(state);
+
   function resetJoystick() {
     joyPointerId = null;
     if (refs.joystickZone) refs.joystickZone.classList.remove('is-active');
@@ -1866,14 +1879,15 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     if (refs.joystick) refs.joystick.hidden = !showJoy;
     if (!showJoy && joyPointerId !== null) resetJoystick();
 
+    const mobileMode = syncBuildContract(state);
     if (stageInfo.boarded) {
       paintRoommates(state);
       paintRadio(state);
       paintEvents(state);
       paintFacilities(state);
       paintReactions(state);
-      dock.update(state);
-      mobileBuildSheet.update(state);
+      dock.update(state, { contractActive: !mobileMode });
+      mobileBuildSheet.update(state, { contractActive: mobileMode });
       paintQuickSheet(state, stageInfo);
       paintNmDetailSheet(state);
       paintRadarSheet(state);
@@ -1946,7 +1960,10 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
   }
 
   function destroy() {
-    if (typeof window !== 'undefined') window.removeEventListener('blur', onJoyWindowBlur);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('blur', onJoyWindowBlur);
+      window.removeEventListener('resize', onViewportResize);
+    }
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onJoyVisChange);
     dock.destroy();
   }

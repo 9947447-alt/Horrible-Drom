@@ -12,9 +12,8 @@
   .hd-ui .room-card__tags { display: none; }
   .hd-ui .room-card { padding-top: 10px; padding-bottom: 10px; }
   .hd-ui .room-wrap { gap: 9px; }
-  .hd-ui .hud-left { top: 244px; bottom: 142px; gap: 6px; }
+  .hd-ui .hud-left { top: 244px; bottom: 168px; gap: 6px; }
   .hd-ui .panel--events { min-height: 92px; }
-  .hd-ui .dock__tabs { width: 98px; }
   .hd-ui .screen--daily .room-card__desc { -webkit-line-clamp: 1; line-height: 1.55; }
   .hd-ui .screen--daily .room-card { gap: 3px; }
   .hd-ui .screen--daily .room-spec { padding: 3px 0; }
@@ -28,9 +27,9 @@
   .hd-ui .hud-left { width: 238px; left: 18px; top: 274px; }
   .hd-ui .hud-right { width: 278px; right: 18px; top: 88px; }
   .hd-ui .hud-left, .hd-ui .hud-right { bottom: 160px; }
-  .hd-ui .dock { width: min(1160px, calc(100vw - 580px)); height: 130px; }
-  .hd-ui .dock__preview { display: flex; }
-  .hd-ui .hud-banner, .hd-ui .inspector { bottom: 150px; width: min(740px, calc(100vw - 580px)); }
+  .hd-ui .dock { width: min(1160px, calc(100vw - 580px)); height: 158px; }
+  .hd-ui .dock__preview { display: flex; flex-basis: 252px; }
+  .hd-ui .hud-banner, .hd-ui .inspector { bottom: 174px; width: min(740px, calc(100vw - 580px)); }
   .hd-ui .hud-prep { max-width: calc(100vw - 580px); }
   .hd-ui .hd-toasts { bottom: 162px; }
 }
@@ -46,8 +45,8 @@
   .hd-ui .hud-left { width: 204px; left: 10px; top: 254px; }
   .hd-ui .hud-right { width: 238px; right: 10px; }
   .hd-ui .dock { width: calc(100vw - 470px); }
-  .hd-ui .dock__tabs { width: 92px; }
-  .hd-ui .dock-tab { grid-template-columns: 14px minmax(0, 1fr) auto; gap: 4px; padding: 0 5px; font-size: 12px; }
+  .hd-ui .dock-tab { gap: 4px; padding: 0 7px; font-size: 12px; }
+  .hd-ui .dock__preview { flex-basis: 204px; }
   .hd-ui .hud-banner, .hd-ui .inspector { width: min(620px, calc(100vw - 490px)); }
   .hd-ui .hud-banner { max-width: calc(100vw - 490px); }
   .hd-ui .nm__name small,
@@ -692,7 +691,6 @@
 
 @media (orientation: portrait) and (max-width: 344px) {
   .hd-ui .room-grid { grid-template-columns: 1fr; }
-  .hd-ui .mbuild-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* ── 横屏手机阻止提示与触屏热区 ───────────────────────────────── */

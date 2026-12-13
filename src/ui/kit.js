@@ -596,10 +596,18 @@ export function eventIcon(kind) {
 // ---------- 各类按钮状态 ----------
 
 export function disabledReasonForResource(state, cost) {
+  if (!cost) return '';
   const player = (state && state.player) || {};
   const dream = num(player.dream);
   const reagent = num(player.reagent);
-  if (cost && cost.dream && dream < cost.dream) return `梦能不足：需要 ${fmtInt(cost.dream)}，当前 ${fmtInt(dream)}`;
-  if (cost && cost.reagent && reagent < cost.reagent) return `试剂不足：需要 ${fmtInt(cost.reagent)}，当前 ${fmtInt(reagent)}`;
+  const needDream = num(cost.dream);
+  const needReagent = num(cost.reagent);
+  const missDream = needDream > 0 && dream < needDream ? Math.max(1, Math.ceil(needDream - dream)) : 0;
+  const missReagent = needReagent > 0 && reagent < needReagent ? Math.max(1, Math.ceil(needReagent - reagent)) : 0;
+  if (missDream > 0 && missReagent > 0) {
+    return `缺梦能 ${fmtInt(missDream)} · 缺试剂 ${fmtInt(missReagent)}`;
+  }
+  if (missDream > 0) return `缺梦能 ${fmtInt(missDream)}`;
+  if (missReagent > 0) return `缺试剂 ${fmtInt(missReagent)}`;
   return '';
 }
