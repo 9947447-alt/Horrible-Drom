@@ -14,6 +14,7 @@ import {
   deviceEffectLine, fmtRate, totalDreamIncome, reagentIncome,
 } from './kit.js';
 import { difficultyStats } from './screens.js';
+import { getTutorialChapters, mountTutorialChaptersPanel } from './tutorial.js';
 
 const HELP_TABS = [
   { id: 'nightmares', label: '梦魇图鉴', icon: 'skull' },
@@ -368,7 +369,10 @@ function operationsPanel(ctx) {
           <li><span>盲盒</span><b>按 B 或切换盲盒页签，可开出特殊设施、高阶炮台与补给</b></li>
           <li><span>门体</span><b>气密门可自动缓慢回血；中和池/R 维修/Q 喷淋可应急保门</b></li>
         </ul>
-        ${ctx && typeof ctx.openTutorial === 'function' ? btn({ label: '重新查看首次教程', iconName: 'question', cls: 'btn btn--quiet btn--sm', extra: 'data-help-tutorial="1"' }) : ''}
+        <div class="ops-card__actions">
+          ${btn({ label: '阅读 12 章图鉴教程', iconName: 'mortarboard', cls: 'btn btn--primary btn--sm', extra: 'data-help-open-chapters="1"' })}
+          ${ctx && typeof ctx.openTutorial === 'function' ? btn({ label: '重新查看首次教程', iconName: 'question', cls: 'btn btn--quiet btn--sm', extra: 'data-help-tutorial="1"' }) : ''}
+        </div>
       </section>
     </div>
     <div class="help-note help-note--safety">
@@ -378,6 +382,10 @@ function operationsPanel(ctx) {
 }
 
 function renderHelp(ctx) {
+  const chapters = getTutorialChapters();
+  const initialRead = typeof ctx.getTutorialChaptersRead === 'function' ? ctx.getTutorialChaptersRead() : [];
+  const validReadCount = chapters.filter((c) => initialRead.includes(c.id)).length;
+  let chaptersActive = ctx.tab === 'chapters';
   let activeTab = HELP_TABS.some((tab) => tab.id === ctx.tab) ? ctx.tab : 'nightmares';
   const panels = {
     nightmares: () => `
@@ -387,23 +395,50 @@ function renderHelp(ctx) {
     reactions: reactionsPanel,
     operations: () => operationsPanel(ctx),
   };
-  const tabs = HELP_TABS.map((tab) => `
-    <button type="button" class="help-tab${tab.id === activeTab ? ' is-active' : ''}" role="tab"
-      aria-selected="${tab.id === activeTab ? 'true' : 'false'}" data-help-tab="${tab.id}">
-      ${icon(tab.icon, '', 15)}<span>${esc(tab.label)}</span>
-    </button>`).join('');
+  const tabs = HELP_TABS.map((tab) => {
+    const on = !chaptersActive && tab.id === activeTab;
+    return `
+      <button type="button" class="help-tab${on ? ' is-active' : ''}" role="tab"
+        aria-selected="${on ? 'true' : 'false'}" data-help-tab="${tab.id}">
+        ${icon(tab.icon, '', 15)}<span>${esc(tab.label)}</span>
+      </button>`;
+  }).join('');
   const body = `
-    <div class="help-tabs" role="tablist" aria-label="帮助分类">${tabs}</div>
+    <div class="help-bar">
+      <div class="help-tabs" role="tablist" aria-label="帮助分类">${tabs}</div>
+      <button type="button" class="help-chapters-btn${chaptersActive ? ' is-active' : ''}"
+        data-tutorial-chapters-open="1" aria-pressed="${chaptersActive ? 'true' : 'false'}">
+        ${icon('mortarboard', '', 15)}<span>教程章节</span>
+        <span class="help-chapters-btn__badge mono" data-tut-progress-badge>已读 ${validReadCount}/${chapters.length}</span>
+      </button>
+    </div>
     <div class="help-panels">
-      ${HELP_TABS.map((tab) => `<div class="help-panel${tab.id === activeTab ? ' is-active' : ''}" data-help-panel="${tab.id}" role="tabpanel">${panels[tab.id]()}</div>`).join('')}
+      ${HELP_TABS.map((tab) => `<div class="help-panel${!chaptersActive && tab.id === activeTab ? ' is-active' : ''}" data-help-panel="${tab.id}" role="tabpanel">${panels[tab.id]()}</div>`).join('')}
+      <div class="help-panel help-panel--chapters${chaptersActive ? ' is-active' : ''}" data-tutorial-chapters-panel="1" role="region" aria-label="教程章节"></div>
     </div>`;
   const root = shell({
     kind: 'help', title: '帮助与图鉴', dismissible: true, onDismiss: () => ctx.closeOverlay(),
     panelClass: 'panel--paper panel--help', body,
-    head: headHtml({ kicker: '夜间观察手册 · 非卖品', title: '帮助与图鉴', sub: '梦魇、装置、反应链与操作，一页存档。' }),
+    head: headHtml({ kicker: '夜间观察手册 · 非卖品', title: '帮助与图鉴', sub: '梦魇、装置、反应链、操作与十二章教程，一页存档。' }),
   });
   bindClose(root, ctx);
-  function activate(id) {
+
+  const chaptersBtn = root.querySelector('[data-tutorial-chapters-open]');
+  const chaptersPanel = root.querySelector('[data-tutorial-chapters-panel]');
+  const progressBadge = root.querySelector('[data-tut-progress-badge]');
+
+  const chaptersView = mountTutorialChaptersPanel(chaptersPanel, {
+    chapters,
+    getChaptersRead: ctx.getTutorialChaptersRead,
+    onMarkChapterRead: ctx.markTutorialChapterRead,
+    markActiveOnMount: chaptersActive,
+    onProgressChange: ({ readCount, totalCount }) => {
+      if (progressBadge) progressBadge.textContent = `已读 ${readCount}/${totalCount}`;
+    },
+  });
+
+  function activateTab(id) {
+    chaptersActive = false;
     activeTab = id;
     root.querySelectorAll('[data-help-tab]').forEach((tab) => {
       const on = tab.getAttribute('data-help-tab') === id;
@@ -413,9 +448,38 @@ function renderHelp(ctx) {
     root.querySelectorAll('[data-help-panel]').forEach((panel) => {
       panel.classList.toggle('is-active', panel.getAttribute('data-help-panel') === id);
     });
+    if (chaptersBtn) {
+      chaptersBtn.classList.remove('is-active');
+      chaptersBtn.setAttribute('aria-pressed', 'false');
+    }
+    if (chaptersPanel) chaptersPanel.classList.remove('is-active');
   }
+
+  function activateChapters() {
+    chaptersActive = true;
+    root.querySelectorAll('[data-help-tab]').forEach((tab) => {
+      tab.classList.remove('is-active');
+      tab.setAttribute('aria-selected', 'false');
+    });
+    root.querySelectorAll('[data-help-panel]').forEach((panel) => {
+      panel.classList.remove('is-active');
+    });
+    if (chaptersBtn) {
+      chaptersBtn.classList.add('is-active');
+      chaptersBtn.setAttribute('aria-pressed', 'true');
+    }
+    if (chaptersPanel) chaptersPanel.classList.add('is-active');
+    chaptersView.activate();
+  }
+
   root.querySelectorAll('[data-help-tab]').forEach((tab) => {
-    tab.addEventListener('click', () => activate(tab.getAttribute('data-help-tab')));
+    tab.addEventListener('click', () => activateTab(tab.getAttribute('data-help-tab')));
+  });
+  if (chaptersBtn) {
+    chaptersBtn.addEventListener('click', () => activateChapters());
+  }
+  root.querySelectorAll('[data-help-open-chapters]').forEach((node) => {
+    node.addEventListener('click', () => activateChapters());
   });
   const tutorialBtn = root.querySelector('[data-help-tutorial]');
   if (tutorialBtn && typeof ctx.openTutorial === 'function') {

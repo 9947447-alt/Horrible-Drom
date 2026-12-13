@@ -120,7 +120,7 @@ function recordsKey(state) {
 }
 
 export function createUI(options = {}) {
-  const { root, actions = {}, getSettings, getRecords, autoTutorial = true, autoStyles = true, tutorialKey } = options;
+  const { root, actions = {}, getSettings, getRecords, getTutorial, autoTutorial = true, autoStyles = true, tutorialKey } = options;
   if (!root || typeof root.appendChild !== 'function') {
     throw new Error('createUI: 需要传入 #ui 根容器');
   }
@@ -168,6 +168,7 @@ export function createUI(options = {}) {
     resumeOnClose: false,
     pauseDismissed: false,
     tutorialSeen: readTutorialSeen(doc),
+    chaptersReadFallback: new Set(),
     returnFocus: null,
     hudClock: 0,
     screenClock: 0,
@@ -388,6 +389,27 @@ export function createUI(options = {}) {
     return `${spec.name}|${spec.tab || ''}`;
   }
 
+  function getTutorialChaptersRead() {
+    const merged = new Set(local.chaptersReadFallback);
+    const fromGetter = typeof getTutorial === 'function' ? getTutorial() : null;
+    const source = fromGetter || (local.state && local.state.tutorial) || null;
+    if (source && Array.isArray(source.chaptersRead)) {
+      for (const id of source.chaptersRead) {
+        if (typeof id === 'string' && id) merged.add(id);
+      }
+    }
+    return Array.from(merged);
+  }
+
+  function markTutorialChapterRead(chapterId) {
+    if (typeof chapterId !== 'string' || !chapterId) return getTutorialChaptersRead();
+    local.chaptersReadFallback.add(chapterId);
+    if (actions && typeof actions.markTutorialChapterRead === 'function') {
+      safeCall('markTutorialChapterRead', [chapterId]);
+    }
+    return getTutorialChaptersRead();
+  }
+
   function overlayContext(spec) {
     return {
       state: local.state,
@@ -401,6 +423,9 @@ export function createUI(options = {}) {
       getSettings,
       records: local.state && local.state.records ? local.state.records : (typeof getRecords === 'function' ? getRecords() : null),
       getRecords,
+      getTutorial,
+      getTutorialChaptersRead,
+      markTutorialChapterRead,
     };
   }
 
