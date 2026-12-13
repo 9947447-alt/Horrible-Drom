@@ -8,7 +8,9 @@ import {
 import {
   NIGHTMARES, DIFFICULTIES, CONFIG, TUTORIAL_RUN_CONFIG, ROOMS, FLOORPLAN,
   getRoom, getRoomFloorMeta, isBuildableTile, isNearRoomBed, getDailyPlan,
+  getBuildCost, getBedUpgradeCost, getDoorUpgradeCost, getUpgradeCost,
 } from '../content/index.js';
+import { disabledReasonForResource } from '../ui/kit.js';
 import { createTutorialMachine, TUTORIAL_STATUS } from '../tutorial/state.js';
 import { GUIDED_TUTORIAL_STEPS } from '../tutorial/steps.js';
 import { createTutorialTriggerBridge } from '../tutorial/triggers.js';
@@ -186,7 +188,10 @@ export function createController(canvas, uiRoot) {
   const audio = createAudio(settings);
   const renderer = createRenderer(canvas);
   const guideMachine = createTutorialMachine({ steps: GUIDED_TUTORIAL_STEPS, initial: tutorial });
-  const guideBridge = createTutorialTriggerBridge({ machine: guideMachine });
+  const guideBridge = createTutorialTriggerBridge({
+    machine: guideMachine,
+    resolveResourceReason: disabledReasonForResource,
+  });
 
   function persistTutorialGuide() {
     const snapData = guideMachine.toSaveData();
@@ -206,15 +211,21 @@ export function createController(canvas, uiRoot) {
   }
 
   function notifyGuideAction(action) {
-    if (!state || state.mode !== 'tutorial') return;
+    if (!state) return;
     const res = guideBridge.onAction(action, state);
-    if (res?.advanced) persistTutorialGuide();
+    if (res?.advanced || res?.persisted || res?.hintTriggered) persistTutorialGuide();
   }
 
-  function syncGuideObservation() {
-    if (!state || state.mode !== 'tutorial') return;
+  function syncGuideObservation(dtSec = 0) {
+    if (!state) return;
+    let needPersist = false;
+    if (state.mode !== 'tutorial' && dtSec > 0) {
+      const tickRes = guideBridge.tickHints(dtSec, { paused: Boolean(state.paused) });
+      if (tickRes?.persisted) needPersist = true;
+    }
     const res = guideBridge.observeState(state);
-    if (res?.advanced) persistTutorialGuide();
+    if (res?.advanced || res?.persisted) needPersist = true;
+    if (needPersist) persistTutorialGuide();
   }
 
   function resolveCanvasHighlightRect(regionId, curState) {
@@ -541,6 +552,23 @@ export function createController(canvas, uiRoot) {
       }
       ui?.update(state, 0);
     },
+    dismissTutorialHint(hintId = null) {
+      const res = guideBridge.dismissHint(hintId);
+      if (res?.persisted) persistTutorialGuide();
+      ui?.update(state, 0);
+      return res;
+    },
+    reportBuildBlocked(detail = {}) {
+      if (!detail || typeof detail !== 'object') return;
+      notifyGuideAction({
+        type: 'buildBlocked',
+        buildType: detail.type || null,
+        stage: detail.stage || null,
+        cost: detail.cost || null,
+        reason: detail.reason || '',
+      });
+      ui?.update(state, 0);
+    },
     focusHome(opts) {
       if (state.screen !== 'game') return;
       renderer.focusHome?.(state, opts);
@@ -613,6 +641,12 @@ export function createController(canvas, uiRoot) {
       if (!result || result.ok === false) {
         audio.play('error');
         ui?.notify(result?.error || '这里不能建造。', 'error');
+        const cost = getBuildCost(type, options);
+        const reason = disabledReasonForResource(state, cost);
+        if (reason && /缺|不足/.test(String(result?.error || ''))) {
+          notifyGuideAction({ type: 'build', ok: false, buildType: type, stage: options?.stage, cost, reason });
+        }
+        ui?.update(state, 0);
         return result;
       }
       audio.play('build');
@@ -628,6 +662,12 @@ export function createController(canvas, uiRoot) {
       if (!result || result.ok === false) {
         audio.play('error');
         ui?.notify(result?.error || '这里不能建造。', 'error');
+        const cost = getBuildCost(mode.type, mode);
+        const reason = disabledReasonForResource(state, cost);
+        if (reason && /缺|不足/.test(String(result?.error || ''))) {
+          notifyGuideAction({ type: 'build', ok: false, buildType: mode.type, stage: mode.stage, cost, reason });
+        }
+        ui?.update(state, 0);
         return;
       }
       audio.play('build');
@@ -700,10 +740,17 @@ export function createController(canvas, uiRoot) {
     upgradeSelected() {
       const id = state.ui.selectedBuildingId;
       if (!id) return;
+      const target = (state.buildings || []).find((b) => b && b.id === id) || null;
       const result = engine.upgradeBuilding(state, id);
       if (!result || result.ok === false) {
         audio.play('error');
         ui?.notify(result?.error || '无法升级。', 'error');
+        const cost = target ? getUpgradeCost(target) : null;
+        const reason = cost ? disabledReasonForResource(state, cost) : '';
+        if (reason && /缺|不足/.test(String(result?.error || ''))) {
+          notifyGuideAction({ type: 'upgradeBuilding', ok: false, cost, reason });
+        }
+        ui?.update(state, 0);
         return;
       }
       audio.play('upgrade');
@@ -712,10 +759,17 @@ export function createController(canvas, uiRoot) {
     evolveSelected() {
       const id = state.ui.selectedBuildingId;
       if (!id) return;
+      const target = (state.buildings || []).find((b) => b && b.id === id) || null;
       const result = engine.evolveAcid(state, id);
       if (!result || result.ok === false) {
         audio.play('error');
         ui?.notify(result?.error || '无法进阶。', 'error');
+        const cost = target ? getUpgradeCost(target) : null;
+        const reason = cost ? disabledReasonForResource(state, cost) : '';
+        if (reason && /缺|不足/.test(String(result?.error || ''))) {
+          notifyGuideAction({ type: 'evolveAcid', ok: false, cost, reason });
+        }
+        ui?.update(state, 0);
         return;
       }
       audio.play('upgrade');
@@ -742,7 +796,9 @@ export function createController(canvas, uiRoot) {
         const errMsg = result?.error || '冷凝床暂时无法升级。';
         ui?.notify(errMsg, 'error');
         const reason = /气密门/.test(errMsg) ? 'doorGate' : (/缺|不足/.test(errMsg) ? 'resource' : 'other');
-        notifyGuideAction({ type: 'upgradeBed', ok: false, reason, error: errMsg });
+        const cost = getBedUpgradeCost(state.player?.bedLevel || 1);
+        const resReason = reason === 'resource' && cost ? disabledReasonForResource(state, cost) : reason;
+        notifyGuideAction({ type: 'upgradeBed', ok: false, reason: resReason, cost, error: errMsg });
         ui?.update(state, 0);
         return;
       }
@@ -754,7 +810,14 @@ export function createController(canvas, uiRoot) {
       const result = engine.upgradeDoor(state);
       if (!result || result.ok === false) {
         audio.play('error');
-        ui?.notify(result?.error || '气密门暂时无法升级。', 'error');
+        const errMsg = result?.error || '气密门暂时无法升级。';
+        ui?.notify(errMsg, 'error');
+        const cost = getDoorUpgradeCost(state.player?.doorLevel || 1);
+        const reason = cost ? disabledReasonForResource(state, cost) : '';
+        if (reason && /缺|不足/.test(errMsg)) {
+          notifyGuideAction({ type: 'upgradeDoor', ok: false, cost, reason, error: errMsg });
+        }
+        ui?.update(state, 0);
         return;
       }
       audio.play('upgrade');
@@ -857,6 +920,7 @@ export function createController(canvas, uiRoot) {
     getTutorial: () => tutorial,
     getGuideSnapshot: () => guideMachine.getSnapshot(),
     getGuideSubPhase: () => guideBridge.getSubPhase(),
+    getActiveHint: () => guideBridge.getActiveHint(),
     resolveCanvasRect: resolveCanvasHighlightRect,
   });
 
@@ -914,6 +978,7 @@ export function createController(canvas, uiRoot) {
     pausedByUI = false;
     resultHandled = false;
     lastEventSeen = new Set();
+    guideBridge.reset();
     audio.startNight();
     audio.setPaused(false);
     ui?.update(state, 0);
@@ -1003,7 +1068,7 @@ export function createController(canvas, uiRoot) {
       }
       processEvents();
       detectPhaseEnd();
-      syncGuideObservation();
+      syncGuideObservation(dt);
       if (heldKeys.size > 0 && !canPlayerMove()) {
         clearMoveKeys(false);
       }
@@ -1627,7 +1692,7 @@ export function createController(canvas, uiRoot) {
       for (let i = 0; i < steps; i += 1) engine.step(state, 1 / 60);
       processEvents();
       detectPhaseEnd();
-      syncGuideObservation();
+      syncGuideObservation(seconds);
       ui.update(state, 0);
       return state.nightElapsed;
     },
@@ -1636,7 +1701,16 @@ export function createController(canvas, uiRoot) {
     skipTutorial: actions.skipTutorial,
     skipTutorialStep: actions.skipTutorialStep,
     confirmTutorialStep: actions.confirmTutorialStep,
+    dismissTutorialHint: actions.dismissTutorialHint,
     getTutorialSnapshot: () => guideMachine.getSnapshot(),
+    getActiveHint: () => guideBridge.getActiveHint(),
+    getHintQueue: () => guideBridge.getHintQueue(),
+    tickHints: (dtSec = 0) => {
+      const res = guideBridge.tickHints(dtSec, { paused: Boolean(state?.paused) });
+      if (res?.persisted) persistTutorialGuide();
+      ui?.update(state, 0);
+      return res;
+    },
     setDream(value) {
       state.player.dream = Number(value) || 0;
     },

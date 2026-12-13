@@ -1193,3 +1193,288 @@ export function createTutorialGuideOverlay(options = {}) {
     },
   };
 }
+
+/**
+ * 纯 HTML 渲染：Phase 4 非阻塞上下文提示气泡（复用引导气泡样式与数值注入规则，无 Emoji）。
+ */
+export function renderContextualHintMarkup(hint) {
+  if (!hint || typeof hint !== 'object' || !hint.id) return '';
+  const totalMs = Math.max(1, Number(hint.totalMs) || 5000);
+  const remainingMs = clampVal(
+    hint.remainingMs !== undefined ? Number(hint.remainingMs) : totalMs,
+    0,
+    totalMs,
+  );
+  const pct = clampVal(remainingMs / totalMs, 0, 1);
+
+  return `
+    <header class="guide-bubble__head">
+      <span class="hint-bubble__badge mono" data-hint-badge>${icon('info', '', 13)}<span>局内提示</span></span>
+      <button type="button" class="btn btn--quiet btn--xs" data-hint-dismiss="1" aria-label="关闭提示">关闭</button>
+    </header>
+    <div class="hint-bubble__bar" aria-hidden="true"><i data-hint-bar style="width:${(pct * 100).toFixed(1)}%"></i></div>
+    <h3 class="guide-bubble__title" id="hd-hint-title">${esc(hint.title || '')}</h3>
+    <p class="guide-bubble__body" data-hint-body>${renderInjectedParagraphHtml({ template: hint.template, inject: hint.inject, text: hint.body })}</p>
+    <footer class="guide-bubble__foot">
+      <button type="button" class="btn btn--quiet btn--xs" data-hint-open-chapter="${esc(hint.chapter || 'ch01-goal')}"><span class="btn__label">查看图鉴</span></button>
+      <button type="button" class="btn btn--primary btn--xs" data-hint-dismiss="1"><span class="btn__label">知道了</span></button>
+    </footer>`;
+}
+
+/**
+ * 计算非阻塞上下文提示气泡定位：避开 HUD 顶栏、建造抽屉与档案卡等关键区域，永不溢出视口。
+ */
+export function computeContextualHintPlacement(bubbleSize, viewport, options = {}) {
+  const vw = Math.max(280, Number(viewport?.width) || 1280);
+  const vh = Math.max(320, Number(viewport?.height) || 720);
+  const pad = Math.max(6, Number(options.edgePad ?? 10));
+  const gap = Math.max(8, Number(options.gap ?? 10));
+  const bw = Math.min(vw - pad * 2, Math.max(220, Number(bubbleSize?.width) || 336));
+  const bh = Math.min(vh - pad * 2, Math.max(110, Number(bubbleSize?.height) || 176));
+  const maxLeft = Math.max(pad, vw - bw - pad);
+  const maxTop = Math.max(pad, vh - bh - pad);
+
+  const hudTopRect = normalizeRect(options.hudTopRect);
+  const topSafe = hudTopRect
+    ? Math.max(pad + 6, Math.round(hudTopRect.top + hudTopRect.height + gap))
+    : (vw <= 768 ? pad + 96 : pad + 64);
+
+  const avoidRects = Array.isArray(options.avoidRects)
+    ? options.avoidRects.map((r) => normalizeRect(r)).filter(Boolean)
+    : [];
+
+  const isNarrow = vw <= 768;
+  const centerLeft = Math.round(clampVal((vw - bw) * 0.5, pad, maxLeft));
+
+  const candidates = isNarrow
+    ? [
+        { placement: 'mobile-top-center', left: centerLeft, top: topSafe },
+        ...avoidRects.map((ar, idx) => ({
+          placement: `mobile-above-avoid-${idx}`,
+          left: centerLeft,
+          top: Math.round(ar.top - bh - gap),
+        })),
+        { placement: 'mobile-top-edge', left: centerLeft, top: pad },
+      ]
+    : [
+        { placement: 'top-left', left: pad + 4, top: topSafe },
+        { placement: 'top-center', left: centerLeft, top: topSafe },
+        { placement: 'top-right', left: maxLeft - 4, top: topSafe },
+        { placement: 'bottom-left', left: pad + 4, top: maxTop - 4 },
+        ...avoidRects.map((ar, idx) => ({
+          placement: `above-avoid-${idx}`,
+          left: pad + 4,
+          top: Math.round(ar.top - bh - gap),
+        })),
+        { placement: 'top-edge', left: pad + 4, top: pad },
+      ];
+
+  const insideViewport = (pos) => (
+    pos.left >= pad - 0.5
+    && pos.top >= pad - 0.5
+    && pos.left + bw <= vw - pad + 0.5
+    && pos.top + bh <= vh - pad + 0.5
+  );
+
+  for (const cand of candidates) {
+    const box = { left: cand.left, top: cand.top, width: bw, height: bh };
+    if (!insideViewport(box)) continue;
+    const hitAvoid = avoidRects.some((ar) => rectsOverlap(box, ar, 4));
+    const hitHud = hudTopRect ? rectsOverlap(box, hudTopRect, 2) : false;
+    if (!hitAvoid && !hitHud) {
+      return {
+        left: Math.round(box.left),
+        top: Math.round(box.top),
+        width: Math.round(bw),
+        placement: cand.placement,
+      };
+    }
+  }
+
+  for (const cand of candidates) {
+    const box = { left: cand.left, top: cand.top, width: bw, height: bh };
+    if (!insideViewport(box)) continue;
+    if (!avoidRects.some((ar) => rectsOverlap(box, ar, 2))) {
+      return {
+        left: Math.round(box.left),
+        top: Math.round(box.top),
+        width: Math.round(bw),
+        placement: cand.placement,
+      };
+    }
+  }
+
+  return {
+    left: isNarrow ? centerLeft : Math.round(clampVal(pad + 4, pad, maxLeft)),
+    top: Math.round(clampVal(topSafe, pad, maxTop)),
+    width: Math.round(bw),
+    placement: 'clamped',
+  };
+}
+
+/**
+ * 挂载并更新非阻塞上下文提示气泡层（仅观察触发结果，不阻塞对局也不改变模拟 state）。
+ */
+export function createContextualHintOverlay(options = {}) {
+  const {
+    doc = (typeof document !== 'undefined' ? document : null),
+    resolveRoot,
+    onDismiss,
+    onOpenChapter,
+  } = options;
+  if (!doc || typeof doc.createElement !== 'function') {
+    throw new Error('createContextualHintOverlay: 需要有效的 document');
+  }
+
+  const host = doc.createElement('div');
+  host.className = 'hd-hint-host';
+  host.setAttribute('data-hd-hint', '1');
+  host.hidden = true;
+  if (typeof host.setAttribute === 'function') {
+    try {
+      if (typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover')) {
+        host.setAttribute('popover', 'manual');
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  host.innerHTML = '<section class="guide-bubble hint-bubble" data-hint-bubble role="status" aria-live="polite" aria-labelledby="hd-hint-title"></section>';
+  const bubbleEl = host.querySelector('[data-hint-bubble]');
+
+  let lastMarkupKey = '';
+  let popoverShown = false;
+
+  function showHost() {
+    host.hidden = false;
+    if (!popoverShown && typeof host.showPopover === 'function' && host.getAttribute('popover') === 'manual') {
+      try {
+        host.showPopover();
+        popoverShown = true;
+      } catch {
+        popoverShown = false;
+      }
+    }
+  }
+
+  function hideHost() {
+    if (popoverShown && typeof host.hidePopover === 'function') {
+      try {
+        host.hidePopover();
+      } catch {
+        /* ignore */
+      }
+      popoverShown = false;
+    }
+    host.hidden = true;
+  }
+
+  host.addEventListener('click', (event) => {
+    const target = event?.target;
+    if (!target || typeof target.closest !== 'function') return;
+    const hintId = host.getAttribute('data-hint-id') || null;
+    if (target.closest('[data-hint-dismiss]')) {
+      onDismiss?.(hintId);
+      return;
+    }
+    const openBtn = target.closest('[data-hint-open-chapter]');
+    if (openBtn) {
+      const chapterId = openBtn.getAttribute('data-hint-open-chapter') || 'ch01-goal';
+      onDismiss?.(hintId);
+      onOpenChapter?.(chapterId);
+    }
+  });
+
+  function update({ state, hint, overlayOpen = false } = {}) {
+    const active = Boolean(
+      state
+      && state.screen === 'game'
+      && state.mode !== 'tutorial'
+      && !overlayOpen
+      && hint
+      && hint.id,
+    );
+    if (!active) {
+      lastMarkupKey = '';
+      host.removeAttribute('data-hint-id');
+      hideHost();
+      return;
+    }
+
+    showHost();
+    host.setAttribute('data-hint-id', hint.id);
+    const markupKey = `${hint.id}|${hint.body || ''}`;
+    if (markupKey !== lastMarkupKey) {
+      lastMarkupKey = markupKey;
+      bubbleEl.innerHTML = renderContextualHintMarkup(hint);
+    }
+
+    const totalMs = Math.max(1, Number(hint.totalMs) || 5000);
+    const remainingMs = clampVal(
+      hint.remainingMs !== undefined ? Number(hint.remainingMs) : totalMs,
+      0,
+      totalMs,
+    );
+    const barEl = bubbleEl.querySelector('[data-hint-bar]');
+    if (barEl && barEl.style) {
+      barEl.style.width = `${(clampVal(remainingMs / totalMs, 0, 1) * 100).toFixed(1)}%`;
+    }
+
+    const rootEl = typeof resolveRoot === 'function' ? resolveRoot() : doc;
+    const win = doc.defaultView || (typeof window !== 'undefined' ? window : null);
+    const viewport = {
+      width: win?.innerWidth || 1280,
+      height: win?.innerHeight || 720,
+    };
+
+    const avoidRects = [];
+    let hudTopRect = null;
+    let isFullMobileSheet = false;
+    if (rootEl && typeof rootEl.querySelector === 'function') {
+      const hudTop = measureVisibleElement(rootEl.querySelector('.hud-top'));
+      if (hudTop.visible && hudTop.rect) hudTopRect = hudTop.rect;
+
+      const mSheet = rootEl.querySelector('.mbuild-sheet');
+      if (mSheet && !isHiddenInDom(mSheet)) {
+        isFullMobileSheet = mSheet.dataset?.sheetSnap === 'full';
+        const hit = measureVisibleElement(mSheet);
+        if (hit.visible && hit.rect) avoidRects.push(hit.rect);
+      }
+      for (const sel of [
+        '[data-ref="inspectorSlot"]',
+        '.inspector',
+        '[data-ref="quickSheet"]',
+        '[data-ref="mobileBar"]',
+        '.dock__bar',
+        '[data-build-dock]',
+      ]) {
+        const hit = measureVisibleElement(rootEl.querySelector(sel));
+        if (hit.visible && hit.rect) avoidRects.push(hit.rect);
+      }
+    }
+
+    bubbleEl.classList?.toggle?.('hint-bubble--compact', isFullMobileSheet);
+
+    const bubbleRect = typeof bubbleEl.getBoundingClientRect === 'function'
+      ? bubbleEl.getBoundingClientRect()
+      : null;
+    const bubbleSize = {
+      width: (bubbleRect && bubbleRect.width > 40) ? bubbleRect.width : (viewport.width <= 768 ? Math.min(344, viewport.width - 20) : 340),
+      height: (bubbleRect && bubbleRect.height > 40) ? bubbleRect.height : (isFullMobileSheet ? 148 : 176),
+    };
+    const pos = computeContextualHintPlacement(bubbleSize, viewport, { hudTopRect, avoidRects });
+    bubbleEl.style.left = `${pos.left}px`;
+    bubbleEl.style.top = `${pos.top}px`;
+    bubbleEl.style.width = `${pos.width}px`;
+    bubbleEl.setAttribute('data-placement', pos.placement);
+  }
+
+  return {
+    el: host,
+    update,
+    destroy() {
+      hideHost();
+      host.remove();
+    },
+  };
+}

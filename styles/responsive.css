@@ -757,9 +757,16 @@
   .hd-ui .guide-bubble--compact .guide-bubble__subhint {
     display: none;
   }
-  .hd-ui .guide-bubble .btn {
+  .hd-ui .guide-bubble .btn,
+  .hd-ui .hint-bubble .btn {
     min-height: 44px;
+    min-width: 44px;
     padding: 0 12px;
     font-size: 12px;
+  }
+  .hd-ui .hint-bubble {
+    width: min(350px, calc(100vw - 16px - var(--safe-left) - var(--safe-right)));
+    padding: 10px 12px;
+    gap: 6px;
   }
 }

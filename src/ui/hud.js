@@ -353,7 +353,7 @@ function buildHudSkeleton() {
     </div>`;
 }
 
-export function createHud({ call, notify, openOverlay, togglePause }) {
+export function createHud({ call, notify, openOverlay, togglePause, onBuildBlocked }) {
   const el = document.createElement('div');
   el.className = 'hud';
   el.innerHTML = buildHudSkeleton();
@@ -398,6 +398,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     onCancel: () => {
       if (typeof call === 'function') call('cancelBuild');
     },
+    onBuildBlocked,
   });
   const mobileBuildSheet = createMobileBuildSheet({
     getState: () => state,
@@ -415,6 +416,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       if (state?.ui?.pendingTile) call('clearSelection');
       else update(state);
     },
+    onBuildBlocked,
   });
   const inspector = createInspector({
     notify,
@@ -558,7 +560,16 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
         call('upgradeBed');
         return;
       }
-      if (typeof notify === 'function') notify(node.getAttribute('data-reason') || '当前无法执行', 'warn');
+      const reason = node.getAttribute('data-reason') || '当前无法执行';
+      if (act === 'hud.doorUpgrade' && /缺试剂/.test(reason) && typeof onBuildBlocked === 'function') {
+        const doorLv = Math.max(1, Number(state?.player?.doorLevel) || 1);
+        onBuildBlocked({
+          type: 'door_upgrade',
+          cost: getDoorUpgradeCost(doorLv),
+          reason,
+        });
+      }
+      if (typeof notify === 'function') notify(reason, 'warn');
       return;
     }
     switch (act) {

@@ -2962,6 +2962,9 @@
   .hd-ui:not(.hd-reduce-motion) .guide-bubble {
     transition: left 0.16s ease, top 0.16s ease;
   }
+  .hd-ui:not(.hd-reduce-motion) .hint-bubble {
+    transition: left 0.16s ease, top 0.16s ease;
+  }
 }
 
 /* ── Phase 3：交互式新手引导高亮与气泡 ───────────────────────── */
@@ -3113,8 +3116,63 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hd-ui .guide-spotlight,
-  .hd-ui .guide-bubble {
+  .hd-ui .guide-bubble,
+  .hd-ui .hint-bubble {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ── Phase 4：局内上下文提示气泡（L3 非阻塞） ─────────────────── */
+
+.hd-ui .hd-hint-host,
+.hd-ui .hd-hint-host[popover] {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+  z-index: 45;
+  pointer-events: none;
+}
+
+.hd-ui .hint-bubble {
+  border-color: rgba(94, 242, 214, 0.82);
+}
+
+.hd-ui .hint-bubble__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aqua);
+  letter-spacing: 0.4px;
+}
+
+.hd-ui .hint-bubble__bar {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+
+.hd-ui .hint-bubble__bar > i {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--aqua);
+}
+
+.hd-ui .hint-bubble--compact {
+  padding: 8px 10px;
+  gap: 5px;
 }

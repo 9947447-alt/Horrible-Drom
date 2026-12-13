@@ -14,9 +14,11 @@ import {
   renderTemplate,
   getBedUpgradeCost,
   getDoorUpgradeCost,
+  getDoorRepairCost,
   getDeviceDef,
   getDeviceStats,
   getSeriesMeta,
+  getBuildingSellRefund,
 } from '../content/index.js';
 
 export { renderTemplate };
@@ -403,4 +405,156 @@ export function getNextGuidedStep(stepId) {
   const index = getGuidedStepIndex(stepId);
   if (index < 0 || index + 1 >= GUIDED_TUTORIAL_STEPS.length) return null;
   return GUIDED_TUTORIAL_STEPS[index + 1];
+}
+
+// Phase 4：局内上下文提示（L3）纯数据定义与内容注入（每条仅在首次发生时触发，跨局持久化不再重复）。
+export const HINT_AUTO_DISMISS_MS = 5000;
+
+export const CONTEXTUAL_HINT_IDS = Object.freeze([
+  'hint.door.firstHit',
+  'hint.reagent.shortage',
+  'hint.nightmare.retreat',
+  'hint.bed.gateBlocked',
+  'hint.blindbox.firstOpen',
+  'hint.secondary.incoming',
+]);
+
+const neutralizerDef = getDeviceDef('neutralizer');
+const repairBotDef = getDeviceDef('repair_bot');
+const sampleBlindBoxRefund = getBuildingSellRefund({
+  type: 'blind_box',
+  blindBoxPaidDream: CONFIG.blindBox.baseCost,
+});
+const defaultRepairCostSample = getDoorRepairCost(
+  1,
+  Math.round(CONFIG.nightmare.baseDamage),
+  CONFIG.door.hp[1],
+);
+
+export function formatSellRefundSummary(refund) {
+  const dream = Math.max(0, Math.floor(Number(refund?.dream) || 0));
+  const reagent = Math.max(0, Math.floor(Number(refund?.reagent) || 0));
+  if (dream > 0 && reagent > 0) return `${dream} 梦能、${reagent} 试剂`;
+  if (reagent > 0) return `${reagent} 试剂`;
+  return `${dream} 梦能`;
+}
+
+function createContextualHint({ id, priority, chapter, title, template, inject = {} }) {
+  return {
+    id,
+    priority,
+    chapter,
+    title,
+    template,
+    inject: { ...inject },
+    body: renderTemplate(template, inject),
+  };
+}
+
+export const CONTEXTUAL_HINTS = deepFreeze([
+  createContextualHint({
+    id: 'hint.door.firstHit',
+    priority: 1,
+    chapter: 'ch04-door',
+    title: '气密门首次受击',
+    template: '按 R 可手动补门（当前修门约 {repairCost} 梦能，最低 {repairMinCost} 梦能），或建{neutralizerName}、{repairBotName}稳住耐久。脱战 {regenIdleDelay} 秒后门体还会自动回血，避免空耗。',
+    inject: {
+      repairCost: defaultRepairCostSample,
+      repairMinCost: CONFIG.repair.minCost,
+      neutralizerName: neutralizerDef.name,
+      repairBotName: repairBotDef.name,
+      regenIdleDelay: CONFIG.door.regenIdleDelay,
+    },
+  }),
+  createContextualHint({
+    id: 'hint.reagent.shortage',
+    priority: 2,
+    chapter: 'ch03-economy',
+    title: '试剂不足受阻',
+    template: '当前建造因试剂受阻（{shortageReason}），开局试剂为 {startingReagent} 且不会自动增长。先建{analyzerName}（{analyzerCostDream} 梦能，每秒产 {analyzerRateLv1} 试剂）补齐产能后再建。',
+    inject: {
+      shortageReason: `缺试剂 ${catalystDef.buildCost.reagent}`,
+      startingReagent: CONFIG.startingReagent,
+      analyzerName: analyzerDef.name,
+      analyzerCostDream: analyzerDef.buildCost.dream,
+      analyzerRateLv1: analyzerLv1.reagentPerSec,
+    },
+  }),
+  createContextualHint({
+    id: 'hint.nightmare.retreat',
+    priority: 3,
+    chapter: 'ch09-nightmares',
+    title: '梦魇首次回巢',
+    template: '梦魇残血回巢将持续 {retreatDuration} 秒并尝试回血至 {retreatHealTargetPct}%。进阶{sulfuricName}可使回血效率降低 {burnHealReductionPct}%，趁其回血冷却 {retreatCooldown} 秒窗口补足火力追击。',
+    inject: {
+      retreatDuration: CONFIG.nightmare.retreatDuration,
+      retreatHealTargetPct: Math.round(CONFIG.nightmare.retreatHealTargetPct * 100),
+      sulfuricName: sulfuricStage.name,
+      burnHealReductionPct: Math.round(CONFIG.nightmare.burnHealReduction * 100),
+      retreatCooldown: CONFIG.nightmare.retreatCooldown,
+    },
+  }),
+  createContextualHint({
+    id: 'hint.bed.gateBlocked',
+    priority: 4,
+    chapter: 'ch03-economy',
+    title: '升床触发门级门槛',
+    template: '冷凝床升至第 {targetBedLevel} 级前，气密门须先达到 {requiredDoorLevel} 级（当前 {currentDoorLevel} 级）。按先升门再升床的顺序推进，防线与经济才能同步解锁。',
+    inject: {
+      targetBedLevel: firstBedReagentLevel,
+      requiredDoorLevel: bedDoorGateAtReagent,
+      currentDoorLevel: 1,
+    },
+  }),
+  createContextualHint({
+    id: 'hint.blindbox.firstOpen',
+    priority: 5,
+    chapter: 'ch08-blindbox',
+    title: '盲盒设施可拆除返还',
+    template: '若开出不合用的设施，选中后拆除可返还 {refundSummary}（常规装置返还 {sellRefundPct}% 成本）。及时腾出格子换主力设备，避免占位拖慢节奏。',
+    inject: {
+      refundSummary: formatSellRefundSummary(sampleBlindBoxRefund),
+      sellRefundPct: Math.round(CONFIG.sellRefund * 100),
+    },
+  }),
+  createContextualHint({
+    id: 'hint.secondary.incoming',
+    priority: 6,
+    chapter: 'ch11-difficulty',
+    title: '次魇即将现身',
+    template: '第二只梦魇将在 {remainingSec} 秒后现身（本难度第 {secondaryAt} 秒刷出）。趁最后窗口补齐炮台火力并把气密门修满或升一级，避免双线承压。',
+    inject: {
+      remainingSec: TUTORIAL_RUN_CONFIG.secondaryWarnBefore,
+      secondaryAt: DIFFICULTIES.nightmare.secondaryAt,
+    },
+  }),
+]);
+
+const CONTEXTUAL_HINT_MAP = new Map(CONTEXTUAL_HINTS.map((hint) => [hint.id, hint]));
+
+export function getContextualHint(hintId) {
+  if (typeof hintId !== 'string') return null;
+  return CONTEXTUAL_HINT_MAP.get(hintId) || null;
+}
+
+export function buildContextualHint(hintId, injectOverrides = {}) {
+  const base = getContextualHint(hintId);
+  if (!base) return null;
+  const inject = { ...base.inject };
+  if (injectOverrides && typeof injectOverrides === 'object') {
+    for (const [key, value] of Object.entries(injectOverrides)) {
+      if (value !== undefined && value !== null && Object.prototype.hasOwnProperty.call(inject, key)) {
+        inject[key] = value;
+      }
+    }
+  }
+  return {
+    id: base.id,
+    priority: base.priority,
+    chapter: base.chapter,
+    title: base.title,
+    template: base.template,
+    inject,
+    body: renderTemplate(base.template, inject),
+  };
 }

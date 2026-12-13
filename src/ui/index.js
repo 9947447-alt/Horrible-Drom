@@ -26,7 +26,7 @@ import { mergeSettings, isPlayerBoarded } from './kit.js';
 import { createMenuScreen, createRoomScreen } from './screens.js';
 import { createHud } from './hud.js';
 import { renderOverlay } from './overlays.js';
-import { createTutorialGuideOverlay } from './tutorial.js';
+import { createTutorialGuideOverlay, createContextualHintOverlay } from './tutorial.js';
 
 const STYLE_URL = new URL('../../styles/main.css', import.meta.url).href;
 
@@ -129,6 +129,7 @@ export function createUI(options = {}) {
     getTutorial,
     getGuideSnapshot,
     getGuideSubPhase,
+    getActiveHint,
     resolveCanvasRect,
     autoTutorial = true,
     autoStyles = true,
@@ -206,6 +207,18 @@ export function createUI(options = {}) {
     onOpenChapters: (chapterId) => openOverlay('help', chapterId ? `chapters:${chapterId}` : 'chapters'),
   });
   wrap.appendChild(guideOverlay.el);
+
+  const hintOverlay = createContextualHintOverlay({
+    doc,
+    resolveRoot: () => wrap,
+    onDismiss: (hintId) => {
+      if (typeof actions?.dismissTutorialHint === 'function') {
+        safeCall('dismissTutorialHint', [hintId]);
+      }
+    },
+    onOpenChapter: (chapterId) => openOverlay('help', chapterId ? `chapters:${chapterId}` : 'chapters'),
+  });
+  wrap.appendChild(hintOverlay.el);
 
   // ---------- 通用 ----------
   function safeCall(name, args = []) {
@@ -328,6 +341,11 @@ export function createUI(options = {}) {
           notify,
           openOverlay,
           togglePause,
+          onBuildBlocked: (detail) => {
+            if (typeof actions?.reportBuildBlocked === 'function') {
+              safeCall('reportBuildBlocked', [detail]);
+            }
+          },
         });
         local.view = view;
       }
@@ -762,11 +780,18 @@ export function createUI(options = {}) {
     renderOverlayNow(false);
     const guideSnap = typeof getGuideSnapshot === 'function' ? getGuideSnapshot() : null;
     const guideSubPhase = typeof getGuideSubPhase === 'function' ? getGuideSubPhase() : null;
+    const overlayOpen = Boolean(local.overlay || overlayAutoSpec(nextState));
     guideOverlay.update({
       state: nextState,
       snapshot: guideSnap,
       subPhase: guideSubPhase,
-      overlayOpen: Boolean(local.overlay || overlayAutoSpec(nextState)),
+      overlayOpen,
+    });
+    const activeHint = typeof getActiveHint === 'function' ? getActiveHint() : null;
+    hintOverlay.update({
+      state: nextState,
+      hint: activeHint,
+      overlayOpen,
     });
     hideBoot();
   }
@@ -781,6 +806,7 @@ export function createUI(options = {}) {
       local.destroyed = true;
       doc.removeEventListener('keydown', onKeyDown);
       guideOverlay.destroy?.();
+      hintOverlay.destroy?.();
       clearScreen();
       timers.forEach((timer) => clearTimeout(timer));
       timers.clear();

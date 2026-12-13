@@ -3,20 +3,19 @@
   "acknowledgedSkips": [],
   "allowedChangeTypes": [],
   "allowedPaths": [
-    "src/content/",
-    "src/game/",
+    "docs/tutorial/",
     "src/tutorial/",
     "src/ui/",
     "src/app/",
     "styles/",
     "tests/",
-    "tools/check-production.mjs",
+    "tests/e2e/",
     "docs/",
-    "shots/phase3/",
-    ".agent-guardrails/"
+    ".agent-guardrails/evidence/"
   ],
   "assumptions": [],
   "autoFilledFields": [
+    "allowed paths",
     "security requirements",
     "dependency requirements",
     "performance requirements",
@@ -26,7 +25,7 @@
   "continuityRequirements": [
     "Mention reuse targets and any deliberate continuity break in evidence."
   ],
-  "createdAt": "1797142013320",
+  "createdAt": "1797143697588",
   "dependencyRequirements": [
     "Mention new or upgraded packages, lockfile changes, and dependency impact explicitly."
   ],
@@ -40,31 +39,19 @@
   "expectedPublicSurfaceChanges": [],
   "expectedTestTargets": [],
   "intendedFiles": [
-    "src/content/config.js",
-    "src/content/index.js",
-    "src/game/state.js",
-    "src/game/pressure.js",
-    "src/game/nightmare.js",
-    "src/game/economy.js",
-    "src/game/devices.js",
-    "src/game/roommates.js",
-    "src/game/result.js",
+    "docs/tutorial/PHASE4-PROMPT.md",
     "src/tutorial/steps.js",
     "src/tutorial/triggers.js",
     "src/ui/tutorial.js",
-    "src/ui/index.js",
-    "src/ui/screens.js",
-    "src/ui/overlays.js",
+    "src/ui/dock.js",
     "src/ui/hud.js",
-    "src/ui/kit.js",
+    "src/ui/index.js",
     "src/app/controller.js",
     "styles/hud.css",
     "styles/responsive.css",
-    "tools/check-production.mjs",
-    "tests/tutorial-phase3.test.js",
-    "tests/e2e/tutorial-phase3.test.js",
+    "tests/tutorial-phase4.test.js",
+    "tests/e2e/tutorial-phase4.test.js",
     "docs/PROJECT_STATE.md",
-    "docs/tutorial/PHASE3-PROMPT.md",
     ".agent-guardrails/evidence/current-task.md"
   ],
   "intendedSymbols": [],
@@ -83,7 +70,7 @@
   ],
   "requiresReviewNotes": false,
   "riskJustification": "",
-  "riskLevel": "standard",
+  "riskLevel": "high",
   "rollbackNotes": "",
   "schemaVersion": 3,
   "securityRequirements": [
@@ -92,6 +79,7 @@
   "session": {
     "archaeologyNotes": [],
     "autoFilledFields": [
+      "allowed paths",
       "security requirements",
       "dependency requirements",
       "performance requirements",
@@ -100,7 +88,7 @@
     ],
     "changedFiles": [],
     "contractSource": "preset-defaults",
-    "createdAt": "1797142013320",
+    "createdAt": "1797143697588",
     "evidencePathSuggested": ".agent-guardrails/evidence/current-task.md",
     "finishCheckHints": [
       "Report the commands you actually ran: npm run check:all",
@@ -111,6 +99,7 @@
       "Implement the smallest change that fits the contract.",
       "Run required commands: npm run check:all",
       "Update evidence: .agent-guardrails/evidence/current-task.md",
+      "Capture review-oriented notes before finishing.",
       "Run npx agent-guardrails check --review before completing the task."
     ],
     "repoRoot": "/Users/a0000/Developer/Horrible-Drom-tutorial",
@@ -136,12 +125,12 @@
     },
     "riskSignals": [],
     "selectedFiles": [],
-    "sessionId": "rust-plan-9569-1797142013320",
-    "taskRequest": "Phase 3 交互式引导实战：任务链引擎、只读触发器、双视口高亮气泡 UI 与脚本教程局参数",
+    "sessionId": "rust-plan-24647-1797143697588",
+    "taskRequest": "Phase 4 局内上下文提示与存档进度（L3）",
     "version": 1
   },
   "smallestViableChange": "",
-  "task": "Phase 3 交互式引导实战：任务链引擎、只读触发器、双视口高亮气泡 UI 与脚本教程局参数",
+  "task": "Phase 4 局内上下文提示与存档进度（L3）",
   "understandingRequirements": [
     "Explain the main tradeoffs so future maintainers can follow the change."
   ],

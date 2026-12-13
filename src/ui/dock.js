@@ -4,7 +4,7 @@
 import {
   CONFIG, TOWER_SERIES, ACID_STAGES, SPECIAL_TOWERS, DEVICES, BLIND_BOX_DEF, REACTIONS,
   isSeriesTowerType, getSeriesMeta, getSeriesStages, getSeriesStage, getSeriesBuildCost, getSeriesUnlocked,
-  getBuildDef, getSpecialDef, getSpecialStats, getSpecialUpgradeCost,
+  getBuildDef, getBuildCost, getSpecialDef, getSpecialStats, getSpecialUpgradeCost,
   getDeviceDef, getDeviceStats, getDeviceUpgradeCost, getBlindBoxCost,
   getRoom, getRoomFloorMeta, roman,
 } from '../content/index.js';
@@ -527,7 +527,7 @@ function previewHtml(item, state, selectedStage, tile = null) {
     <p class="${reactionClass}">${icon('spark', '', 12)}<span>${esc(reactionText)}</span></p>`;
 }
 
-export function createDock({ onBuild, onCancel, notify, getState }) {
+export function createDock({ onBuild, onCancel, onBuildBlocked, notify, getState }) {
   const el = document.createElement('footer');
   el.className = 'dock';
   el.setAttribute('aria-label', '实验台建造抽屉');
@@ -891,6 +891,14 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
       const stage = effectiveStageFor(s, item.type);
       const reason = unavailableReason(item, s, stage);
       if (reason) {
+        if (/缺(?:梦能|试剂)/.test(reason) && typeof onBuildBlocked === 'function') {
+          onBuildBlocked({
+            type: item.type,
+            stage,
+            cost: getSeriesBuildCost(item.type, stage),
+            reason,
+          });
+        }
         if (typeof notify === 'function') notify(`${getSeriesStage(item.type, stage).name}：${reason}`, 'warn');
         return;
       }
@@ -899,6 +907,15 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
     }
     const reason = unavailableReason(item, s, null);
     if (reason) {
+      if (/缺(?:梦能|试剂)/.test(reason) && typeof onBuildBlocked === 'function') {
+        const cost = item.type === 'blind_box' ? getBlindBoxUiInfo(s).cost : getBuildCost(item.type);
+        onBuildBlocked({
+          type: item.type,
+          stage: null,
+          cost,
+          reason,
+        });
+      }
       if (typeof notify === 'function') notify(`${item.name}：${reason}`, 'warn');
       return;
     }
@@ -940,6 +957,14 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
       const cost = getSeriesBuildCost(popSeries, stage);
       const reason = disabledReasonForResource(s, cost);
       if (reason) {
+        if (/缺(?:梦能|试剂)/.test(reason) && typeof onBuildBlocked === 'function') {
+          onBuildBlocked({
+            type: popSeries,
+            stage,
+            cost,
+            reason,
+          });
+        }
         if (typeof notify === 'function') notify(`${getSeriesStage(popSeries, stage).name}：${reason}`, 'warn');
         refreshCards();
         refreshPopover();
@@ -1084,7 +1109,7 @@ export function createDock({ onBuild, onCancel, notify, getState }) {
   };
 }
 
-export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous, onClose, notify, getState }) {
+export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous, onClose, onBuildBlocked, notify, getState }) {
   const el = document.createElement('section');
   el.className = 'mobile-sheet mbuild-sheet is-half';
   el.hidden = true;
@@ -1509,6 +1534,15 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
       const type = card.getAttribute('data-mbuild-type');
       const reason = card.getAttribute('data-reason');
       if (reason) {
+        if (/缺(?:梦能|试剂)/.test(reason) && typeof onBuildBlocked === 'function') {
+          const stage = isSeriesTowerType(type)
+            ? resolveSeriesStageChoice(s, type, selectedStageBySeries[type])
+            : null;
+          const cost = type === 'blind_box'
+            ? getBlindBoxUiInfo(s).cost
+            : (isSeriesTowerType(type) ? getSeriesBuildCost(type, stage) : getBuildCost(type));
+          onBuildBlocked({ type, stage, cost, reason });
+        }
         if (typeof notify === 'function') notify(reason, 'warn');
         return;
       }
