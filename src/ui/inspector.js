@@ -1,7 +1,7 @@
 // 实验装置档案卡（建筑检查面板）：展示选中装置的属性、反应链激活状态、升级/研究费用与拆除返还。
 // 悬浮于建造抽屉上方，高度受控，不遮住屏幕中央 25%–75% × 30%–70%。
 
-import { getBuildDef, getSpecialFacilityDef, getUpgradeCost } from '../content/index.js';
+import { getBuildDef, getSpecialFacilityDef, getUpgradeCost, isSeriesTowerType } from '../content/index.js';
 import { icon } from './icons.js';
 import {
   esc, num, buildingName, buildingLevelLabel, buildingIconName, buildingAccent,
@@ -150,7 +150,7 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
     if (!vm) return;
     el.hidden = false;
     el.style.setProperty('--insp-accent', vm.accent);
-    const isEvolved = b.type === 'acid' && b.level >= 3 && b.stage < 6;
+    const isEvolved = isSeriesTowerType(b.type) && b.level >= 3 && b.stage < 6;
 
     const statusChips = [
       vm.rarityLabel ? `<span class="mini-chip mini-chip--rarity" style="--rarity-accent:${esc(vm.accent)}" data-tip="特殊设施 · 不可直接购买，仅随机起始或盲盒开出">${esc(vm.rarityLabel)}</span>` : '',
@@ -184,7 +184,7 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
           <span class="inspector__icon">${icon(vm.iconName, '', 19)}</span>
           <b class="inspector__name">${esc(vm.name)}</b>
           <span class="inspector__level">${esc(vm.levelLabel)}</span>
-          ${b.type === 'acid' ? pips(b.level, 3, 'pips--sm') : ''}
+          ${isSeriesTowerType(b.type) ? pips(b.level, 3, 'pips--sm') : ''}
           ${tileBadge}
           ${statusChips}
         </div>

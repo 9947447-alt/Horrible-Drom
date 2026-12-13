@@ -71,7 +71,7 @@ test('AI 室友会自主建炮台、升级床位与气密门，且房间格合�
   for (const rm of s1.roommates) {
     assert.ok(Array.isArray(rm.buildings) && rm.buildings.length >= 2, `${rm.name} 应至少拥有 2 座建筑`);
     const turrets = rm.buildings.filter(
-      (b) => b.type === 'acid' || b.type === 'chlorate' || b.type === 'benzene',
+      (b) => ['acid', 'oxid', 'chelate', 'cryo_turret', 'tesla_coil'].includes(b.type),
     );
     assert.ok(turrets.length >= 1, `${rm.name}（${rm.roomId}）应至少建造 1 座炮台`);
 
@@ -109,7 +109,7 @@ test('v3 走廊开局：AI 室友抢房上床后也会建炮台与升级床门',
   const turretsTotal = state.roommates.reduce(
     (sum, rm) =>
       sum +
-      (rm.buildings || []).filter((b) => b.type === 'acid' || b.type === 'chlorate' || b.type === 'benzene')
+      (rm.buildings || []).filter((b) => ['acid', 'oxid', 'chelate', 'cryo_turret', 'tesla_coil'].includes(b.type))
         .length,
     0,
   );

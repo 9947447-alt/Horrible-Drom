@@ -5,9 +5,13 @@ import {
   getBuildDef,
   getBuildCost,
   getBuildingLabel,
+  getSeriesMeta,
+  getSeriesUnlocked,
   getSpecialFacilityDef,
   getUpgradeCost,
+  isSeriesTowerType,
   isSpecialFacilityType,
+  setSeriesUnlocked,
 } from '../content/index.js';
 import { getInternals, nextBuildingId } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
@@ -44,7 +48,7 @@ export function buildStarterBuilding(room, rolledStarter = null) {
     starter: true, // 旧字段兼容别名
     invested: { dream: cost.dream || 0, reagent: cost.reagent || 0 },
   };
-  if (starter.type === 'acid') building.stage = starter.stage || 1;
+  if (isSeriesTowerType(starter.type)) building.stage = starter.stage || 1;
   return building;
 }
 
@@ -56,9 +60,10 @@ export function getBuildLimit(state, type) {
   return { current, max };
 }
 
-export function getAvailableAcidStages(state) {
+export function getAvailableAcidStages(state, type = 'acid') {
+  const unlocked = getSeriesUnlocked(state, type);
   const stages = [];
-  for (let stage = 1; stage <= Math.max(1, state.acidUnlocked); stage += 1) stages.push(stage);
+  for (let stage = 1; stage <= unlocked; stage += 1) stages.push(stage);
   return stages;
 }
 
@@ -96,13 +101,15 @@ export function checkBuild(state, type, options = {}, tile) {
   }
 
   let stage = 1;
-  if (type === 'acid') {
-    stage = opts.stage ?? state.acidUnlocked;
-    if (!Number.isInteger(stage) || stage < 1 || stage > CONFIG.acid.maxStage) {
-      return { ok: false, error: '非法的酸系阶段' };
+  if (isSeriesTowerType(type)) {
+    const unlocked = getSeriesUnlocked(state, type);
+    const meta = getSeriesMeta(type);
+    stage = opts.stage ?? unlocked;
+    if (!Number.isInteger(stage) || stage < 1 || stage > meta.stages.length) {
+      return { ok: false, error: `非法的${meta.label}阶段` };
     }
-    if (stage > state.acidUnlocked) {
-      return { ok: false, error: `酸系第 ${stage} 阶段尚未解锁（当前解锁 ${state.acidUnlocked} 阶）` };
+    if (stage > unlocked) {
+      return { ok: false, error: `${meta.label}第 ${stage} 阶段尚未解锁（当前解锁 ${unlocked} 阶）` };
     }
   }
   const limit = getBuildLimit(state, type);
@@ -111,7 +118,7 @@ export function checkBuild(state, type, options = {}, tile) {
   }
   const tileCheck = checkTile(state, tile);
   if (!tileCheck.ok) return tileCheck;
-  const cost = type === 'acid' ? getBuildCost('acid', { stage }) : getBuildCost(type);
+  const cost = isSeriesTowerType(type) ? getBuildCost(type, { stage }) : getBuildCost(type);
   if (!cost) return { ok: false, error: '该建筑缺少造价配置' };
   const afford = canPayCost(state, cost);
   if (!afford.ok) return afford;
@@ -178,7 +185,7 @@ export function build(state, type, options = {}, tile) {
     starter: false, // 旧字段兼容别名
     invested: { dream: check.cost.dream || 0, reagent: check.cost.reagent || 0 },
   };
-  if (type === 'acid') building.stage = check.stage;
+  if (isSeriesTowerType(type)) building.stage = check.stage;
   state.buildings.push(building);
   state.stats.builds += 1;
   pushEvent(state, `建成 ${getBuildingLabel(building)}。`, 'build');
@@ -205,7 +212,7 @@ export function upgradeBuilding(state, id) {
   const cost = getUpgradeCost(building);
   if (!cost) return { ok: false, error: '该装置已达到最高等级' };
   if (cost.kind !== 'level') {
-    return { ok: false, error: '酸塔到达 III 级后需要使用「进阶」研究下一阶段' };
+    return { ok: false, error: '系列主炮到达 III 级后需要使用「进阶」研究下一阶段' };
   }
   const afford = canPayCost(state, cost);
   if (!afford.ok) return afford;
@@ -274,9 +281,10 @@ export function evolveAcid(state, id) {
   if (!inBed.ok) return inBed;
   const building = buildingById(state, id);
   if (!building) return { ok: false, error: '找不到该装置' };
-  if (building.type !== 'acid') return { ok: false, error: '只有酸系炮台可以进阶' };
+  if (!isSeriesTowerType(building.type)) return { ok: false, error: '只有系列主炮可以进阶' };
+  const meta = getSeriesMeta(building.type);
   if (building.level < CONFIG.acid.maxTier) {
-    return { ok: false, error: '酸塔需要先升到 III 级才能进阶' };
+    return { ok: false, error: `${meta.short}炮台需要先升到 III 级才能进阶` };
   }
   const cost = getUpgradeCost(building);
   if (!cost || cost.kind !== 'evolve') return { ok: false, error: '已经是最高阶段' };
@@ -287,10 +295,10 @@ export function evolveAcid(state, id) {
   const previousStage = building.stage;
   building.stage = cost.nextStage;
   building.level = 1;
-  state.acidUnlocked = Math.max(state.acidUnlocked, cost.nextStage);
+  const unlocked = setSeriesUnlocked(state, building.type, cost.nextStage);
   pushEvent(
     state,
-    `酸系研究完成：${getBuildingLabel(building)}（第 ${previousStage} → ${cost.nextStage} 阶段）。`,
+    `${meta.label}研究完成：${getBuildingLabel(building)}（第 ${previousStage} → ${cost.nextStage} 阶段）。`,
     'upgrade',
   );
   pushFx(state, {
@@ -299,11 +307,19 @@ export function evolveAcid(state, id) {
     x: building.tile.x,
     y: building.tile.y,
     text: cost.nextName || `阶段 ${cost.nextStage}`,
-    color: '#b8e37a',
+    color: meta.accent || '#b8e37a',
     ttl: 1.6,
   });
   recomputeReactions(state);
-  return { ok: true, id: building.id, stage: building.stage, acidUnlocked: state.acidUnlocked };
+  return {
+    ok: true,
+    id: building.id,
+    stage: building.stage,
+    acidUnlocked: state.acidUnlocked,
+    oxidUnlocked: state.oxidUnlocked,
+    chelateUnlocked: state.chelateUnlocked,
+    seriesUnlocked: unlocked,
+  };
 }
 
 export function getBuildingById(state, id) {

@@ -11,6 +11,7 @@ import {
   CONFIG,
   ROOMS,
   ACID_STAGES,
+  TOWER_SERIES,
   SPECIAL_TOWERS,
   DEVICES,
   NIGHTMARES,
@@ -22,7 +23,7 @@ import {
 } from '../src/content/index.js';
 import { createRun, boardBed, build, step } from '../src/game/index.js';
 import { deriveHudStage, buildFacilityViewModel } from '../src/ui/hud.js';
-import { getDockCatalog, cardBuildInfo, unavailableReason } from '../src/ui/dock.js';
+import { getDockCatalog, cardBuildInfo, unavailableReason, resolveSeriesStageChoice } from '../src/ui/dock.js';
 import { buildInspectorViewModel } from '../src/ui/inspector.js';
 import { roomMiniBlueprint } from '../src/ui/screens.js';
 import {
@@ -87,20 +88,26 @@ test('建造抽屉目录与费用严格从 src/content/towers.js 读取，无硬
   const catalog = getDockCatalog();
   const towers = catalog.filter((item) => item.category === 'tower');
   const devices = catalog.filter((item) => item.category === 'device');
-  assert.equal(towers.length, 1 + SPECIAL_TOWERS.length);
+  assert.equal(towers.length, TOWER_SERIES.length + SPECIAL_TOWERS.length);
   assert.equal(devices.length, DEVICES.length);
 
   const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 22, autoBed: true });
   state.player.dream = 500;
   state.player.reagent = 80;
   state.acidUnlocked = 4;
+  state.oxidUnlocked = 4;
+  state.chelateUnlocked = 4;
 
-  // 酸系主炮不同阶段费用一致
-  const acidItem = towers.find((item) => item.type === 'acid');
-  for (let stage = 1; stage <= 4; stage += 1) {
-    const info = cardBuildInfo(acidItem, state, stage);
-    assert.deepEqual(info.cost, getAcidBuildCost(stage));
-    assert.equal(info.stageName, ACID_STAGES[stage - 1].name);
+  // 三大炮台系列各阶段名称、费用与阶段解析一致
+  for (const series of TOWER_SERIES) {
+    const item = towers.find((entry) => entry.type === series.type);
+    assert.ok(item, `建造目录缺少系列炮台 ${series.type}`);
+    for (let stage = 1; stage <= 4; stage += 1) {
+      const info = cardBuildInfo(item, state, stage);
+      assert.deepEqual(info.cost, series.stages[stage - 1].buildCost);
+      assert.equal(info.stageName, series.stages[stage - 1].name);
+      assert.equal(resolveSeriesStageChoice(state, series.type, stage), stage);
+    }
   }
 
   // 特化炮台与功能设备名字/费用严格一致

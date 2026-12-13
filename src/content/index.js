@@ -8,7 +8,13 @@ export {
   getTargetWorldPos, isPointInTowerRange,
 } from './floorplan.js';
 export {
-  DAMAGE_TYPES, ACID_STAGES, ACID_LOOKUP, ACID_DEF, SPECIAL_TOWERS,
+  DAMAGE_TYPES, ACID_STAGES, ACID_LOOKUP, ACID_DEF,
+  OXID_STAGES, CHELATE_STAGES, OXID_DEF, CHELATE_DEF,
+  TOWER_SERIES, SERIES_TOWER_TYPES, TOWER_SERIES_LOOKUP,
+  isSeriesTowerType, getSeriesMeta, getSeriesStages, getSeriesStage,
+  getSeriesBuildCost, getSeriesStats, getSeriesUpgradeCost,
+  getSeriesUnlocked, setSeriesUnlocked,
+  SPECIAL_TOWERS,
   DEVICES, SPECIAL_FACILITIES, SPECIAL_FACILITY_LOOKUP, BLIND_BOX_DEF, STARTER_POOL,
   BUILD_DEFS, getBuildDef, getAcidStage, getAcidStats,
   getAcidUpgradeCost, getAcidBuildCost, getSpecialDef, getSpecialStats,

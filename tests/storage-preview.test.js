@@ -142,3 +142,15 @@ test('pickNightmarePreview 在单魇或未知难度不生成副魇预览', () =>
     assert.equal(preview.secondaryId, null);
   }
 });
+
+test('pickNightmarePreview 连续抽样覆盖全部梦魇形态（无锁定偏置）', () => {
+  const mains = new Set();
+  const secondaries = new Set();
+  for (let i = 0; i < 120; i += 1) {
+    const preview = pickNightmarePreview('nightmare');
+    mains.add(preview.mainId);
+    if (preview.secondaryId) secondaries.add(preview.secondaryId);
+  }
+  assert.equal(mains.size, NIGHTMARES.length, '主魇应覆盖全部 6 种梦魇');
+  assert.equal(secondaries.size, NIGHTMARES.length, '副魇应覆盖全部 6 种梦魇');
+});

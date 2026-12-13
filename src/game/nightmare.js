@@ -29,8 +29,8 @@ import { moveEntityAlongPath } from './movement.js';
 
 const TOWER_TYPES = new Set([
   'acid',
-  'chlorate',
-  'benzene',
+  'oxid',
+  'chelate',
   'cryo_turret',
   'tesla_coil',
   'aqua_regia_cannon',
@@ -66,7 +66,7 @@ export function recomputeNightmareStats(state, nightmare) {
   const frenzyStacks = Math.min(40, Math.floor(extraXp / (CONFIG.nightmare.frenzyXpStep || 900)));
   const frenzyDmgMult = 1 + frenzyStacks * (CONFIG.nightmare.frenzyDamagePerStack || 0.08);
   const frenzySpeedMult = 1 + frenzyStacks * (CONFIG.nightmare.frenzySpeedPerStack || 0.04);
-  const lateIntervalMult = level >= 6 ? Math.max(0.70, 1 - (level - 5) * 0.033) : 1;
+  const lateIntervalMult = level >= 6 ? Math.max(0.68, 1 - (level - 5) * 0.035) : 1;
 
   const maxHp =
     CONFIG.nightmare.baseHp *
@@ -86,7 +86,7 @@ export function recomputeNightmareStats(state, nightmare) {
   nightmare.hp = Math.round(maxHp * ratio);
   nightmare.damage = Math.round(damage * 10) / 10;
   nightmare.attackInterval = Math.max(
-    0.45,
+    0.42,
     (CONFIG.nightmare.baseInterval / (def.speed || 1)) * lateIntervalMult / frenzySpeedMult,
   );
   nightmare.moveSpeed = CONFIG.nightmare.moveSpeed * (def.speed || 1);
@@ -123,6 +123,19 @@ export function tickSpawns(state) {
   }
 }
 
+function pickRandomOccupiedRoomId(state) {
+  const occupied = [];
+  if (state.player && state.player.inBed && state.player.roomId) {
+    occupied.push(state.player.roomId);
+  }
+  for (const rm of state.roommates || []) {
+    if (rm && rm.alive && rm.inBed && rm.roomId) {
+      occupied.push(rm.roomId);
+    }
+  }
+  return occupied.length > 0 ? pickRandom(state, occupied) : null;
+}
+
 export function spawnNightmare(state, options = {}) {
   const secondary = Boolean(options.secondary);
   const preview = state.nightmarePreview || {};
@@ -140,6 +153,7 @@ export function spawnNightmare(state, options = {}) {
   }
   const def = getNightmare(type);
   const inBed = Boolean(state.player && state.player.inBed && state.player.roomId);
+  const initialRoomId = inBed ? (options.targetRoomId || pickRandomOccupiedRoomId(state)) : null;
   let spawnPos = { ...FLOORPLAN.stairs.spawn };
   if (secondary && state.rooms) {
     const emptyRooms = ROOMS.filter(
@@ -159,9 +173,9 @@ export function spawnNightmare(state, options = {}) {
     damage: 0,
     attackInterval: CONFIG.nightmare.baseInterval,
     attackTimer: 0,
-    state: inBed ? 'move' : 'chase',
-    targetType: inBed ? 'room' : 'player_roaming',
-    targetRoomId: inBed ? state.player.roomId : null,
+    state: initialRoomId ? 'move' : 'chase',
+    targetType: initialRoomId ? 'room' : 'player_roaming',
+    targetRoomId: initialRoomId,
     pos: spawnPos,
     facing: { x: 0, y: -1 },
     moveSpeed: CONFIG.nightmare.moveSpeed * (def.speed || 1),
@@ -302,15 +316,9 @@ function ensureTarget(state, nightmare, ns) {
     (rm) => rm.roomId === nightmare.targetRoomId && rm.alive && rm.inBed,
   );
   if (roommate) return true;
-  if (state.player && state.player.inBed && state.player.roomId) {
-    nightmare.targetRoomId = state.player.roomId;
-    nightmare.targetType = 'room';
-    ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
-    return true;
-  }
-  const aliveRoommate = state.roommates.find((rm) => rm.alive && rm.inBed);
-  if (aliveRoommate) {
-    nightmare.targetRoomId = aliveRoommate.roomId;
+  const nextRoomId = pickRandomOccupiedRoomId(state);
+  if (nextRoomId) {
+    nightmare.targetRoomId = nextRoomId;
     nightmare.targetType = 'room';
     ns.nextSwitchAt = state.now + getSwitchInterval(state, nightmare);
     return true;
@@ -346,7 +354,7 @@ function performAttack(state, nightmare, def) {
   const ns = monsterState(state, nightmare.id);
   const stealthed = nightmare.statuses.stealthUntil > state.now && (nightmare.revealUntil || 0) <= state.now;
   let damage = nightmare.damage;
-  if (stealthed && state.pressure.level >= 9) damage *= 1.8; // 背刺
+  if (stealthed && state.pressure.level >= 9) damage *= 1.85; // 背刺
   damageDoor(state, damage, { roomId: nightmare.targetRoomId, nightmare, kind: 'attack' });
   ns.lastAttackAt = state.now;
 }
@@ -391,13 +399,16 @@ function applyPassives(state, nightmare, ns, def, dt) {
 
   // 甲醛标本：未被灼烧时自愈
   if (def.id === 'formaldehyde' && level >= 6 && nightmare.statuses.burnUntil <= state.now && ns.burnUntil <= state.now) {
-    healPercent(state, nightmare, 0.015, dt);
+    healPercent(state, nightmare, 0.018, dt);
   }
 
-  // 汞形怪 Lv12 重构：有小怪时缓慢回血（受灼烧减疗）
+  // 汞形怪 Lv6 物理抗性（30% 物理减伤） & Lv12 有小怪时持续回血
+  if (def.id === 'mercury' && level >= 6) {
+    ns.physicalResistUntil = Math.max(ns.physicalResistUntil || 0, state.now + 1);
+  }
   if (def.id === 'mercury' && level >= 12) {
     const hasMinion = state.minions.some((m) => m.alive && m.targetRoomId === nightmare.targetRoomId);
-    if (hasMinion) healPercent(state, nightmare, 0.005, dt);
+    if (hasMinion) healPercent(state, nightmare, 0.008, dt);
   }
 
   // 终焉形态：按伤害比例持续灼烧/腐蚀门
@@ -411,10 +422,150 @@ function applyPassives(state, nightmare, ns, def, dt) {
   }
 }
 
+function getRoomBuildings(state, roomId) {
+  if (!roomId || roomId === state.player?.roomId) return state.buildings || [];
+  const rm = (state.roommates || []).find((r) => r.roomId === roomId && r.alive);
+  return rm ? (rm.buildings || []) : [];
+}
+
+function getTargetDoorRatio(state, roomId) {
+  if (!roomId) return 1;
+  if (roomId === state.player?.roomId) {
+    const maxHp = state.player?.doorMaxHp || 0;
+    return maxHp > 0 ? (state.player.doorHp || 0) / maxHp : 1;
+  }
+  const rm = (state.roommates || []).find((r) => r.roomId === roomId && r.alive);
+  if (!rm || !rm.maxDoorHp) return 1;
+  return (rm.doorHp || 0) / rm.maxDoorHp;
+}
+
 function runPeriodicSkills(state, nightmare, ns, def, dt) {
   const level = state.pressure.level;
   const now = state.now;
+  const internals = getInternals(state);
+  const targetRoomId = nightmare.targetRoomId;
+  const targetingPlayer = !targetRoomId || targetRoomId === state.player?.roomId;
 
+  // 苯环幽影：周期性停机脉冲、六元护盾、芳烃雨与离域风暴
+  if (def.id === 'benzene') {
+    if (level >= 3) {
+      if (!ns.nextDisableAt) ns.nextDisableAt = now + 8;
+      if (now >= ns.nextDisableAt) {
+        const count = level >= 9 ? 2 : 1;
+        for (let i = 0; i < count; i += 1) {
+          const tower = pickTower(state, targetRoomId);
+          if (tower) {
+            tower.disabledUntil = Math.max(tower.disabledUntil || 0, now + 2.8);
+            if (targetingPlayer) {
+              pushEvent(state, `${getBuildingLabel(tower)} 被共振脉冲停机 2.8 秒。`, 'warning');
+            }
+          }
+        }
+        ns.nextDisableAt = now + (level >= 9 ? 14 : 16);
+      }
+    }
+    if (level >= 6) {
+      if (!ns.nextShieldAt) ns.nextShieldAt = now + 10;
+      if (now >= ns.nextShieldAt) {
+        ns.shieldUntil = now + 5;
+        ns.shieldPct = 0.30;
+        nightmare.statuses.shieldUntil = ns.shieldUntil;
+        ns.nextShieldAt = now + 18;
+      }
+    }
+    if (level >= 12 && targetRoomId) {
+      if (!ns.nextStormAt) ns.nextStormAt = now + 11;
+      if (now >= ns.nextStormAt) {
+        ns.dots.push({ kind: 'storm', roomId: targetRoomId, dps: nightmare.damage * 0.52, until: now + 8 });
+        ns.nextStormAt = now + 20;
+      }
+    }
+    if (level >= 14) {
+      if (!ns.nextFinalDisableAt) ns.nextFinalDisableAt = now + 14;
+      if (now >= ns.nextFinalDisableAt) {
+        for (const building of getRoomBuildings(state, targetRoomId)) {
+          if (isTowerBuilding(building) && (building.immuneUntil || 0) <= now) {
+            building.disabledUntil = Math.max(building.disabledUntil || 0, now + 2.9);
+          }
+        }
+        if (targetingPlayer) pushEvent(state, '离域风暴席卷房间，全部装置失谐 2.9 秒！', 'warning');
+        ns.nextFinalDisableAt = now + 24;
+      }
+    }
+  }
+
+  // 白磷鬼火：周期性灼烧门、火墙持续受热与高热爆燃
+  if (def.id === 'phosphorus') {
+    if (level >= 3 && targetRoomId) {
+      if (!ns.nextBurnDoorAt) ns.nextBurnDoorAt = now + 9;
+      if (now >= ns.nextBurnDoorAt) {
+        ns.dots.push({ kind: 'burn', roomId: targetRoomId, dps: nightmare.damage * 0.50, until: now + 6 });
+        ns.nextBurnDoorAt = now + 15;
+      }
+    }
+    if (level >= 9 && targetRoomId) {
+      if (!ns.nextFireWallAt) ns.nextFireWallAt = now + 11;
+      if (now >= ns.nextFireWallAt) {
+        ns.dots.push({ kind: 'fire', roomId: targetRoomId, dps: nightmare.damage * 0.40, until: now + 6 });
+        ns.nextFireWallAt = now + 20;
+      }
+    }
+    if (level >= 12) {
+      if (!ns.nextExplosionAt) ns.nextExplosionAt = now + 10;
+      if (now >= ns.nextExplosionAt && !ns.pendingExplosion) {
+        const targetMaxHp = targetRoomId === state.player?.roomId
+          ? (state.player?.doorMaxHp || 200)
+          : (state.rooms?.[targetRoomId]?.doorMaxHp || 200);
+        ns.pendingExplosion = {
+          at: now + 2,
+          damage: Math.min(nightmare.damage * 3.0, targetMaxHp * 0.28),
+        };
+        ns.nextExplosionAt = now + 22;
+        if (targetingPlayer) pushEvent(state, '白磷鬼火开始蓄力，门口越来越亮……', 'warning');
+      }
+    }
+  }
+
+  // 硫化氢：周期性酸雾侵蚀、腐蚀云减速、毒雾与窒息
+  if (def.id === 'hydrogen_sulfide') {
+    if (level >= 3 && targetRoomId) {
+      if (!ns.nextAcidMistAt) ns.nextAcidMistAt = now + 8;
+      if (now >= ns.nextAcidMistAt) {
+        ns.dots.push({ kind: 'mist', roomId: targetRoomId, dps: nightmare.damage * 0.28, until: now + 6 });
+        ns.nextAcidMistAt = now + 16;
+      }
+    }
+    if (level >= 6) {
+      if (!ns.nextCloudAt) ns.nextCloudAt = now + 10;
+      if (now >= ns.nextCloudAt) {
+        if (targetingPlayer) {
+          internals.player.towerSlowUntil = now + 6;
+          internals.player.towerSlowMult = 0.75;
+        } else {
+          const tower = pickTower(state, targetRoomId);
+          if (tower) tower.disabledUntil = Math.max(tower.disabledUntil || 0, now + 2.0);
+        }
+        ns.nextCloudAt = now + 18;
+      }
+    }
+    if (level >= 9 && targetRoomId) {
+      if (!ns.nextToxicFogAt) ns.nextToxicFogAt = now + 11;
+      if (now >= ns.nextToxicFogAt) {
+        ns.dots.push({ kind: 'toxic', roomId: targetRoomId, dps: nightmare.damage * 0.35, until: now + 10 });
+        ns.nextToxicFogAt = now + 20;
+      }
+    }
+    if (level >= 12 && targetingPlayer) {
+      if (!ns.nextChokeAt) ns.nextChokeAt = now + 12;
+      if (now >= ns.nextChokeAt) {
+        internals.player.dreamMultUntil = now + 6;
+        internals.player.dreamMult = 0.55;
+        ns.nextChokeAt = now + 22;
+      }
+    }
+  }
+
+  // 甲醛标本：召唤标本虫与固定减速
   if (def.id === 'formaldehyde' && level >= 3) {
     if (!ns.nextSummonAt) ns.nextSummonAt = now + 6;
     if (now >= ns.nextSummonAt) {
@@ -423,10 +574,28 @@ function runPeriodicSkills(state, nightmare, ns, def, dt) {
       for (let i = 0; i < count; i += 1) {
         spawnMinion(state, 'specimen', nightmare.targetRoomId, { bonus, parentNightmare: nightmare });
       }
-      ns.nextSummonAt = now + (level >= 14 ? 9 : 18);
+      ns.nextSummonAt = now + (level >= 14 ? 8 : 14);
+    }
+  }
+  if (def.id === 'formaldehyde' && level >= 9) {
+    if (!ns.nextFixAt) ns.nextFixAt = now + 8;
+    if (now >= ns.nextFixAt) {
+      const tower = pickTower(state, targetRoomId);
+      if (tower) {
+        if (targetingPlayer) {
+          const towerInternals = towerState(state, tower.id);
+          towerInternals.speedDebuffUntil = now + 6;
+          towerInternals.speedDebuffPct = 0.4;
+          pushEvent(state, `${getBuildingLabel(tower)} 被标本固定，攻速下降。`, 'warning');
+        } else {
+          tower.disabledUntil = Math.max(tower.disabledUntil || 0, now + 2.2);
+        }
+      }
+      ns.nextFixAt = now + 16;
     }
   }
 
+  // 汞形怪：滴雨召唤
   if (def.id === 'mercury' && level >= 9) {
     if (!ns.nextRainAt) ns.nextRainAt = now + 10;
     if (now >= ns.nextRainAt) {
@@ -434,14 +603,15 @@ function runPeriodicSkills(state, nightmare, ns, def, dt) {
       for (let i = 0; i < 2; i += 1) {
         spawnMinion(state, 'droplet', nightmare.targetRoomId, { bonus, parentNightmare: nightmare });
       }
-      ns.nextRainAt = now + 20;
+      ns.nextRainAt = now + 16;
     }
   }
 
+  // 一氧化碳：潜行与窒息减产
   if (def.id === 'carbon_monoxide' && level >= 3) {
     if (nightmare.statuses.stealthUntil <= now && now >= ns.nextStealthAt) {
       nightmare.statuses.stealthUntil = now + (level >= 14 ? 9 : 6);
-      ns.nextStealthAt = now + 14;
+      ns.nextStealthAt = now + 12;
       pushFx(state, {
         kind: 'skill',
         space: 'door',
@@ -453,19 +623,12 @@ function runPeriodicSkills(state, nightmare, ns, def, dt) {
       });
     }
   }
-
-  if (def.id === 'phosphorus' && level >= 12) {
-    if (!ns.nextExplosionAt) ns.nextExplosionAt = now + 12;
-    if (now >= ns.nextExplosionAt && !ns.pendingExplosion) {
-      const targetMaxHp = nightmare.targetRoomId === state.player?.roomId
-        ? (state.player?.doorMaxHp || 200)
-        : (state.rooms?.[nightmare.targetRoomId]?.doorMaxHp || 200);
-      ns.pendingExplosion = {
-        at: now + 2,
-        damage: Math.min(nightmare.damage * 2.8, targetMaxHp * 0.25),
-      };
-      ns.nextExplosionAt = now + 24;
-      pushEvent(state, '白磷鬼火开始蓄力，门口越来越亮……', 'warning');
+  if (def.id === 'carbon_monoxide' && level >= 6 && targetingPlayer) {
+    if (!ns.nextIncomeCutAt) ns.nextIncomeCutAt = now + 9;
+    if (now >= ns.nextIncomeCutAt) {
+      internals.player.dreamMultUntil = now + 6;
+      internals.player.dreamMult = 0.65;
+      ns.nextIncomeCutAt = now + 18;
     }
   }
 }
@@ -477,7 +640,9 @@ function getNightmareMoveRate(state, nightmare, ns) {
   if (nightmare.state === 'attack' && nightmare.targetRoomId === state.player.roomId) {
     slow = Math.max(slow, getPlayerDoorSlow(state));
   }
-  return Math.max(0.2, 1 - Math.min(0.8, slow));
+  const slowCap = nightmare.state === 'retreat' ? 0.45 : 0.8;
+  const minRate = nightmare.state === 'retreat' ? 0.55 : 0.2;
+  return Math.max(minRate, 1 - Math.min(slowCap, slow));
 }
 
 function checkNightmarePlayerCollision(state, nightmare) {
@@ -610,9 +775,9 @@ export function tickNightmares(state, dt) {
             nightmare.path = path ? path.slice(1) : [];
             ns.repathAt = state.now + CONFIG.nightmare.repathInterval;
           }
-          moveEntityAlongPath(state, nightmare, (nightmare.moveSpeed || CONFIG.nightmare.moveSpeed) * 1.05 * rate, dt);
+          moveEntityAlongPath(state, nightmare, (nightmare.moveSpeed || CONFIG.nightmare.moveSpeed) * 1.18 * rate, dt);
         }
-        if (Math.hypot(nightmare.pos.x - stairPos.x, nightmare.pos.y - stairPos.y) <= 0.6 || ns.retreatMoveElapsed >= 4.0) {
+        if (Math.hypot(nightmare.pos.x - stairPos.x, nightmare.pos.y - stairPos.y) <= 0.6 || ns.retreatMoveElapsed >= 3.5) {
           ns.retreatPhase = 'recover';
           ns.retreatRecoverElapsed = 0;
         }
@@ -746,6 +911,9 @@ export function tickNightmares(state, dt) {
       if (nightmare.targetRoomId === playerRoomId) slow = Math.max(slow, doorSlow);
       if (nightmare.statuses.slowUntil > state.now) slow = Math.max(slow, ns.slowPct || 0);
       let rate = 1 - Math.min(0.8, slow);
+      if (ns.attackSlowUntil > state.now) {
+        rate *= 1 - Math.min(0.4, ns.attackSlowPct || 0);
+      }
       if (def.id === 'phosphorus' && state.pressure.level >= 6 && nightmare.hp < nightmare.maxHp * 0.4) {
         rate *= 1.25; // 低血狂暴
       }
@@ -769,7 +937,12 @@ export function tickNightmares(state, dt) {
       ns.repathAt = 0;
       pushEvent(state, `${def.name} 撞破了气密门，冲进了宿舍！`, 'warning');
     } else if (state.now >= ns.nextSwitchAt) {
-      switchTarget(state, nightmare, ns);
+      const doorRatio = getTargetDoorRatio(state, nightmare.targetRoomId);
+      if (doorRatio > 0 && doorRatio <= 0.45) {
+        ns.nextSwitchAt = state.now + 6;
+      } else {
+        switchTarget(state, nightmare, ns);
+      }
     }
 
     ns.lastState = nightmare.state;
@@ -837,8 +1010,8 @@ export function tickMinions(state, dt) {
 
 // ------------------------------ 技能效果 ------------------------------
 
-function pickTower(state) {
-  const towers = state.buildings.filter(
+function pickTower(state, roomId) {
+  const towers = getRoomBuildings(state, roomId).filter(
     (building) =>
       isTowerBuilding(building) &&
       building.disabledUntil <= state.now &&
@@ -852,6 +1025,8 @@ export function fireNightmareSkill(state, nightmare, skill) {
   const ns = monsterState(state, nightmare.id);
   const internals = getInternals(state);
   const now = state.now;
+  const targetRoomId = nightmare.targetRoomId;
+  const targetingPlayer = !targetRoomId || targetRoomId === state.player?.roomId;
 
   pushEvent(state, `${def.name} 施放【${skill.name}】`, 'skill');
   pushFx(state, {
@@ -866,22 +1041,22 @@ export function fireNightmareSkill(state, nightmare, skill) {
 
   switch (skill.kind) {
     case 'disable_tower': {
-      const tower = pickTower(state);
+      const tower = pickTower(state, targetRoomId);
       if (tower) {
-        tower.disabledUntil = now + 2.5;
-        pushEvent(state, `${getBuildingLabel(tower)} 被共振干扰停机 2.5 秒。`, 'warning');
+        tower.disabledUntil = now + 2.8;
+        if (targetingPlayer) pushEvent(state, `${getBuildingLabel(tower)} 被共振干扰停机 2.8 秒。`, 'warning');
       }
       break;
     }
     case 'disable_tower_wide': {
       for (let i = 0; i < 2; i += 1) {
-        const tower = pickTower(state);
-        if (tower) tower.disabledUntil = now + 2.5;
+        const tower = pickTower(state, targetRoomId);
+        if (tower) tower.disabledUntil = now + 2.8;
       }
       break;
     }
     case 'final_disable': {
-      for (const building of state.buildings) {
+      for (const building of getRoomBuildings(state, targetRoomId)) {
         if (isTowerBuilding(building) && (building.immuneUntil || 0) <= now) {
           building.disabledUntil = now + 3.2;
         }
@@ -890,38 +1065,33 @@ export function fireNightmareSkill(state, nightmare, skill) {
     }
     case 'shield': {
       ns.shieldUntil = now + 5;
-      ns.shieldPct = 0.3;
+      ns.shieldPct = 0.35;
+      nightmare.statuses.shieldUntil = ns.shieldUntil;
       break;
     }
     case 'corridor_storm': {
-      ns.dots.push({ kind: 'storm', roomId: nightmare.targetRoomId, dps: nightmare.damage * 0.55, until: now + 8 });
+      ns.dots.push({ kind: 'storm', roomId: targetRoomId, dps: nightmare.damage * 0.60, until: now + 8 });
       break;
     }
     case 'burn_door': {
-      ns.dots.push({ kind: 'burn', roomId: nightmare.targetRoomId, dps: nightmare.damage * 0.45, until: now + 6 });
+      ns.dots.push({ kind: 'burn', roomId: targetRoomId, dps: nightmare.damage * 0.50, until: now + 6 });
       break;
     }
     case 'fire_wall': {
-      for (const other of state.activeNightmares) {
-        if (other.state === 'dead') continue;
-        other.statuses.repairLockUntil = Math.max(other.statuses.repairLockUntil || 0, now + 6);
-      }
-      ns.dots.push({ kind: 'fire', roomId: nightmare.targetRoomId, dps: nightmare.damage * 0.35, until: now + 6 });
+      ns.dots.push({ kind: 'fire', roomId: targetRoomId, dps: nightmare.damage * 0.40, until: now + 6 });
       break;
     }
     case 'explosion': {
-      const targetMaxHp = nightmare.targetRoomId === state.player?.roomId
+      const targetMaxHp = targetRoomId === state.player?.roomId
         ? (state.player?.doorMaxHp || 200)
-        : (state.rooms?.[nightmare.targetRoomId]?.doorMaxHp || 200);
-      ns.pendingExplosion = { at: now + 2, damage: Math.min(nightmare.damage * 2.8, targetMaxHp * 0.25) };
+        : (state.rooms?.[targetRoomId]?.doorMaxHp || 200);
+      ns.pendingExplosion = { at: now + 2, damage: Math.min(nightmare.damage * 3.2, targetMaxHp * 0.30) };
       break;
     }
-    case 'repair_lock': {
-      for (const other of state.activeNightmares) {
-        if (other.state === 'dead') continue;
-        other.statuses.repairLockUntil = Math.max(other.statuses.repairLockUntil || 0, now + 4);
+    case 'acid_mist': {
+      if (targetRoomId) {
+        ns.dots.push({ kind: 'mist', roomId: targetRoomId, dps: nightmare.damage * 0.28, until: now + 6 });
       }
-      pushEvent(state, '门被瘴气锁住，暂时无法维修或升级 4 秒。', 'warning');
       break;
     }
     case 'corrosion_cloud': {
@@ -930,41 +1100,41 @@ export function fireNightmareSkill(state, nightmare, skill) {
       break;
     }
     case 'toxic_fog': {
-      ns.dots.push({ kind: 'toxic', roomId: nightmare.targetRoomId, dps: nightmare.damage * 0.28, until: now + 10 });
+      ns.dots.push({ kind: 'toxic', roomId: targetRoomId, dps: nightmare.damage * 0.35, until: now + 10 });
       break;
     }
     case 'choke': {
-      internals.player.dreamMultUntil = now + 5;
+      internals.player.dreamMultUntil = now + 6;
       internals.player.dreamMult = 0.55;
       break;
     }
     case 'stealth':
     case 'final_stealth': {
       nightmare.statuses.stealthUntil = now + (skill.kind === 'final_stealth' ? 9 : 6);
-      ns.nextStealthAt = now + 14;
+      ns.nextStealthAt = now + 12;
       break;
     }
     case 'income_cut': {
       internals.player.dreamMultUntil = now + 6;
-      internals.player.dreamMult = 0.7;
+      internals.player.dreamMult = 0.65;
       break;
     }
     case 'summon': {
       const bonus = state.pressure.level >= 14 ? 1.4 : 1;
-      for (let i = 0; i < 2; i += 1) spawnMinion(state, 'specimen', nightmare.targetRoomId, { bonus, parentNightmare: nightmare });
+      for (let i = 0; i < 2; i += 1) spawnMinion(state, 'specimen', targetRoomId, { bonus, parentNightmare: nightmare });
       break;
     }
     case 'droplet_rain': {
-      for (let i = 0; i < 2; i += 1) spawnMinion(state, 'droplet', nightmare.targetRoomId, { parentNightmare: nightmare });
+      for (let i = 0; i < 2; i += 1) spawnMinion(state, 'droplet', targetRoomId, { parentNightmare: nightmare });
       break;
     }
     case 'fix': {
-      const tower = pickTower(state);
+      const tower = pickTower(state, targetRoomId);
       if (tower) {
         const towerInternals = towerState(state, tower.id);
         towerInternals.speedDebuffUntil = now + 6;
         towerInternals.speedDebuffPct = 0.4;
-        pushEvent(state, `${getBuildingLabel(tower)} 被标本固定，攻速下降。`, 'warning');
+        if (targetingPlayer) pushEvent(state, `${getBuildingLabel(tower)} 被标本固定，攻速下降。`, 'warning');
       }
       break;
     }

@@ -2,7 +2,7 @@
 // 所有按钮通过 ctx.call(actions) 或 ctx.openOverlay / ctx.closeOverlay 走控制器。
 
 import {
-  CONFIG, DIFFICULTIES, NIGHTMARES, REACTIONS, ACID_STAGES, SPECIAL_TOWERS, DEVICES,
+  CONFIG, DIFFICULTIES, NIGHTMARES, REACTIONS, TOWER_SERIES, ACID_STAGES, SPECIAL_TOWERS, DEVICES,
   SPECIAL_FACILITIES, BLIND_BOX_DEF,
   ACHIEVEMENTS, ACHIEVEMENT_LOOKUP, DAILY_LOOKUP, getDailyPlan,
   getRoom, getDeviceStats, getSpecialFacilityStats, roman,
@@ -156,7 +156,7 @@ function renderPause(ctx) {
     <div class="pause-actions">
       ${btn({ label: '继续守夜', iconName: 'play', cls: 'btn btn--primary btn--lg', extra: 'data-pause="resume"' })}
       ${btn({ label: '帮助与图鉴', iconName: 'book', extra: 'data-pause="help"' })}
-      ${btn({ label: '设置', iconName: 'sliders', extra: 'data-pause="settings"' })}
+      ${btn({ label: '设置', iconName: 'settings', extra: 'data-pause="settings"' })}
       ${btn({ label: '重新开始', iconName: 'restart', cls: 'btn btn--quiet', extra: 'data-pause="restart"' })}
       ${btn({ label: '返回主菜单', iconName: 'home', cls: 'btn btn--quiet', extra: 'data-pause="menu"' })}
     </div>
@@ -224,18 +224,26 @@ function nightmareCard(def) {
 }
 
 function buildCatalogPanel() {
-  const acidRows = ACID_STAGES.map((stage) => `
-    <li class="catalog-row" style="--catalog-accent:${esc(stage.accent)}">
-      <span class="catalog-row__icon">${icon(stage.icon || 'acid', '', 17)}</span>
-      <span class="catalog-row__main">
-        <b>阶段 ${roman(stage.stage)} · ${esc(stage.name)}</b>
-        <small>${esc(stage.mechanic)} · ${esc(stage.desc)}</small>
-      </span>
-      <span class="catalog-row__meta">
-        <span class="catalog-row__type">${damageTypeMeta(stage.damageType).name} ${fmtNum(stage.baseDamage, 1)}</span>
-        <span class="catalog-row__cost">${costHtml(stage.buildCost)}</span>
-      </span>
-    </li>`).join('');
+  const seriesSections = TOWER_SERIES.map((series) => {
+    const rows = series.stages.map((stage) => `
+      <li class="catalog-row" style="--catalog-accent:${esc(stage.accent)}">
+        <span class="catalog-row__icon">${icon(stage.icon || series.icon, '', 17)}</span>
+        <span class="catalog-row__main">
+          <b>阶段 ${roman(stage.stage)} · ${esc(stage.name)}</b>
+          <small>${esc(stage.mechanic)} · ${esc(stage.desc)}</small>
+        </span>
+        <span class="catalog-row__meta">
+          <span class="catalog-row__type">${damageTypeMeta(stage.damageType).name} ${fmtNum(stage.baseDamage, 1)}</span>
+          <span class="catalog-row__cost">${costHtml(stage.buildCost)}</span>
+        </span>
+      </li>`).join('');
+    return `
+    <section class="codex-section">
+      <h3 class="codex-section__title">${icon(series.icon, '', 16)} ${esc(series.name)}（${esc(series.label)}） · 六阶段进化</h3>
+      <p class="codex-section__note">${esc(series.positioning)}。已解锁的阶段可直接起建；每座塔升至 III 级后可研究进入下一阶段。</p>
+      <ul class="catalog-list">${rows}</ul>
+    </section>`;
+  }).join('');
   const specialRows = SPECIAL_TOWERS.map((def) => `
     <li class="catalog-row" style="--catalog-accent:${esc(def.accent)}">
       <span class="catalog-row__icon">${icon(def.icon, '', 17)}</span>
@@ -294,11 +302,7 @@ function buildCatalogPanel() {
       <p class="codex-section__note">进房上床时随机揭晓房内起始设施，或由盲盒开出；无法直接购买，均支持按稀有度估算价值拆除。</p>
       <ul class="catalog-list">${specialFacRows}</ul>
     </section>
-    <section class="codex-section">
-      <h3 class="codex-section__title">${icon('acid', '', 16)} 酸系主炮 · 六阶段进化</h3>
-      <p class="codex-section__note">已解锁的阶段可以直接起建新塔；每座塔可从 I 级升至 III，再研究进入下一阶段。</p>
-      <ul class="catalog-list">${acidRows}</ul>
-    </section>
+    ${seriesSections}
     <section class="codex-section">
       <h3 class="codex-section__title">${icon('burst', '', 16)} 特化炮台</h3>
       <ul class="catalog-list">${specialRows}</ul>
@@ -357,7 +361,7 @@ function operationsPanel(ctx) {
           <li><span>抢房</span><b>5 名 AI 舍友同场竞速，留有 6 间空房；起始设施进房揭晓</b></li>
           <li><span>资源</span><b>上床后冷凝床 2 倍递增产梦能，层析仪产试剂，可开盲盒抽奖</b></li>
           <li><span>成长</span><b>梦魇无限次数残血回楼梯间回血（灼烧可降 40% 治疗）</b></li>
-          <li><span>噩梦</span><b>第 5 分 20 秒追加第二只梦魇，深渊提前至 4 分 40 秒</b></li>
+          <li><span>噩梦</span><b>第 5 分 20 秒追加第二只梦魇，深渊提前至 4 分 10 秒</b></li>
         </ul>
       </section>
       <section class="ops-card">
@@ -552,7 +556,7 @@ const DAILY_MOD_ICONS = { thin_air: 'wind', brittle: 'door', long_night: 'moon',
 function achievementCard(def, unlockedAt) {
   const unlocked = Boolean(unlockedAt);
   return `
-    <article class="ach-card${unlocked ? ' is-unlocked' : ' is-locked'}" style="--ach-accent:${unlocked ? '#ffc75a' : '#8c9aa8'}">
+    <article class="ach-card${unlocked ? ' is-unlocked' : ' is-locked'}" style="--ach-accent:${unlocked ? '#E3FF1F' : '#6C6C73'}">
       <span class="ach-card__icon">${icon(def.icon || 'star', '', 20)}</span>
       <div class="ach-card__body">
         <div class="ach-card__head">

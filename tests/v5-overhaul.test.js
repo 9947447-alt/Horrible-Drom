@@ -382,6 +382,34 @@ test('v5.0 盲盒可开出特殊设施/常规装置/即时奖励，含动态倍�
   assert.equal(openedClassic, true, '盲盒全池应可开出常规炮台/设备');
   assert.equal(openedInstant, true, '盲盒全池应包含即时补给大奖');
 
+  // 盲盒同步炮台池：应覆盖酸/氧化/络合三系列及液氮/电弧，永不开出已移除的氯酸钾与苯炮台，且同步系列解锁阶段
+  const boxTowerTypes = new Set();
+  for (let s = 1; s <= 180; s += 1) {
+    const sim = createRun({ roomId: 'room-301', difficulty: 'normal', seed: s * 31 + 11, autoBed: true });
+    sim.player.bedLevel = 4;
+    sim.player.dream = 1e6;
+    sim.player.reagent = 500;
+    sim.buildings = [];
+    const bRes = build(sim, 'blind_box', {}, { x: 4, y: 2 });
+    assert.equal(bRes.ok, true);
+    advance(sim, 1.0, 0.1);
+    const spawned = sim.buildings[0];
+    if (spawned) {
+      assert.notEqual(spawned.type, 'chlorate', '盲盒不得再开出已移除的氯酸钾炮台');
+      assert.notEqual(spawned.type, 'benzene', '盲盒不得再开出已移除的苯炮台');
+      boxTowerTypes.add(spawned.type);
+      if (spawned.type === 'oxid') {
+        assert.ok(sim.oxidUnlocked >= (spawned.stage || 1), '盲盒开出氧化炮台应同步更新 oxidUnlocked');
+      }
+      if (spawned.type === 'chelate') {
+        assert.ok(sim.chelateUnlocked >= (spawned.stage || 1), '盲盒开出络合炮台应同步更新 chelateUnlocked');
+      }
+    }
+  }
+  for (const expectedTower of ['acid', 'oxid', 'chelate', 'cryo_turret', 'tesla_coil']) {
+    assert.equal(boxTowerTypes.has(expectedTower), true, `盲盒全池应能开出 ${expectedTower}`);
+  }
+
   // 盲盒贩卖机免费迷你盲盒绕过冷却和收费
   state.buildings = [{ id: 'vend-1', type: 'blindbox_vending', level: 1, tile: { x: 4, y: 2 }, disabledUntil: 0, isStarter: true }];
   getInternals(state).player.freeBlindBoxes = 1;

@@ -107,7 +107,7 @@ function buildingsFor(room) {
     { id: 'b-4', type: 'analyzer', level: 2, tile: { x: 2, y: 4 }, disabledUntil: 0, overheat: 0, isStarter: false },
     { id: 'b-5', type: 'condenser', level: 2, tile: { x: 5, y: 1 }, disabledUntil: 0, overheat: 0, isStarter: false },
     { id: 'b-6', type: 'vent', level: 1, tile: { x: 5, y: 0 }, disabledUntil: 0, overheat: 0, isStarter: false },
-    { id: 'b-7', type: 'chlorate', level: 4, tile: { x: 1, y: 3 }, disabledUntil: 0, overheat: 0, isStarter: false },
+    { id: 'b-7', type: 'oxid', stage: 3, level: 2, tile: { x: 1, y: 3 }, disabledUntil: 0, overheat: 0, isStarter: false },
     { id: 'b-8', type: 'neutralizer', level: 1, tile: { x: 3, y: 4 }, disabledUntil: 0, overheat: 0, isStarter: false },
   ];
   if (room && room.starter) {
@@ -543,7 +543,7 @@ export function createMockActions(state) {
       this._record('startBuild', [type, buildOptions]);
       const opts = buildOptions || {};
       let cost = null;
-      if (type === 'acid') {
+      if (type === 'acid' || type === 'oxid' || type === 'chelate') {
         cost = { dream: 35, reagent: 0 };
       } else {
         const def = getBuildDef(type);
@@ -602,10 +602,14 @@ export function createMockActions(state) {
     evolveSelected() {
       this._record('evolveSelected');
       const b = state.buildings.find((entry) => entry.id === state.ui.selectedBuildingId);
-      if (!b || b.type !== 'acid' || b.level < 3) return { ok: false, error: '只有 III 级酸塔可以研究' };
+      if (!b || (b.type !== 'acid' && b.type !== 'oxid' && b.type !== 'chelate') || b.level < 3) {
+        return { ok: false, error: '只有 III 级系列主炮可以研究' };
+      }
       b.stage = Math.min(6, b.stage + 1);
       b.level = 1;
-      state.acidUnlocked = Math.max(state.acidUnlocked, b.stage);
+      if (b.type === 'acid') state.acidUnlocked = Math.max(state.acidUnlocked || 1, b.stage);
+      else if (b.type === 'oxid') state.oxidUnlocked = Math.max(state.oxidUnlocked || 1, b.stage);
+      else state.chelateUnlocked = Math.max(state.chelateUnlocked || 1, b.stage);
       return { ok: true };
     },
     upgradeBed() {

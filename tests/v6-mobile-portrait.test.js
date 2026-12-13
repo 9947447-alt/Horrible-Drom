@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 
 import {
   NIGHTMARES,
+  TOWER_SERIES,
   SPECIAL_TOWERS,
   DEVICES,
   getRoomFloorMeta,
@@ -134,7 +135,7 @@ test('竖屏相机安全区、聚焦缩放与小地图避让满足几何约束',
 test('移动端 6 类建造目录保持兼容并按邻格与门口距离给出反应建议', () => {
   const catalog = getDockCatalog();
   assert.equal(MOBILE_DOCK_TABS.length, 6, '手机端建造菜单应细分为 6 个大类');
-  assert.equal(catalog.filter((i) => i.category === 'tower').length, 1 + SPECIAL_TOWERS.length);
+  assert.equal(catalog.filter((i) => i.category === 'tower').length, TOWER_SERIES.length + SPECIAL_TOWERS.length);
   assert.equal(catalog.filter((i) => i.category === 'device').length, DEVICES.length);
   assert.equal(catalog.filter((i) => i.category === 'blindbox').length, 1);
 
@@ -147,7 +148,7 @@ test('移动端 6 类建造目录保持兼容并按邻格与门口距离给出�
       covered.add(item.type);
     }
   }
-  assert.equal(covered.size, catalog.length, '6 个子分类应完整覆盖全部 18 项设施');
+  assert.equal(covered.size, catalog.length, '6 个子分类应完整覆盖全部建造目录设施');
 
   const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 11, autoBed: true });
   state.dream = 999;

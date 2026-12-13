@@ -23,9 +23,12 @@ import {
   getDeviceStats,
   getRoom,
   getRoomFloorMeta,
+  getSeriesStage,
+  getSeriesUnlocked,
   getSpecialFacilityDef,
   isBuildableTile,
   isPointInTowerRange,
+  isSeriesTowerType,
   isSpecialFacilityType,
   localToWorld,
 } from '../content/index.js';
@@ -92,9 +95,9 @@ function checkPlacement(state, room, buildMode, tile) {
       return { ok: false, inRoom: true, reason: 'cost' };
     }
   }
-  if (buildMode.type === 'acid') {
+  if (isSeriesTowerType(buildMode.type)) {
     const stage = buildMode.stage || 1;
-    if (stage > (state?.acidUnlocked || 1)) return { ok: false, inRoom: true, reason: 'locked' };
+    if (stage > getSeriesUnlocked(state, buildMode.type)) return { ok: false, inRoom: true, reason: 'locked' };
   }
   const def = getBuildDef(buildMode.type);
   if (def?.maxCount) {
@@ -148,17 +151,13 @@ export function getBuildingMuzzle(view, building, target, room) {
   const angle = target
     ? Math.atan2(target.y - p.y, target.x - p.x)
     : defaultDoorAngle(view, activeRoom, p);
-  const baseLen = building.type === 'chlorate'
-    ? 20
-    : building.type === 'cryo_turret'
-      ? 18
-      : building.type === 'tesla_coil'
-        ? 16
-        : building.type === 'benzene'
-          ? 14
-          : building.type === 'acid'
-            ? 16 + (building.stage || 1) * 1.1
-            : 12;
+  const baseLen = building.type === 'cryo_turret'
+    ? 18
+    : building.type === 'tesla_coil'
+      ? 16
+      : isSeriesTowerType(building.type)
+        ? 16 + (building.stage || 1) * 1.1
+        : 12;
   const len = baseLen * s;
   return {
     x: p.x + Math.cos(angle) * len,
@@ -350,8 +349,10 @@ export function drawPlacementHints(ctx, env) {
         ctx.restore();
 
         // 射程圆预览（含折射棱镜邻接加成）
-        const def = buildMode.type === 'acid' ? getAcidStage(buildMode.stage || 1) : getBuildDef(buildMode.type);
-        let previewRange = buildMode.type === 'acid'
+        const def = isSeriesTowerType(buildMode.type)
+          ? getSeriesStage(buildMode.type, buildMode.stage || 1)
+          : getBuildDef(buildMode.type);
+        let previewRange = isSeriesTowerType(buildMode.type)
           ? def?.baseRange
           : (def?.baseRange || def?.range?.[1] || def?.revealRange?.[1] || 0);
         if (!DEVICE_TYPES.has(buildMode.type) && previewRange > 0) {
@@ -639,11 +640,11 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
     case 'acid':
       drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, opts.ownerDead);
       break;
-    case 'chlorate':
-      drawChlorateTopDown(ctx, b, env, room, p, s, seed, now, reduced, overheat, opts.ownerDead);
+    case 'oxid':
+      drawOxidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, opts.ownerDead);
       break;
-    case 'benzene':
-      drawBenzeneTopDown(ctx, b, env, room, p, s, seed, now, reduced);
+    case 'chelate':
+      drawChelateTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, opts.ownerDead);
       break;
     case 'cryo_turret':
       drawCryoTopDown(ctx, b, env, room, p, s, seed, now, reduced, opts.ownerDead);
@@ -702,7 +703,7 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
 
   // 3. 等级或稀有度角标（右下角）
   if (!opts.ghost) {
-    let lvText = b.type === 'acid'
+    let lvText = isSeriesTowerType(b.type)
       ? `${b.stage || 1}-${roman(b.level || 1)}`
       : roman(b.level || 1);
     if (b.type === 'blind_box') lvText = '?';
@@ -834,85 +835,97 @@ function drawAcidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, ow
   ctx.restore();
 }
 
-function drawChlorateTopDown(ctx, b, env, room, p, s, seed, now, reduced, overheat, ownerDead = false) {
-  const view = getView(env);
+function drawOxidTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, ownerDead = false) {
+  const stage = clamp(b.stage || 1, 1, 6);
   const stats = safeStats(b);
-  const aim = resolveAimAngle(env, view, room, b, p, stats?.range || 3.5, ownerDead);
-  const accent = overheat ? '#ff6b57' : '#ffe27a';
+  const view = getView(env);
+  const aim = resolveAimAngle(env, view, room, b, p, stats?.range || 4.0, ownerDead);
 
-  drawGlow(ctx, accent, p.x, p.y, 15 * s, 0.3);
-
-  // 氧压罐双筒俯视轮廓
-  sketchCircle(ctx, p.x, p.y, 12.5 * s, {
-    fill: '#3c2e1e',
-    color: '#f0e0ba',
+  drawGlow(ctx, accent, p.x, p.y, (14 + stage * 0.9) * s, reduced ? 0.28 : 0.36);
+  // 双氧高压罐底座
+  for (const [ox, oy] of [[-5.5 * s, -4.5 * s], [-5.5 * s, 4.5 * s]]) {
+    sketchCircle(ctx, p.x + ox, p.y + oy, 4.2 * s, {
+      fill: rgba(darken(accent, 0.5), 0.9),
+      color: '#f0e4ca',
+      lineWidth: 1.1 * s,
+      reducedMotion: true,
+    });
+  }
+  sketchCircle(ctx, p.x, p.y, (9 + stage * 0.5) * s, {
+    fill: rgba(darken(accent, 0.55), 0.88),
+    color: accent,
     lineWidth: Math.max(1.2, 1.5 * s),
     seed,
-    amp: 0.8,
-    reducedMotion: true,
-  });
-  // 压力刻度弧线
-  sketchCircle(ctx, p.x, p.y, 7.5 * s, {
-    fill: '#1e1915',
-    color: accent,
-    lineWidth: Math.max(1, 1.2 * s),
-    dash: [3 * s, 2.5 * s],
-    reducedMotion: true,
-  });
-
-  // 旋转重型爆轰炮管
-  ctx.save();
-  ctx.translate(p.x, p.y);
-  ctx.rotate(aim);
-  sketchRect(ctx, 0, -4.4 * s, 19.5 * s, 8.8 * s, {
-    fill: '#4d3a24',
-    color: '#f3e7cf',
-    lineWidth: Math.max(1.1, 1.4 * s),
-    reducedMotion: true,
-  });
-  // 炮口散热槽
-  sketchLine(ctx, 13 * s, -4.4 * s, 13 * s, 4.4 * s, { color: accent, lineWidth: 1.5 * s, reducedMotion: true });
-  dot(ctx, 19.5 * s, 0, 2.6 * s, accent);
-  ctx.restore();
-}
-
-function drawBenzeneTopDown(ctx, b, env, room, p, s, seed, now, reduced) {
-  const accent = '#ff9ab5';
-  drawGlow(ctx, accent, p.x, p.y, 16 * s, 0.28);
-
-  const rot = reduced ? 0 : now * 0.55;
-  const hexPts = [];
-  const r = 13 * s;
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * TAU + rot;
-    hexPts.push({ x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r });
-  }
-  sketchPoly(ctx, hexPts, {
-    fill: 'rgba(42,24,38,0.85)',
-    color: '#f3d8e2',
-    lineWidth: Math.max(1.1, 1.5 * s),
-    seed,
-    amp: 0.75,
+    amp: 0.55,
     now,
     reducedMotion: reduced,
   });
-  // 离域共轭内环
-  sketchCircle(ctx, p.x, p.y, 7.4 * s, {
-    color: accent,
-    lineWidth: Math.max(1, 1.4 * s),
-    dash: [3 * s, 2.5 * s],
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(aim);
+  const barrelLen = (15.5 + stage * 1.1) * s;
+  const barrelW = (4.2 + (stage >= 4 ? 1.1 : 0)) * s;
+  sketchRect(ctx, 1 * s, -barrelW * 0.5, barrelLen, barrelW, {
+    fill: '#332528',
+    color: '#ffd7be',
+    lineWidth: Math.max(1.1, 1.3 * s),
     reducedMotion: true,
   });
-  for (const pt of hexPts) {
-    dot(ctx, pt.x, pt.y, Math.max(1.3, 1.8 * s), accent);
+  // 加压焰环
+  sketchLine(ctx, barrelLen * 0.65, -barrelW * 0.85, barrelLen * 0.65, barrelW * 0.85, {
+    color: accent,
+    lineWidth: 1.3 * s,
+    reducedMotion: true,
+  });
+  dot(ctx, barrelLen + 1.5 * s, 0, Math.max(1.8, 2.5 * s), accent);
+  sketchCircle(ctx, 0, 0, 3.4 * s, { fill: accent, color: '#141820', lineWidth: 1 * s, reducedMotion: true });
+  ctx.restore();
+}
+
+function drawChelateTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, ownerDead = false) {
+  const stage = clamp(b.stage || 1, 1, 6);
+  const stats = safeStats(b);
+  const view = getView(env);
+  const aim = resolveAimAngle(env, view, room, b, p, stats?.range || 4.2, ownerDead);
+
+  drawGlow(ctx, accent, p.x, p.y, (14 + stage * 0.8) * s, reduced ? 0.25 : 0.34);
+  const ringPts = [];
+  const rr = (10.5 + stage * 0.55) * s;
+  const rot = reduced ? 0 : now * 0.35;
+  for (let i = 0; i < 6; i += 1) {
+    const a = rot + (i * TAU) / 6;
+    ringPts.push({ x: p.x + Math.cos(a) * rr, y: p.y + Math.sin(a) * rr });
   }
-  // 中心共振针
-  sketchCircle(ctx, p.x, p.y, 3.4 * s, {
-    fill: accent,
-    color: '#1b131d',
+  sketchPoly(ctx, ringPts, {
+    fill: rgba(darken(accent, 0.62), 0.84),
+    color: accent,
+    lineWidth: Math.max(1.2, 1.45 * s),
+    seed: seed + stage,
+    amp: 0.45,
+    reducedMotion: true,
+  });
+  sketchCircle(ctx, p.x, p.y, 4.8 * s, {
+    fill: rgba(accent, 0.45),
+    color: '#e8fef7',
     lineWidth: 1 * s,
     reducedMotion: true,
   });
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(aim);
+  const len = (14.5 + stage * 0.9) * s;
+  for (const sign of [-1, 1]) {
+    sketchLine(ctx, 3 * s, sign * 4.2 * s, len, sign * 1.8 * s, {
+      color: '#e8fef7',
+      lineWidth: 1.3 * s,
+      reducedMotion: true,
+    });
+    dot(ctx, len, sign * 1.8 * s, 1.5 * s, accent);
+  }
+  dot(ctx, len + 2 * s, 0, 2.0 * s, '#ffffff');
+  ctx.restore();
 }
 
 function drawCryoTopDown(ctx, b, env, room, p, s, seed, now, reduced, ownerDead = false) {

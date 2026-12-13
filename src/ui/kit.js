@@ -3,9 +3,11 @@
 
 import {
   CONFIG, DIFFICULTIES, DAMAGE_TYPES, NIGHTMARES, REACTIONS,
-  ACID_STAGES, SPECIAL_TOWERS, DEVICES, SPECIAL_FACILITIES, SPECIAL_FACILITY_LOOKUP,
+  ACID_STAGES, OXID_STAGES, CHELATE_STAGES, TOWER_SERIES,
+  SPECIAL_TOWERS, DEVICES, SPECIAL_FACILITIES, SPECIAL_FACILITY_LOOKUP,
   BLIND_BOX_DEF, ROOMS,
   getBuildDef, getAcidStage, getAcidStats, getAcidUpgradeCost, getAcidBuildCost,
+  isSeriesTowerType, getSeriesMeta, getSeriesStage, getSeriesStats,
   getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost,
   getSpecialFacilityDef, getSpecialFacilityStats, getSpecialFacilityUpgradeCost,
   isSpecialFacilityType, getBlindBoxCost, getDoorRepairCost, getBuildingSellRefund,
@@ -13,9 +15,14 @@ import {
 } from '../content/index.js';
 import { icon } from './icons.js';
 
-export { CONFIG, DIFFICULTIES, DAMAGE_TYPES, NIGHTMARES, REACTIONS, ACID_STAGES, SPECIAL_TOWERS, DEVICES, SPECIAL_FACILITIES, BLIND_BOX_DEF, ROOMS };
+export {
+  CONFIG, DIFFICULTIES, DAMAGE_TYPES, NIGHTMARES, REACTIONS,
+  ACID_STAGES, OXID_STAGES, CHELATE_STAGES, TOWER_SERIES,
+  SPECIAL_TOWERS, DEVICES, SPECIAL_FACILITIES, BLIND_BOX_DEF, ROOMS,
+};
 export {
   getBuildDef, getAcidStage, getAcidStats, getAcidUpgradeCost, getAcidBuildCost,
+  isSeriesTowerType, getSeriesMeta, getSeriesStage, getSeriesStats,
   getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost,
   getSpecialFacilityDef, getSpecialFacilityStats, getSpecialFacilityUpgradeCost,
   isSpecialFacilityType, getBlindBoxCost, getDoorRepairCost, getBuildingSellRefund,
@@ -243,28 +250,28 @@ export function weaknessTags(nightmareDef) {
 
 export function buildingIconName(building) {
   if (!building) return 'spark';
-  if (building.type === 'acid') return getAcidStage(building.stage).icon || 'acid';
+  if (isSeriesTowerType(building.type)) return getSeriesStage(building.type, building.stage).icon || building.type;
   const def = getBuildDef(building.type);
   return (def && def.icon) || 'spark';
 }
 
 export function buildingAccent(building) {
   if (!building) return '#ffc75a';
-  if (building.type === 'acid') return getAcidStage(building.stage).accent || '#b8e37a';
+  if (isSeriesTowerType(building.type)) return getSeriesStage(building.type, building.stage).accent || '#b8e37a';
   const def = getBuildDef(building.type);
   return (def && def.accent) || '#ffc75a';
 }
 
 export function buildingName(building) {
   if (!building) return '未知装置';
-  if (building.type === 'acid') return getAcidStage(building.stage).name;
+  if (isSeriesTowerType(building.type)) return getSeriesStage(building.type, building.stage).name;
   const def = getBuildDef(building.type);
   return def ? def.name : building.type;
 }
 
 export function buildingLevelLabel(building) {
   if (!building) return '';
-  if (building.type === 'acid') return `${roman(building.level)} 级 · 阶段 ${building.stage}/6`;
+  if (isSeriesTowerType(building.type)) return `${roman(building.level)} 级 · 阶段 ${building.stage}/6`;
   if (building.type === 'blind_box') return '开启中';
   const def = getBuildDef(building.type);
   if (def && (def.maxLevel || 1) <= 1) return def.rarityLabel || '特殊';
@@ -307,7 +314,7 @@ export function buildingStatParts(building) {
   if (!building) return [];
   const stats = getBuildingStats(building);
   if (!stats) return [];
-  if (building.type === 'acid' || SPECIAL_TOWERS.some((s) => s.type === building.type) || stats.isTower) {
+  if (isSeriesTowerType(building.type) || SPECIAL_TOWERS.some((s) => s.type === building.type) || stats.isTower) {
     const type = damageTypeMeta(stats.damageType);
     const parts = [
       `伤害 ${fmtNum(stats.damage, 1)}`,
@@ -339,8 +346,8 @@ export function upgradeSummary(building) {
     };
   }
   let detail = '';
-  if (building.type === 'acid') {
-    const next = getAcidStats(building.stage, building.level + 1);
+  if (isSeriesTowerType(building.type)) {
+    const next = getSeriesStats(building.type, building.stage, building.level + 1);
     detail = `伤害 ${fmtNum(stats.damage, 1)} → ${fmtNum(next.damage, 1)} · 间隔 ${fmtNum(stats.interval, 2)} → ${fmtNum(next.interval, 2)}s`;
   } else if (SPECIAL_TOWERS.some((s) => s.type === building.type)) {
     const next = getSpecialStats(building.type, building.level + 1);
@@ -467,7 +474,7 @@ export function isPlayerBoarded(state) {
 }
 
 export function buildingTypeLabel(type) {
-  if (type === 'acid') return '酸系主炮';
+  if (isSeriesTowerType(type)) return getSeriesMeta(type).name;
   if (type === 'door') return '气密门';
   const def = getBuildDef(type);
   return def ? def.name : String(type || '装置');

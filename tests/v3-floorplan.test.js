@@ -245,11 +245,13 @@ test('梦魇 2D 寻路到门前攻门，破门后穿门绕过隔断入房追击�
   setPlayerMoveTarget(state, meta301.bedAccessWorld);
   assert.equal(advanceUntil(state, (s) => s.player.inBed, 15, 0.05), true);
 
-  // 等主魇从楼梯间刷出并走向 301 房门
+  // 等主魇从楼梯间刷出并走向某一已入住房间（玩家或 AI 舍友均可能），随后定向测试 301 破门追击
   assert.equal(advanceUntil(state, (s) => s.activeNightmares.length > 0, 35, 0.1), true);
   const nightmare = state.activeNightmares[0];
   assert.equal(nightmare.state, 'move');
-  assert.equal(nightmare.targetRoomId, 'room-301');
+  assert.ok(nightmare.targetRoomId, '开局主魇应随机锁定一个已入住房间');
+  nightmare.targetRoomId = 'room-301';
+  nightmare.path = [];
 
   // 验证梦魇沿走廊移动到 301 门外开始挠门
   const reachedDoor = advanceUntil(state, () => nightmare.state === 'attack', 15, 0.05);

@@ -35,8 +35,8 @@ function layoutBuildings(room) {
     ['acid-4', 'acid', 4, 1],
     ['acid-5', 'acid', 5, 2],
     ['acid-6', 'acid', 6, 3],
-    ['chlorate-x', 'chlorate', 1, 10],
-    ['benzene-x', 'benzene', 1, 10],
+    ['oxid-x', 'oxid', 4, 2],
+    ['chelate-x', 'chelate', 4, 2],
     ['analyzer-1', 'analyzer', 1, 3],
     ['condenser-1', 'condenser', 1, 3],
     ['vent-1', 'vent', 1, 3],
@@ -133,8 +133,8 @@ function makeReactions(buildings) {
   push('catalytic_oxidation', 'acid-2', 'catalyst-1');
   push('low_temp_condensation', 'condenser-1', 'vent-1');
   push('electromagnetic_quench', 'accelerator-1', 'condenser-1');
-  push('detonation_oxidation', 'chlorate-x', 'catalyst-1');
-  push('aromatic_resonance', 'benzene-x', 'accelerator-1');
+  push('detonation_oxidation', 'oxid-x', 'catalyst-1');
+  push('aromatic_resonance', 'chelate-x', 'accelerator-1');
   return list;
 }
 
@@ -209,6 +209,8 @@ export function createMockState(opts = {}) {
       threat: 2,
     },
     acidUnlocked: 6,
+    oxidUnlocked: 6,
+    chelateUnlocked: 6,
     buildings,
     reactions: makeReactions(buildings),
     activeNightmares,

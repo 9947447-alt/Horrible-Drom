@@ -168,45 +168,229 @@ export function getAcidUpgradeCost(stage, level) {
   return null;
 }
 
+// ---------- 氧化系列主炮：强氧爆燃 · 破盾贯通与残血斩杀重炮（6 阶段 × 3 级） ----------
+
+export const OXID_STAGES = [
+  {
+    stage: 1,
+    id: 'peroxide',
+    name: '双氧水炮台',
+    short: '双氧水',
+    desc: '高活性过氧化氢喷射，范围热爆并对带护盾目标造成额外伤害。',
+    mechanic: '破盾增伤 · 微溅射',
+    damageType: 'heat',
+    accent: '#ffb088',
+    icon: 'bubbles',
+    baseDamage: 18,
+    baseInterval: 1.35,
+    baseRange: 3.8,
+    aoe: 0.45,
+    buildCost: { dream: 65, reagent: 0 },
+    effects: { shieldBonus: 0.35 },
+  },
+  {
+    stage: 2,
+    id: 'ozone',
+    name: '臭氧电离炮',
+    short: '臭氧',
+    desc: '高压臭氧脉冲，直接击穿梦魇护盾并照出潜影目标。',
+    mechanic: '击穿护盾 · 显形',
+    damageType: 'wind',
+    accent: '#8fe8ff',
+    icon: 'wind',
+    baseDamage: 44,
+    baseInterval: 1.15,
+    baseRange: 4.1,
+    aoe: 0.55,
+    buildCost: { dream: 170, reagent: 2 },
+    effects: { shieldBreak: true, reveal: 3.0 },
+  },
+  {
+    stage: 3,
+    id: 'permanganate',
+    name: '高锰酸炮台',
+    short: '高锰酸',
+    desc: '强氧化紫红高能弹，对低血梦魇触发猛烈斩杀暴击与范围溅射。',
+    mechanic: '残血斩杀 · 溅射',
+    damageType: 'heat',
+    accent: '#e58cff',
+    icon: 'flask',
+    baseDamage: 142,
+    baseInterval: 1.30,
+    baseRange: 4.2,
+    aoe: 0.65,
+    buildCost: { dream: 440, reagent: 8 },
+    effects: { executePct: 0.38, executeBonus: 0.40 },
+  },
+  {
+    stage: 4,
+    id: 'dichromate',
+    name: '重铬酸炮台',
+    short: '重铬酸',
+    desc: '高能电弧引燃强氧化剂，每 3 发引爆一次高额过氧爆燃并附加残血斩杀。',
+    mechanic: '三发过氧爆 · 斩杀',
+    damageType: 'electric',
+    accent: '#ff944d',
+    icon: 'flame',
+    baseDamage: 455,
+    baseInterval: 1.45,
+    baseRange: 4.3,
+    aoe: 0.85,
+    buildCost: { dream: 1150, reagent: 24 },
+    effects: { oxidMarkEvery: 3, oxidMarkMult: 0.65, executePct: 0.38, executeBonus: 0.40 },
+  },
+  {
+    stage: 5,
+    id: 'persulfate',
+    name: '过硫酸炮台',
+    short: '过硫酸',
+    desc: '硫酸根自由基连环轰击，同时具备破盾、残血斩杀与过氧爆燃。',
+    mechanic: '自由基轰击 · 破盾斩杀',
+    damageType: 'electric',
+    accent: '#ffd166',
+    icon: 'bolt',
+    baseDamage: 1220,
+    baseInterval: 1.35,
+    baseRange: 4.4,
+    aoe: 1.05,
+    buildCost: { dream: 2900, reagent: 58 },
+    effects: { oxidMarkEvery: 3, oxidMarkMult: 0.80, shieldBreak: true, executePct: 0.40, executeBonus: 0.45 },
+  },
+  {
+    stage: 6,
+    id: 'foof',
+    name: '二氟化二氧炮',
+    short: '氟氧炮',
+    desc: '极强氟氧爆轰炮：高频过氧爆燃、击穿护盾斩杀，并完全无视梦魇回巢逃跑减伤。',
+    mechanic: '极温连爆 · 无视回巢减伤',
+    damageType: 'heat',
+    accent: '#ff6b57',
+    icon: 'burst',
+    baseDamage: 4350,
+    baseInterval: 1.70,
+    baseRange: 4.6,
+    aoe: 1.45,
+    buildCost: { dream: 7400, reagent: 145 },
+    effects: { oxidMarkEvery: 2, oxidMarkMult: 0.90, shieldBreak: true, executePct: 0.42, executeBonus: 0.55, ignoreRetreatDR: true },
+  },
+];
+
+// ---------- 络合系列主炮：配位钳制 · 降攻迟滞、多目标折射与护门汲能（6 阶段 × 3 级） ----------
+
+export const CHELATE_STAGES = [
+  {
+    stage: 1,
+    id: 'ammonia',
+    name: '氨水络合塔',
+    short: '氨水',
+    desc: '配位光束折射双目标，降低梦魇攻击力并附带轻微减速。',
+    mechanic: '双目标 · 降攻10%',
+    damageType: 'cold',
+    accent: '#8ef5d8',
+    icon: 'tube',
+    baseDamage: 10,
+    baseInterval: 0.95,
+    baseRange: 4.0,
+    aoe: 0,
+    chains: 1,
+    buildCost: { dream: 60, reagent: 0 },
+    effects: { weakenPct: 0.10, slow: 0.10 },
+  },
+  {
+    stage: 2,
+    id: 'ethylenediamine',
+    name: '乙二胺钳塔',
+    short: '乙二胺',
+    desc: '双齿配体牢牢钳制双目标，同步削弱梦魇攻门伤害与攻击频率。',
+    mechanic: '双齿降攻 · 攻速迟滞',
+    damageType: 'cold',
+    accent: '#63f2c8',
+    icon: 'ring',
+    baseDamage: 26,
+    baseInterval: 0.88,
+    baseRange: 4.1,
+    aoe: 0,
+    chains: 1,
+    buildCost: { dream: 165, reagent: 2 },
+    effects: { weakenPct: 0.14, attackSlow: 0.14 },
+  },
+  {
+    stage: 3,
+    id: 'oxalate',
+    name: '草酸螯合塔',
+    short: '草酸',
+    desc: '配位网络扩展至三目标，削弱敌方攻门伤害并在命中时顺带修补本房气密门。',
+    mechanic: '三目标 · 命中修门',
+    damageType: 'corrosion',
+    accent: '#a4f59c',
+    icon: 'layers',
+    baseDamage: 78,
+    baseInterval: 0.92,
+    baseRange: 4.2,
+    aoe: 0,
+    chains: 2,
+    buildCost: { dream: 430, reagent: 8 },
+    effects: { weakenPct: 0.18, doorHealOnHit: 4 },
+  },
+  {
+    stage: 4,
+    id: 'phenanthroline',
+    name: '邻菲啰啉塔',
+    short: '菲啰啉',
+    desc: '刚性共轭配体锁定目标显形，每 4 发触发一次配位定身并稳定修补房门。',
+    mechanic: '四发定身 · 显形修门',
+    damageType: 'electric',
+    accent: '#7ad7ff',
+    icon: 'target',
+    baseDamage: 225,
+    baseInterval: 0.94,
+    baseRange: 4.4,
+    aoe: 0,
+    chains: 2,
+    buildCost: { dream: 1120, reagent: 22 },
+    effects: { weakenPct: 0.22, reveal: 3.5, snareEvery: 4, snareDuration: 0.75, doorHealOnHit: 12 },
+  },
+  {
+    stage: 5,
+    id: 'crown_ether',
+    name: '冠醚捕集塔',
+    short: '冠醚',
+    desc: '大环空腔同时牵制四目标，定身控场的同时从络合反应中汲取梦能与修门耐久。',
+    mechanic: '四目标笼锁 · 汲梦修门',
+    damageType: 'wind',
+    accent: '#9b9bff',
+    icon: 'chelate',
+    baseDamage: 595,
+    baseInterval: 0.88,
+    baseRange: 4.5,
+    aoe: 0,
+    chains: 3,
+    buildCost: { dream: 2850, reagent: 56 },
+    effects: { weakenPct: 0.26, snareEvery: 4, snareDuration: 0.95, dreamOnHit: 5, doorHealOnHit: 28 },
+  },
+  {
+    stage: 6,
+    id: 'edta',
+    name: 'EDTA超螯合炮',
+    short: 'EDTA',
+    desc: '六齿终极螯合封锁：四目标降攻 32% 与攻速迟滞，每 3 发行定身并按比例回复门血与梦能。',
+    mechanic: '六齿封锁 · 降攻定身回能',
+    damageType: 'cold',
+    accent: '#5ef2d6',
+    icon: 'chelate',
+    baseDamage: 1820,
+    baseInterval: 0.95,
+    baseRange: 4.7,
+    aoe: 0,
+    chains: 3,
+    buildCost: { dream: 7300, reagent: 142 },
+    effects: { weakenPct: 0.32, attackSlow: 0.22, snareEvery: 3, snareDuration: 1.15, dreamOnHit: 14, doorHealPct: 0.0035 },
+  },
+];
+
 // ---------- 特化炮台：I–X（2× 升费 + 1.74× 指数伤害） ----------
 
 export const SPECIAL_TOWERS = [
-  {
-    type: 'chlorate',
-    category: 'tower',
-    name: '氯酸钾炮台',
-    short: '氯酸钾',
-    desc: '积累氧压轰出范围热爆；连续射击会过热。适合清小怪与区域压制。',
-    mechanic: '范围爆发 · 过热',
-    damageType: 'heat',
-    accent: '#ffe27a',
-    icon: 'burst',
-    maxLevel: 10,
-    buildCost: { dream: 180, reagent: 4 },
-    baseDamage: 48,
-    baseInterval: 2.0,
-    baseRange: 3.7,
-    baseAoe: 1.35,
-    dmgGrowth: 1.74,
-  },
-  {
-    type: 'benzene',
-    category: 'tower',
-    name: '苯炮台',
-    short: '苯',
-    desc: '共振链在梦魇之间弹射并概率眩晕；双魇与群体控制力极强。',
-    mechanic: '连锁 · 共振控制',
-    damageType: 'physical',
-    accent: '#ff9ab5',
-    icon: 'ring',
-    maxLevel: 10,
-    buildCost: { dream: 160, reagent: 4 },
-    baseDamage: 18,
-    baseInterval: 0.8,
-    baseRange: 4.0,
-    chains: 2,
-    dmgGrowth: 1.74,
-  },
   {
     type: 'cryo_turret',
     category: 'tower',
@@ -261,15 +445,7 @@ export function getSpecialStats(type, level = 1) {
     interval: Math.max(0.35, def.baseInterval * Math.pow(0.96, l - 1)),
     range: def.baseRange + 0.06 * (l - 1),
   };
-  if (type === 'chlorate') {
-    return {
-      ...base,
-      aoe: def.baseAoe + 0.06 * (l - 1),
-      overheatAfter: 5 + Math.floor(l / 2),
-      overheatDuration: 3.2,
-    };
-  }
-  if (type === 'cryo_turret') {
+  if (def.type === 'cryo_turret') {
     return {
       ...base,
       slowPct: Math.min(0.45, 0.18 + (l - 1) * 0.03),
@@ -277,19 +453,11 @@ export function getSpecialStats(type, level = 1) {
       freezeDuration: Math.min(1.6, 0.9 + (l - 1) * 0.07),
     };
   }
-  if (type === 'tesla_coil') {
-    return {
-      ...base,
-      chains: def.chains + Math.floor((l - 1) / 3),
-      shieldBreak: true,
-      revealDuration: 2.5,
-    };
-  }
   return {
     ...base,
-    chains: def.chains + Math.floor((l - 1) / 3),
-    stunChance: Math.min(0.4, 0.04 + l * 0.022),
-    resonance: true,
+    chains: (def.chains || 2) + Math.floor((l - 1) / 3),
+    shieldBreak: true,
+    revealDuration: 2.5,
   };
 }
 
@@ -944,12 +1112,13 @@ export function getBlindBoxCost(bedLevel = 1, hasVending = false) {
 
 export const STARTER_POOL = [
   // 50% 保留常规起始设施
-  { type: 'acid', stage: 1, level: 1, weight: 12 },
+  { type: 'acid', stage: 1, level: 1, weight: 6 },
+  { type: 'oxid', stage: 1, level: 1, weight: 5 },
+  { type: 'chelate', stage: 1, level: 1, weight: 5 },
   { type: 'dream_mine', level: 1, weight: 10 },
   { type: 'analyzer', level: 1, weight: 7 },
   { type: 'tesla_coil', level: 1, weight: 5 },
   { type: 'cryo_turret', level: 1, weight: 5 },
-  { type: 'chlorate', level: 1, weight: 4 },
   { type: 'repair_bot', level: 1, weight: 4 },
   { type: 'catalyst', level: 1, weight: 1 },
   { type: 'prism_relay', level: 1, weight: 1 },
@@ -989,26 +1158,172 @@ export function rollStarterForRoom(room, rngFn = Math.random) {
     tile,
     revealed: false,
   };
-  if (picked.type === 'acid') starter.stage = picked.stage || 1;
+  if (isSeriesTowerType(picked.type)) starter.stage = picked.stage || 1;
   return starter;
 }
 
-// ---------- 统一建造目录 ----------
+// ---------- 统一炮台系列与建造目录 ----------
 
 export const ACID_DEF = {
   type: 'acid',
   category: 'tower',
   name: '酸系主炮',
   short: '酸系',
-  desc: '从硅酸到高氯酸的六阶段进化线。曾解锁的阶段，新炮台可直接从该阶段起建。',
-  mechanic: '六阶段 · 每阶段 I–III',
+  desc: '从硅酸到高氯酸的六阶段进化线，主打腐蚀破甲与灼烧减疗。曾解锁的阶段可直接起建。',
+  mechanic: '六阶段 · 破甲减疗',
   accent: '#b8e37a',
   icon: 'acid',
   maxLevel: 3,
 };
 
+export const OXID_DEF = {
+  type: 'oxid',
+  category: 'tower',
+  name: '氧化主炮',
+  short: '氧化',
+  desc: '从双氧水到二氟化二氧的六阶段进化线，主打高爆范围、击穿护盾、残血斩杀与无视回巢减伤。',
+  mechanic: '六阶段 · 破盾斩杀',
+  accent: '#ff8d6b',
+  icon: 'oxid',
+  maxLevel: 3,
+};
+
+export const CHELATE_DEF = {
+  type: 'chelate',
+  category: 'tower',
+  name: '络合主炮',
+  short: '络合',
+  desc: '从氨水到 EDTA 的六阶段配位进化线，主打多目标折射、降攻迟滞、定身控场与命中修门回能。',
+  mechanic: '六阶段 · 降攻护门',
+  accent: '#63f2c8',
+  icon: 'chelate',
+  maxLevel: 3,
+};
+
+export const TOWER_SERIES = [
+  {
+    type: 'acid',
+    name: ACID_DEF.name,
+    short: ACID_DEF.short,
+    label: '酸系列',
+    icon: ACID_DEF.icon,
+    accent: ACID_DEF.accent,
+    positioning: '腐蚀破甲 · 灼烧减疗 40% · 净化门伤',
+    desc: ACID_DEF.desc,
+    stages: ACID_STAGES,
+    unlockedKey: 'acidUnlocked',
+  },
+  {
+    type: 'oxid',
+    name: OXID_DEF.name,
+    short: OXID_DEF.short,
+    label: '氧化系列',
+    icon: OXID_DEF.icon,
+    accent: OXID_DEF.accent,
+    positioning: '范围强氧爆燃 · 击穿护盾 · 残血斩杀与截杀回巢',
+    desc: OXID_DEF.desc,
+    stages: OXID_STAGES,
+    unlockedKey: 'oxidUnlocked',
+  },
+  {
+    type: 'chelate',
+    name: CHELATE_DEF.name,
+    short: CHELATE_DEF.short,
+    label: '络合系列',
+    icon: CHELATE_DEF.icon,
+    accent: CHELATE_DEF.accent,
+    positioning: '多目标配位折射 · 降攻迟滞定身 · 命中修门回梦能',
+    desc: CHELATE_DEF.desc,
+    stages: CHELATE_STAGES,
+    unlockedKey: 'chelateUnlocked',
+  },
+];
+
+export const SERIES_TOWER_TYPES = TOWER_SERIES.map((s) => s.type);
+export const TOWER_SERIES_LOOKUP = Object.fromEntries(TOWER_SERIES.map((s) => [s.type, s]));
+
+export function isSeriesTowerType(type) {
+  return Boolean(TOWER_SERIES_LOOKUP[type]);
+}
+
+export function getSeriesMeta(type) {
+  return TOWER_SERIES_LOOKUP[type] || TOWER_SERIES[0];
+}
+
+export function getSeriesStages(type) {
+  return getSeriesMeta(type).stages;
+}
+
+export function getSeriesStage(type, stage) {
+  const stages = getSeriesStages(type);
+  return stages.find((s) => s.stage === stage) || stages[0];
+}
+
+export function getSeriesBuildCost(type, stage) {
+  return { ...getSeriesStage(type, stage).buildCost };
+}
+
+export function getSeriesStats(type, stage, level = 1) {
+  const s = getSeriesStage(type, stage);
+  const t = CONFIG.acid.tierMult[level] || 1;
+  return {
+    ...s,
+    damage: s.baseDamage * t,
+    interval: s.baseInterval * (1 - CONFIG.acid.intervalPerTier * (level - 1)),
+    range: s.baseRange + CONFIG.acid.rangePerTier * (level - 1),
+    aoe: s.aoe + (level >= 3 && s.aoe > 0 ? 0.25 : 0),
+    chains: s.chains || 0,
+    level,
+    tierMult: t,
+  };
+}
+
+export function getSeriesUpgradeCost(type, stage, level) {
+  const cur = getSeriesStage(type, stage);
+  if (level < CONFIG.acid.maxTier) {
+    const dreamMult = level === 1 ? 1.0 : 2.0;
+    const reagent = level === 1
+      ? 0
+      : (stage <= 1 ? 0 : Math.max(1, Math.round((cur.buildCost.reagent || 1) * 0.6)));
+    return {
+      kind: 'level',
+      nextLevel: level + 1,
+      dream: Math.round(cur.buildCost.dream * dreamMult),
+      reagent,
+    };
+  }
+  if (stage < CONFIG.acid.maxStage) {
+    const next = getSeriesStage(type, stage + 1);
+    return {
+      kind: 'evolve',
+      nextStage: stage + 1,
+      nextName: next.name,
+      dream: Math.round(next.buildCost.dream * CONFIG.acid.unlockDiscount),
+      reagent: next.buildCost.reagent,
+    };
+  }
+  return null;
+}
+
+export function getSeriesUnlocked(holder, type = 'acid') {
+  const meta = getSeriesMeta(type);
+  const val = Number(holder && holder[meta.unlockedKey]);
+  return Math.max(1, Math.min(meta.stages.length, Number.isFinite(val) ? val : 1));
+}
+
+export function setSeriesUnlocked(holder, type, nextStage) {
+  if (!holder) return 1;
+  const meta = getSeriesMeta(type);
+  const cur = getSeriesUnlocked(holder, type);
+  const clamped = Math.max(cur, Math.min(meta.stages.length, Number(nextStage) || 1));
+  holder[meta.unlockedKey] = clamped;
+  return clamped;
+}
+
 export const BUILD_DEFS = [
   ACID_DEF,
+  OXID_DEF,
+  CHELATE_DEF,
   ...SPECIAL_TOWERS,
   ...DEVICES,
   ...SPECIAL_FACILITIES,
@@ -1022,8 +1337,8 @@ export function getBuildDef(type) {
 }
 
 export function getBuildCost(type, options = {}) {
-  if (type === 'acid') {
-    return getAcidBuildCost(options.stage || 1);
+  if (isSeriesTowerType(type)) {
+    return getSeriesBuildCost(type, options.stage || 1);
   }
   if (type === 'blind_box') {
     return getBlindBoxCost(options.bedLevel || 1, Boolean(options.hasVending));
@@ -1036,7 +1351,7 @@ export function getBuildCost(type, options = {}) {
 
 export function getUpgradeCost(building) {
   if (!building) return null;
-  if (building.type === 'acid') return getAcidUpgradeCost(building.stage, building.level);
+  if (isSeriesTowerType(building.type)) return getSeriesUpgradeCost(building.type, building.stage, building.level);
   if (SPECIAL_LOOKUP[building.type]) return getSpecialUpgradeCost(building.type, building.level);
   if (DEVICE_LOOKUP[building.type]) return getDeviceUpgradeCost(building.type, building.level);
   if (SPECIAL_FACILITY_LOOKUP[building.type]) {
@@ -1047,7 +1362,7 @@ export function getUpgradeCost(building) {
 
 export function getBuildingStats(building) {
   if (!building) return null;
-  if (building.type === 'acid') return getAcidStats(building.stage, building.level);
+  if (isSeriesTowerType(building.type)) return getSeriesStats(building.type, building.stage, building.level);
   if (SPECIAL_LOOKUP[building.type]) return getSpecialStats(building.type, building.level);
   if (DEVICE_LOOKUP[building.type]) return getDeviceStats(building.type, building.level);
   if (SPECIAL_FACILITY_LOOKUP[building.type]) {
@@ -1059,8 +1374,8 @@ export function getBuildingStats(building) {
 
 export function getBuildingLabel(building) {
   if (!building) return '未知装置';
-  if (building.type === 'acid') {
-    const s = getAcidStage(building.stage);
+  if (isSeriesTowerType(building.type)) {
+    const s = getSeriesStage(building.type, building.stage);
     return `${s.short} ${roman(building.level)}`;
   }
   if (building.type === 'blind_box') return BLIND_BOX_DEF.name;
@@ -1116,12 +1431,12 @@ export function getBuildingSellRefund(building) {
   // 兼容 UI 预览/mock 未挂载 invested 字段的情况
   let totalDream = 0;
   let totalReagent = 0;
-  if (building.type === 'acid') {
-    const bc = getAcidBuildCost(building.stage || 1);
+  if (isSeriesTowerType(building.type)) {
+    const bc = getSeriesBuildCost(building.type, building.stage || 1);
     totalDream += bc.dream || 0;
     totalReagent += bc.reagent || 0;
     for (let lv = 1; lv < (building.level || 1); lv += 1) {
-      const uc = getAcidUpgradeCost(building.stage || 1, lv);
+      const uc = getSeriesUpgradeCost(building.type, building.stage || 1, lv);
       if (uc) {
         totalDream += uc.dream || 0;
         totalReagent += uc.reagent || 0;

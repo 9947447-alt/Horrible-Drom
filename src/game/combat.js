@@ -10,12 +10,13 @@ import {
 } from './geometry.js';
 import { pushEvent, pushFx } from './fx.js';
 import { applyDamageToMinion, applyDamageToNightmare, damageDoor } from './damage.js';
+import { syncRoomDoor } from './economy.js';
 import { hasReaction } from './reactions.js';
 
 const TOWER_TYPES = new Set([
   'acid',
-  'chlorate',
-  'benzene',
+  'oxid',
+  'chelate',
   'cryo_turret',
   'tesla_coil',
   'aqua_regia_cannon',
@@ -92,6 +93,7 @@ export function computeTowerContextsForRoom(roomId, buildings, reactionFlags = {
   const now = extra.now || 0;
   const accelerators = buildings.filter((b) => b.type === 'accelerator' && !(b.disabledUntil > now));
   const catalysts = buildings.filter((b) => b.type === 'catalyst' && !(b.disabledUntil > now));
+  const condensers = buildings.filter((b) => b.type === 'condenser' && !(b.disabledUntil > now));
   const relays = buildings.filter((b) => b.type === 'prism_relay' && !(b.disabledUntil > now));
   const kekules = buildings.filter((b) => b.type === 'kekule_prism' && !(b.disabledUntil > now));
   const leakyThermos = buildings.filter((b) => b.type === 'leaky_thermos');
@@ -195,8 +197,21 @@ export function computeTowerContextsForRoom(roomId, buildings, reactionFlags = {
       }
     }
 
-    // 爆鸣氧化：氯酸钾范围与周期性爆裂
-    if (building.type === 'chlorate' && detonation) {
+    // 冷凝器相邻络合主炮：低温稳态配位增伤
+    if (building.type === 'chelate') {
+      for (const condenser of condensers) {
+        const condStats = getDeviceStats('condenser', condenser.level);
+        const distance = Math.hypot(
+          building.tile.x - condenser.tile.x,
+          building.tile.y - condenser.tile.y,
+        );
+        if (distance > Math.max(1.42, condStats.range) + 1e-9) continue;
+        context.damageMult += 0.18 * kekuleBoost;
+      }
+    }
+
+    // 爆鸣氧化：氧化主炮与催化台相邻增伤扩圈并触发周期爆裂
+    if (building.type === 'oxid' && detonation) {
       for (const catalyst of catalysts) {
         const catalystStats = getDeviceStats('catalyst', catalyst.level);
         const distance = Math.hypot(
@@ -210,8 +225,8 @@ export function computeTowerContextsForRoom(roomId, buildings, reactionFlags = {
       }
     }
 
-    // 芳烃共振：苯炮台连锁 + 攻速
-    if (building.type === 'benzene' && aromatic) {
+    // 配位共振：络合主炮与加速器相邻折射目标 +1 且攻速提升
+    if (building.type === 'chelate' && aromatic) {
       for (const accelerator of accelerators) {
         const accelStats = getDeviceStats('accelerator', accelerator.level);
         const distance = Math.hypot(
@@ -416,14 +431,102 @@ export function fireTowerShot(state, building, context, tower, targets, options 
     }
   }
 
+  // 氧化系列：破盾增伤 / 击穿护盾 / 残血斩杀 / 无视回巢减伤
+  const oxidEffects = building.type === 'oxid' ? (sourceStats.effects || {}) : null;
+  if (oxidEffects && primary.kind === 'nightmare') {
+    const nsPrimary = monsterState(state, primary.ref.id);
+    const hasShield = nsPrimary.shieldUntil > state.now;
+    if (hasShield && oxidEffects.shieldBreak) {
+      amount *= 1.35;
+      nsPrimary.shieldUntil = Math.min(nsPrimary.shieldUntil, state.now);
+      if (primary.ref.statuses) primary.ref.statuses.shieldUntil = 0;
+    } else if (hasShield && oxidEffects.shieldBonus) {
+      amount *= 1 + oxidEffects.shieldBonus;
+    }
+    if (
+      oxidEffects.executePct > 0
+      && primary.ref.maxHp > 0
+      && primary.ref.hp / primary.ref.maxHp <= oxidEffects.executePct
+    ) {
+      amount *= 1 + (oxidEffects.executeBonus || 0);
+    }
+  }
+
   const dmgOpts = building.type === 'aqua_regia_cannon'
     ? { ignoreResistAndShield: true, fixedTypeMult: sourceStats.fixedWeaknessMult || 1.35 }
-    : {};
+    : (oxidEffects?.ignoreRetreatDR ? { ignoreRetreatDR: true } : {});
 
   const dealt = hitTarget(state, primary, amount, damageType, building, silent, atmOptions, dmgOpts);
 
   if (primary.kind === 'nightmare') {
     applyAcidHitEffects(state, building, context, primary.ref, dealt);
+
+    // 氧化系列：显形 + 累计命中触发高热过氧爆燃
+    if (oxidEffects && primary.ref.state !== 'dead') {
+      if (oxidEffects.reveal) {
+        primary.ref.revealUntil = Math.max(primary.ref.revealUntil || 0, state.now + oxidEffects.reveal);
+      }
+      if (oxidEffects.oxidMarkEvery > 0) {
+        tower.oxidHits = (tower.oxidHits || 0) + 1;
+        if (tower.oxidHits >= oxidEffects.oxidMarkEvery) {
+          tower.oxidHits = 0;
+          const burstAmt = amount * (oxidEffects.oxidMarkMult || 0.65);
+          hitTarget(state, primary, burstAmt, 'heat', building, silent, atmOptions, dmgOpts);
+          if (!suppressEvents) {
+            pushFx(state, {
+              kind: 'text',
+              space: 'boss',
+              x: 0,
+              y: Math.max(0, (state.activeNightmares || []).indexOf(primary.ref)),
+              text: '过氧爆燃',
+              color: '#ff944d',
+              ttl: 0.9,
+            });
+          }
+        }
+      }
+    }
+
+    // 络合系列：降攻、攻速迟滞、显形、减速与累计定身
+    if (building.type === 'chelate' && primary.ref.state !== 'dead') {
+      const chelateFx = sourceStats.effects || {};
+      const nsPrimary = monsterState(state, primary.ref.id);
+      if (chelateFx.weakenPct > 0) {
+        nsPrimary.weakenUntil = Math.max(nsPrimary.weakenUntil || 0, state.now + 3.5);
+        nsPrimary.weakenPct = Math.max(nsPrimary.weakenPct || 0, chelateFx.weakenPct);
+      }
+      if (chelateFx.attackSlow > 0) {
+        nsPrimary.attackSlowUntil = Math.max(nsPrimary.attackSlowUntil || 0, state.now + 3.5);
+        nsPrimary.attackSlowPct = Math.max(nsPrimary.attackSlowPct || 0, chelateFx.attackSlow);
+      }
+      if (chelateFx.slow > 0) {
+        nsPrimary.slowUntil = Math.max(nsPrimary.slowUntil || 0, state.now + 2.5);
+        nsPrimary.slowPct = Math.max(nsPrimary.slowPct || 0, chelateFx.slow);
+        primary.ref.statuses.slowUntil = nsPrimary.slowUntil;
+      }
+      if (chelateFx.reveal > 0) {
+        primary.ref.revealUntil = Math.max(primary.ref.revealUntil || 0, state.now + chelateFx.reveal);
+      }
+      if (chelateFx.snareEvery > 0) {
+        tower.snareHits = (tower.snareHits || 0) + 1;
+        if (tower.snareHits >= chelateFx.snareEvery) {
+          tower.snareHits = 0;
+          const dur = chelateFx.snareDuration || 0.75;
+          primary.ref.statuses.stunUntil = Math.max(primary.ref.statuses.stunUntil || 0, state.now + dur);
+          if (!suppressEvents) {
+            pushFx(state, {
+              kind: 'text',
+              space: 'boss',
+              x: 0,
+              y: Math.max(0, (state.activeNightmares || []).indexOf(primary.ref)),
+              text: '配位钳制',
+              color: '#63f2c8',
+              ttl: 0.9,
+            });
+          }
+        }
+      }
+    }
 
     // 王水超导炮：目标当前 HP 1.2% 真伤（封顶 3× 面板伤）+ 25% 破甲 + 灼烧减疗
     if (building.type === 'aqua_regia_cannon' && primary.ref.state !== 'dead') {
@@ -487,14 +590,47 @@ export function fireTowerShot(state, building, context, tower, targets, options 
     hitTarget(state, primary, context.extraElectricDamage * damageScale, 'electric', building, true, atmOptions);
   }
 
-  // 连锁（苯 / 电弧）
+  // 连锁（苯 / 电弧 / 络合折射）
   if (context.chains > 0) {
     let chained = 0;
+    const chelateFx = building.type === 'chelate' ? (sourceStats.effects || {}) : null;
     for (const entry of targets) {
       if (entry === primary) continue;
       if (chained >= context.chains) break;
       hitTarget(state, entry, amount * 0.7, damageType, building, true, atmOptions);
+      if (chelateFx && entry.kind === 'nightmare' && entry.ref.state !== 'dead') {
+        const nsEntry = monsterState(state, entry.ref.id);
+        if (chelateFx.weakenPct > 0) {
+          nsEntry.weakenUntil = Math.max(nsEntry.weakenUntil || 0, state.now + 3.5);
+          nsEntry.weakenPct = Math.max(nsEntry.weakenPct || 0, chelateFx.weakenPct);
+        }
+        if (chelateFx.attackSlow > 0) {
+          nsEntry.attackSlowUntil = Math.max(nsEntry.attackSlowUntil || 0, state.now + 3.5);
+          nsEntry.attackSlowPct = Math.max(nsEntry.attackSlowPct || 0, chelateFx.attackSlow);
+        }
+      }
       chained += 1;
+    }
+  }
+
+  // 络合系列：命中反哺本房气密门耐久与梦能
+  if (building.type === 'chelate' && dealt > 0 && roomId) {
+    const chelateFx = sourceStats.effects || {};
+    const isPlayerRoom = roomId === state.player?.roomId;
+    const holder = isPlayerRoom
+      ? state.player
+      : (state.roommates || []).find((rm) => rm && rm.roomId === roomId && rm.alive);
+    if (holder) {
+      const maxHp = isPlayerRoom ? (holder.doorMaxHp || 200) : (holder.maxDoorHp || 200);
+      const healAmt = (chelateFx.doorHealOnHit || 0) + (chelateFx.doorHealPct ? maxHp * chelateFx.doorHealPct : 0);
+      if (healAmt > 0 && holder.doorHp > 0 && holder.doorHp < maxHp) {
+        holder.doorHp = Math.min(maxHp, holder.doorHp + healAmt);
+        syncRoomDoor(state, roomId, holder.doorHp, maxHp);
+      }
+      if (chelateFx.dreamOnHit > 0) {
+        holder.dream = (holder.dream || 0) + chelateFx.dreamOnHit;
+        if (isPlayerRoom) state.stats.dreamEarned += chelateFx.dreamOnHit;
+      }
     }
   }
 
@@ -557,14 +693,14 @@ export function fireTowerShot(state, building, context, tower, targets, options 
     }
   }
 
-  // 过热（氯酸钾）
+  // 过热冷却（通用机制保留）
   if (sourceStats.overheatAfter) {
     tower.shots += 1;
     if (tower.shots >= sourceStats.overheatAfter) {
       tower.shots = 0;
       building.overheat = sourceStats.overheatDuration || 3.2;
       if (!suppressEvents) {
-        pushEvent(state, '氯酸钾炮台过热，需要冷却。', 'warning');
+        pushEvent(state, `${sourceStats.name || '炮台'}过热，需要冷却。`, 'warning');
         pushFx(state, { kind: 'text', space: 'tile', x: building.tile.x, y: building.tile.y, text: '过热', color: '#ff8d6b', ttl: 1.2 });
       }
     }

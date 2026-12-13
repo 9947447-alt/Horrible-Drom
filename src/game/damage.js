@@ -54,6 +54,7 @@ export function applyDamageToNightmare(state, nightmare, amount, damageType = 'p
   if (!opts.ignoreResistAndShield) {
     if (ns.shieldUntil > state.now) damage *= 1 - ns.shieldPct;
     if (damageType === 'physical' && ns.physicalResistUntil > state.now) damage *= 0.7;
+    if (nightmare.state === 'retreat' && !opts.ignoreRetreatDR) damage *= 0.75;
   }
   // 绝对零度超流塔：残血 ≤ 22% 低温脆断全源增伤
   if (ns.brittleUntil > state.now && nightmare.maxHp > 0 && nightmare.hp / nightmare.maxHp <= 0.22) {
@@ -177,6 +178,12 @@ export function damageDoor(state, amount, opts = {}) {
   const roomId = opts.roomId || state.player.roomId;
   const isPlayer = roomId === state.player.roomId;
   let damage = raw;
+  if (opts.nightmare && opts.nightmare.id) {
+    const ns = monsterState(state, opts.nightmare.id);
+    if (ns.weakenUntil > state.now && ns.weakenPct > 0) {
+      damage *= 1 - Math.min(0.45, ns.weakenPct);
+    }
+  }
   let targetMaxHp = state.player?.doorMaxHp || 200;
   let hpBefore = 0;
 
@@ -186,7 +193,7 @@ export function damageDoor(state, amount, opts = {}) {
       if (internals.player.purifyUntil > state.now) damage *= 0.5;
     }
     if (opts.nightmare && opts.nightmare.type === 'formaldehyde' && state.pressure.level >= 12) {
-      damage *= 1.2;
+      damage *= 1.25;
     }
     damage *= getRoomVulnMult(state, state.buildings);
     if (opts.kind !== 'backfire') {
@@ -218,7 +225,7 @@ export function damageDoor(state, amount, opts = {}) {
       if (rs.purifyUntil > state.now) damage *= 0.5;
     }
     if (opts.nightmare && opts.nightmare.type === 'formaldehyde' && state.pressure.level >= 12) {
-      damage *= 1.2;
+      damage *= 1.25;
     }
     damage *= getRoomVulnMult(state, roommate.buildings);
     let reduction = 0;

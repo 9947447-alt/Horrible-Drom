@@ -110,6 +110,16 @@ function normalizeDaily(daily) {
   return { key, seed: source.seed, modifierIds, label };
 }
 
+function generateRandomSeed() {
+  const cryptoObj = typeof globalThis !== 'undefined' ? globalThis.crypto : null;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    cryptoObj.getRandomValues(buf);
+    return buf[0] || 1;
+  }
+  return ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1;
+}
+
 // 选房预览：由 seed（或显式传入的 id）决定本局主魇 / 副魇，UI 可在选房时展示。
 function buildNightmarePreview({ seed, difficulty, nightmareId, secondaryNightmareId }) {
   const ids = NIGHTMARES.map((def) => def.id);
@@ -147,7 +157,7 @@ export function createRun({
   const difficultyId = dailyMode ? 'normal' : (DIFFICULTIES[difficulty] ? difficulty : 'normal');
   const diff = DIFFICULTIES[difficultyId];
   const rawSeed = dailyMode && normalizedDaily.seed !== undefined ? normalizedDaily.seed : seed;
-  const numericSeed = normalizeSeed(rawSeed ?? 1);
+  const numericSeed = normalizeSeed(rawSeed ?? generateRandomSeed());
   const door = room ? doorInfo(room) : null;
   const baseDoorHp = CONFIG.door.hp[1] || 200;
   const initialDoorMaxHp = Math.max(1, Math.round(baseDoorHp * dailyEffects.doorHpMult));
@@ -235,6 +245,8 @@ export function createRun({
       threat: 1,
     },
     acidUnlocked: 1,
+    oxidUnlocked: 1,
+    chelateUnlocked: 1,
     buildings: room ? [buildStarterBuilding(room, playerStarter)] : [],
     reactions: [],
     activeNightmares: [],
