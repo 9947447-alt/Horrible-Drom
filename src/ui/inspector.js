@@ -48,7 +48,7 @@ export function buildInspectorViewModel(building, state) {
   };
 }
 
-export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notify }) {
+export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, onBuildBlocked, notify }) {
   const el = document.createElement('div');
   el.className = 'inspector';
   el.hidden = true;
@@ -228,7 +228,16 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
     const upgrade = event.target.closest('[data-insp="upgrade"]');
     if (upgrade) {
       if (upgrade.getAttribute('aria-disabled') === 'true') {
-        if (typeof notify === 'function') notify(upgrade.getAttribute('data-reason') || '当前无法升级', 'warn');
+        const reason = upgrade.getAttribute('data-reason') || '当前无法升级';
+        if (/缺(?:梦能|试剂)/.test(reason) && typeof onBuildBlocked === 'function' && building) {
+          onBuildBlocked({
+            type: building.type,
+            stage: building.stage || null,
+            cost: getUpgradeCost(building),
+            reason,
+          });
+        }
+        if (typeof notify === 'function') notify(reason, 'warn');
         return;
       }
       if (typeof onUpgrade === 'function') onUpgrade();
@@ -237,7 +246,16 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, notif
     const evolve = event.target.closest('[data-insp="evolve"]');
     if (evolve) {
       if (evolve.getAttribute('aria-disabled') === 'true') {
-        if (typeof notify === 'function') notify(evolve.getAttribute('data-reason') || '当前无法研究', 'warn');
+        const reason = evolve.getAttribute('data-reason') || '当前无法研究';
+        if (/缺(?:梦能|试剂)/.test(reason) && typeof onBuildBlocked === 'function' && building) {
+          onBuildBlocked({
+            type: building.type,
+            stage: building.stage ? building.stage + 1 : null,
+            cost: getUpgradeCost(building),
+            reason,
+          });
+        }
+        if (typeof notify === 'function') notify(reason, 'warn');
         return;
       }
       if (typeof onEvolve === 'function') onEvolve();

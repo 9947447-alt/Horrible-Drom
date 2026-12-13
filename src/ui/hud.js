@@ -424,6 +424,7 @@ export function createHud({ call, notify, openOverlay, togglePause, onBuildBlock
     onEvolve: () => call('evolveSelected'),
     onSell: () => call('sellSelected'),
     onDeselect: () => call('selectBuilding', [null]),
+    onBuildBlocked,
   });
   if (refs.dockSlot) refs.dockSlot.appendChild(dock.el);
   if (refs.mobileSheetSlot) refs.mobileSheetSlot.prepend(mobileBuildSheet.el);

@@ -4,9 +4,10 @@
   "allowedChangeTypes": [],
   "allowedPaths": [
     "docs/tutorial/",
-    "src/tutorial/",
-    "src/ui/",
     "src/app/",
+    "src/ui/",
+    "src/tutorial/",
+    "src/render/",
     "styles/",
     "tests/",
     "tests/e2e/",
@@ -15,7 +16,6 @@
   ],
   "assumptions": [],
   "autoFilledFields": [
-    "allowed paths",
     "security requirements",
     "dependency requirements",
     "performance requirements",
@@ -25,7 +25,7 @@
   "continuityRequirements": [
     "Mention reuse targets and any deliberate continuity break in evidence."
   ],
-  "createdAt": "1797143697588",
+  "createdAt": "1797172172757",
   "dependencyRequirements": [
     "Mention new or upgraded packages, lockfile changes, and dependency impact explicitly."
   ],
@@ -39,18 +39,19 @@
   "expectedPublicSurfaceChanges": [],
   "expectedTestTargets": [],
   "intendedFiles": [
-    "docs/tutorial/PHASE4-PROMPT.md",
-    "src/tutorial/steps.js",
-    "src/tutorial/triggers.js",
-    "src/ui/tutorial.js",
-    "src/ui/dock.js",
-    "src/ui/hud.js",
-    "src/ui/index.js",
+    "docs/tutorial/PHASE5-PROMPT.md",
     "src/app/controller.js",
-    "styles/hud.css",
-    "styles/responsive.css",
-    "tests/tutorial-phase4.test.js",
-    "tests/e2e/tutorial-phase4.test.js",
+    "src/ui/overlays.js",
+    "src/ui/index.js",
+    "src/ui/hud.js",
+    "src/ui/inspector.js",
+    "src/tutorial/triggers.js",
+    "src/tutorial/steps.js",
+    "src/render/minimap.js",
+    "src/render/buildings.js",
+    "styles/base.css",
+    "tests/tutorial-phase5.test.js",
+    "tests/e2e/tutorial-phase5.test.js",
     "docs/PROJECT_STATE.md",
     ".agent-guardrails/evidence/current-task.md"
   ],
@@ -79,7 +80,6 @@
   "session": {
     "archaeologyNotes": [],
     "autoFilledFields": [
-      "allowed paths",
       "security requirements",
       "dependency requirements",
       "performance requirements",
@@ -88,7 +88,7 @@
     ],
     "changedFiles": [],
     "contractSource": "preset-defaults",
-    "createdAt": "1797143697588",
+    "createdAt": "1797172172757",
     "evidencePathSuggested": ".agent-guardrails/evidence/current-task.md",
     "finishCheckHints": [
       "Report the commands you actually ran: npm run check:all",
@@ -125,12 +125,12 @@
     },
     "riskSignals": [],
     "selectedFiles": [],
-    "sessionId": "rust-plan-24647-1797143697588",
-    "taskRequest": "Phase 4 局内上下文提示与存档进度（L3）",
+    "sessionId": "rust-plan-11166-1797172172757",
+    "taskRequest": "Phase 5 遗留清理与全路径回归",
     "version": 1
   },
   "smallestViableChange": "",
-  "task": "Phase 4 局内上下文提示与存档进度（L3）",
+  "task": "Phase 5 遗留清理与全路径回归",
   "understandingRequirements": [
     "Explain the main tradeoffs so future maintainers can follow the change."
   ],

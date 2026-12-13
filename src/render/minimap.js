@@ -216,13 +216,15 @@ export function drawMinimap(ctx, env) {
       ctx.fillRect(dp.x - 1.5, dp.y - 1.5, 3, 3);
     }
 
-    // 房间号 301–306
-    const numSize = rBox.w < 26 ? 8 : 9;
-    ctx.font = `600 ${numSize}px ${FONT_MINI}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = textColor;
-    ctx.fillText(room.number, rBox.x + rBox.w * 0.5, rBox.y + rBox.h * 0.5 + 0.5);
+    // 房间号 301–312：窄小地图格过窄时隐藏拥挤房号，桌面端自适应字号并限制最大宽度防邻格溢出
+    if (rBox.w >= 16 && rBox.h >= 11) {
+      const numSize = rBox.w < 24 ? 7.5 : (rBox.w < 28 ? 8 : 9);
+      ctx.font = `600 ${numSize}px ${FONT_MINI}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = textColor;
+      ctx.fillText(room.number, rBox.x + rBox.w * 0.5, rBox.y + rBox.h * 0.5 + 0.5, Math.max(10, rBox.w - 3));
+    }
   }
 
   // 7. 室友标记

@@ -708,7 +708,7 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
       : roman(b.level || 1);
     if (b.type === 'blind_box') lvText = '?';
     else if (spec && (spec.maxLevel || 1) <= 1) lvText = spec.rarity;
-    drawCornerLevel(ctx, p.x + 13 * s, p.y + 13 * s, lvText, accent, s);
+    drawCornerLevel(ctx, p.x + 19.5 * s, p.y + 19.5 * s, lvText, accent, s);
   }
 
   // 4. 停机 / 过热覆盖状态
@@ -1359,17 +1359,23 @@ function drawSpecialFacilityTopDown(ctx, b, p, s, seed, now, reduced, accent, sp
 
 // ---------------- 紧凑徽标与等级角标 ----------------
 
-function drawCornerLevel(ctx, x, y, text, color, s) {
-  const size = Math.max(8, 8.5 * s);
+function drawCornerLevel(ctx, rightX, bottomY, text, color, s) {
+  const size = Math.max(8, 8.2 * s);
   ctx.save();
   ctx.font = `700 ${size}px ${FONT_SANS}`;
-  const w = Math.max(12 * s, ctx.measureText(text).width + 5 * s);
-  const h = 11 * s;
-  roundRect(ctx, x - w * 0.5, y - h * 0.5, w, h, 2.5 * s, 'rgba(11,14,20,0.9)');
+  const maxW = 30 * s;
+  const w = Math.min(maxW, Math.max(11 * s, ctx.measureText(text).width + 4.5 * s));
+  const h = Math.max(9.5, 10.5 * s);
+  const cx = rightX - w * 0.5;
+  const cy = bottomY - h * 0.5;
+  roundRect(ctx, rightX - w, bottomY - h, w, h, 2.5 * s, 'rgba(11,14,20,0.92)');
   ctx.strokeStyle = rgba(color, 0.75);
   ctx.lineWidth = Math.max(0.8, 0.9 * s);
   ctx.stroke();
-  drawText(ctx, text, x, y + 0.5, { size, color: '#f3e7cf', weight: 700 });
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f3e7cf';
+  ctx.fillText(text, cx, cy + 0.5, Math.max(8, w - 3 * s));
   ctx.restore();
 }
 

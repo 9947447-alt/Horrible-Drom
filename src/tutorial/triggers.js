@@ -143,6 +143,15 @@ function isEconomyDeviceType(type) {
   return type === 'dream_mine' || type === 'analyzer' || type === 'atm';
 }
 
+function countPlayerEconomyDevices(state) {
+  const buildings = Array.isArray(state?.buildings) ? state.buildings : [];
+  let count = 0;
+  for (const b of buildings) {
+    if (b && isEconomyDeviceType(b.type) && !b.isStarter) count += 1;
+  }
+  return count;
+}
+
 function isTurretBuildType(type) {
   return type === 'acid' || type === 'oxid' || type === 'chelate' || type === 'cryo_turret' || type === 'tesla_coil';
 }
@@ -170,7 +179,7 @@ export function createTutorialTriggerBridge({
   let baselineInit = false;
   let lastRunIdentity = '';
   let prevInBed = false;
-  let prevMineCount = 0;
+  let prevEconomyCount = 0;
   let prevAcidCount = 0;
   let prevTotalBuilds = 0;
   let prevReactionCount = 0;
@@ -217,7 +226,7 @@ export function createTutorialTriggerBridge({
       baselineInit = true;
       lastRunIdentity = runIdentity;
       prevInBed = Boolean(state?.player?.inBed);
-      prevMineCount = countPlayerType(state, 'dream_mine');
+      prevEconomyCount = countPlayerEconomyDevices(state);
       prevAcidCount = countPlayerType(state, 'acid');
       prevTotalBuilds = Number(state?.stats?.builds) || 0;
       prevReactionCount = Array.isArray(state?.reactions) ? state.reactions.length : 0;
@@ -249,7 +258,7 @@ export function createTutorialTriggerBridge({
     baselineInit = false;
     lastRunIdentity = '';
     prevInBed = false;
-    prevMineCount = 0;
+    prevEconomyCount = 0;
     prevAcidCount = 0;
     prevTotalBuilds = 0;
     prevReactionCount = 0;
@@ -751,14 +760,12 @@ export function createTutorialTriggerBridge({
           }
           prevInBed = inBedNow;
         } else if (step.id === 'guide.p3.dreamEconomy') {
-          const mineNow = countPlayerType(state, 'dream_mine');
+          const economyNow = countPlayerEconomyDevices(state);
           const totalBuildsNow = Number(state.stats?.builds) || 0;
-          if (mineNow > prevMineCount) {
-            stepChanged = Boolean(machine.handleEvent('tutorial.economyBuilt').advanced);
-          } else if (totalBuildsNow > prevTotalBuilds && countPlayerType(state, 'analyzer') > 0) {
+          if (economyNow > prevEconomyCount) {
             stepChanged = Boolean(machine.handleEvent('tutorial.economyBuilt').advanced);
           }
-          prevMineCount = mineNow;
+          prevEconomyCount = economyNow;
           prevTotalBuilds = totalBuildsNow;
         } else if (step.id === 'guide.p3.firstTurret') {
           const acidNow = countPlayerType(state, 'acid');
@@ -797,7 +804,7 @@ export function createTutorialTriggerBridge({
         }
 
         prevInBed = Boolean(state.player?.inBed);
-        prevMineCount = countPlayerType(state, 'dream_mine');
+        prevEconomyCount = countPlayerEconomyDevices(state);
         prevAcidCount = countPlayerType(state, 'acid');
         prevTotalBuilds = Number(state.stats?.builds) || 0;
         prevReactionCount = Array.isArray(state.reactions) ? state.reactions.length : 0;

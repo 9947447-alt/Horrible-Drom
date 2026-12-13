@@ -457,7 +457,7 @@ export const CONTEXTUAL_HINTS = deepFreeze([
     priority: 1,
     chapter: 'ch04-door',
     title: '气密门首次受击',
-    template: '按 R 可手动补门（当前修门约 {repairCost} 梦能，最低 {repairMinCost} 梦能），或建{neutralizerName}、{repairBotName}稳住耐久。脱战 {regenIdleDelay} 秒后门体还会自动回血，避免空耗。',
+    template: '点击气密门或补门按钮可手动补门（当前修门约 {repairCost} 梦能，最低 {repairMinCost} 梦能），或建{neutralizerName}、{repairBotName}稳住耐久。脱战 {regenIdleDelay} 秒后门体还会自动回血，避免空耗。',
     inject: {
       repairCost: defaultRepairCostSample,
       repairMinCost: CONFIG.repair.minCost,

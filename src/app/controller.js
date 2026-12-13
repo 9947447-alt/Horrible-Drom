@@ -918,6 +918,7 @@ export function createController(canvas, uiRoot) {
     getSettings: () => settings,
     getRecords: () => records,
     getTutorial: () => tutorial,
+    getPreferredDifficulty: () => difficulty,
     getGuideSnapshot: () => guideMachine.getSnapshot(),
     getGuideSubPhase: () => guideBridge.getSubPhase(),
     getActiveHint: () => guideBridge.getActiveHint(),

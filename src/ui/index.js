@@ -21,6 +21,7 @@
 //
 // 本模块只读 state，所有状态变更都通过 actions。
 
+import { DIFFICULTIES } from '../content/index.js';
 import { icon } from './icons.js';
 import { mergeSettings, isPlayerBoarded } from './kit.js';
 import { createMenuScreen, createRoomScreen } from './screens.js';
@@ -127,6 +128,7 @@ export function createUI(options = {}) {
     getSettings,
     getRecords,
     getTutorial,
+    getPreferredDifficulty,
     getGuideSnapshot,
     getGuideSubPhase,
     getActiveHint,
@@ -181,6 +183,7 @@ export function createUI(options = {}) {
     overlayKey: null,
     resumeOnClose: false,
     pauseDismissed: false,
+    preferredDifficulty: null,
     tutorialSeen: readTutorialSeen(doc),
     chaptersReadFallback: new Set(),
     returnFocus: null,
@@ -469,6 +472,7 @@ export function createUI(options = {}) {
       records: local.state && local.state.records ? local.state.records : (typeof getRecords === 'function' ? getRecords() : null),
       getRecords,
       getTutorial,
+      preferredDifficulty: (typeof getPreferredDifficulty === 'function' ? getPreferredDifficulty() : null) || local.preferredDifficulty || null,
       getTutorialChaptersRead,
       markTutorialChapterRead,
     };
@@ -479,6 +483,7 @@ export function createUI(options = {}) {
     const spec = currentOverlaySpec();
     const wasHidden = overlayHost.hidden;
     if (!spec) {
+      wrap.classList.remove('has-overlay', 'has-result-overlay');
       if (!overlayHost.hidden) {
         overlayHost.hidden = true;
         overlayHost.innerHTML = '';
@@ -502,6 +507,8 @@ export function createUI(options = {}) {
       if (typeof console !== 'undefined' && console.error) console.error('[UI] 模态渲染失败', error);
     }
     overlayHost.hidden = false;
+    wrap.classList.add('has-overlay');
+    wrap.classList.toggle('has-result-overlay', spec.name === 'result');
     overlayHost.innerHTML = '';
     if (node) overlayHost.appendChild(node);
     else {
@@ -573,6 +580,7 @@ export function createUI(options = {}) {
   }
 
   function pickDifficulty(id, opts = {}) {
+    if (id && DIFFICULTIES[id]) local.preferredDifficulty = id;
     if (id) call('setDifficulty', [id]);
     local.overlay = null;
     const state = local.state || {};
@@ -746,6 +754,9 @@ export function createUI(options = {}) {
     const nextState = state && typeof state === 'object' ? state : local.state;
     if (!nextState) return;
     local.state = nextState;
+    if (nextState.mode !== 'tutorial' && nextState.difficulty && DIFFICULTIES[nextState.difficulty]) {
+      local.preferredDifficulty = nextState.difficulty;
+    }
     applySettings(nextState);
     if (local.state.paused === false) local.pauseDismissed = false;
 
@@ -760,11 +771,15 @@ export function createUI(options = {}) {
         local.hudClock = 0;
       }
       updateHud(nextState);
-      // 首次进入对局：教程只出现一次（已完成或跳过交互引导后不再弹出旧版五页弹窗）。
-      const guideStatus = (typeof getTutorial === 'function' ? getTutorial()?.guide?.status : null)
+      // 首次进入对局：教程只出现一次（交互引导进行中/已完成/已跳过均不再弹出旧版五页弹窗）。
+      const guideStatus = (typeof getGuideSnapshot === 'function' ? getGuideSnapshot()?.status : null)
+        || (typeof getTutorial === 'function' ? getTutorial()?.guide?.status : null)
         || nextState.tutorial?.guide?.status
         || 'not-started';
-      if (nextState.mode === 'tutorial' || guideStatus === 'skipped' || guideStatus === 'completed') {
+      if (nextState.mode === 'tutorial'
+        || guideStatus === 'in-progress'
+        || guideStatus === 'skipped'
+        || guideStatus === 'completed') {
         if (!local.tutorialSeen) {
           local.tutorialSeen = true;
           writeTutorialSeen(doc);

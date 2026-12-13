@@ -62,7 +62,10 @@ function bindClose(root, ctx) {
 // ---------- 难度 ----------
 function renderDifficulty(ctx) {
   const state = ctx.state || {};
-  const current = difficultyOf(state.difficulty);
+  const preferred = state.mode === 'tutorial'
+    ? (ctx.preferredDifficulty || 'normal')
+    : (state.difficulty || ctx.preferredDifficulty || 'normal');
+  const current = difficultyOf(preferred);
   let selected = current.id;
   const cards = Object.values(DIFFICULTIES).map((def) => `
     <button type="button" class="diff-card${def.id === selected ? ' is-selected' : ''}" data-diff="${esc(def.id)}"
