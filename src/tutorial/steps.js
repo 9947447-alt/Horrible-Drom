@@ -2,12 +2,21 @@
 
 import {
   CONFIG,
+  DIFFICULTIES,
+  TUTORIAL_RUN_CONFIG,
   ROOMS,
+  ACID_STAGES,
+  BLIND_BOX_DEF,
+  WEAKNESS_MULT,
+  RESIST_MULT,
+  REACTIONS,
   TUTORIAL_CHAPTER_DEFS,
   renderTemplate,
   getBedUpgradeCost,
+  getDoorUpgradeCost,
   getDeviceDef,
   getDeviceStats,
+  getSeriesMeta,
 } from '../content/index.js';
 
 export { renderTemplate };
@@ -29,10 +38,18 @@ export const VALID_ADVANCE_REFS = deepFreeze({
 });
 
 const bedLv2 = getBedUpgradeCost(1);
+const doorLv2 = getDoorUpgradeCost(1);
 const firstBedReagentLevel = CONFIG.bed.upgradeReagent.findIndex((amount) => amount > 0);
 const bedDoorGateAtReagent = CONFIG.bed.doorGate[firstBedReagentLevel];
 const analyzerDef = getDeviceDef('analyzer');
 const analyzerLv1 = getDeviceStats('analyzer', 1);
+const dreamMineDef = getDeviceDef('dream_mine');
+const dreamMineLv1 = getDeviceStats('dream_mine', 1);
+const catalystDef = getDeviceDef('catalyst');
+const acidSeriesMeta = getSeriesMeta('acid');
+const silicaStage = ACID_STAGES[0];
+const sulfuricStage = ACID_STAGES.find((stage) => stage.id === 'sulfuric') || ACID_STAGES[3];
+const catalyticReaction = REACTIONS.find((reaction) => reaction.id === 'catalytic_oxidation') || REACTIONS[0];
 
 function createStep({ id, chapter, title, template, inject = {}, advance, highlight = null, skippable = true }) {
   return {
@@ -163,4 +180,227 @@ export function getChapterSteps(chapterId) {
   const chapter = getTutorialChapter(chapterId);
   if (!chapter) return [];
   return chapter.stepIds.map((id) => getTutorialStep(id)).filter(Boolean);
+}
+
+// Phase 3：9 步交互式引导实战任务链（全部数值由 src/content 导出注入，禁止手写魔法数）。
+export const GUIDED_ADVANCE_REFS = deepFreeze({
+  event: [
+    'player.boardedBed',
+    'tutorial.economyBuilt',
+    'tutorial.turretBuilt',
+    'tutorial.bedGateBlocked',
+    'tutorial.reactionTriggered',
+    'tutorial.blindboxAndDemolish',
+    'tutorial.nightmareRetreated',
+  ],
+  state: ['player.doorLevelAtLeast2'],
+});
+
+function createGuidedStep({
+  id,
+  chapter,
+  title,
+  template,
+  inject = {},
+  advance,
+  highlight = null,
+  highlightFlow = [],
+  skippable = true,
+}) {
+  return {
+    ...createStep({ id, chapter, title, template, inject, advance, highlight, skippable }),
+    highlightFlow: Array.isArray(highlightFlow) ? highlightFlow.slice() : [],
+  };
+}
+
+export const GUIDED_TUTORIAL_STEPS = deepFreeze([
+  createGuidedStep({
+    id: 'guide.p3.boarding',
+    chapter: 'ch02-boarding',
+    title: '入住空宿舍并上床锁门',
+    template: '熄灯前有 {boardingDuration} 秒抢房时间，移动或点击空宿舍靠近冷凝床即可上床关门。梦魇将在 {spawnDelay} 秒后从楼梯间现身。',
+    inject: {
+      boardingDuration: CONFIG.boarding.duration,
+      spawnDelay: CONFIG.spawnDelay,
+    },
+    advance: { type: 'event', ref: 'player.boardedBed' },
+    highlight: 'canvas:dorm-room',
+    highlightFlow: ['canvas:dorm-room'],
+    skippable: true,
+  }),
+  createGuidedStep({
+    id: 'guide.p3.dreamEconomy',
+    chapter: 'ch03-economy',
+    title: '建产能设施产梦能',
+    template: '一级冷凝床每秒产出 {bedIncomeLv1} 梦能。打开建造抽屉切到「{economyTabLabel}」，花费 {dreamMineCostDream} 梦能建造{dreamMineName}，每秒额外产出 {dreamMineIncomeLv1} 梦能。',
+    inject: {
+      bedIncomeLv1: CONFIG.bed.income[1],
+      economyTabLabel: '产能',
+      dreamMineCostDream: dreamMineDef.buildCost.dream,
+      dreamMineName: dreamMineDef.name,
+      dreamMineIncomeLv1: dreamMineLv1.dreamPerSec,
+    },
+    advance: { type: 'event', ref: 'tutorial.economyBuilt' },
+    highlight: '[data-build-item="dream_mine"]',
+    highlightFlow: [
+      '[data-build-dock]',
+      '[data-build-tab="economy"]',
+      '[data-build-item="dream_mine"]',
+      '[data-build-cost]',
+      'canvas:build-tile',
+    ],
+    skippable: true,
+  }),
+  createGuidedStep({
+    id: 'guide.p3.firstTurret',
+    chapter: 'ch05-towers',
+    title: '建第一座炮台并读弱点抗性',
+    template: '切到「{towerTabLabel}」选中{silicaName}（射程 {silicaRange} 格），看清放置预览的射程圈后落格建造。命中梦魇弱点伤害乘 {weaknessMult}，撞到抗性则乘 {resistMult}。',
+    inject: {
+      towerTabLabel: '炮台',
+      silicaName: silicaStage.name,
+      silicaRange: silicaStage.baseRange,
+      weaknessMult: WEAKNESS_MULT,
+      resistMult: RESIST_MULT,
+    },
+    advance: { type: 'event', ref: 'tutorial.turretBuilt' },
+    highlight: '[data-build-item="acid"]',
+    highlightFlow: [
+      '[data-build-tab="tower"]',
+      '[data-build-item="acid"]',
+      '[data-build-preview]',
+      'canvas:build-tile',
+    ],
+    skippable: true,
+  }),
+  createGuidedStep({
+    id: 'guide.p3.bedGate',
+    chapter: 'ch03-economy',
+    title: '升床发育与门槛规则',
+    template: '升床到第 {bedGateTargetLevel} 级需气密门先达 {bedGateDoorLevel} 级并备齐 {bedReagentLv4} 试剂（二级升床需 {bedUpgradeDreamLv2} 梦能）。尝试升床遇门槛或看卡片不可建状态与缺口数字，即可判清欠缺项。',
+    inject: {
+      bedGateTargetLevel: firstBedReagentLevel,
+      bedGateDoorLevel: bedDoorGateAtReagent,
+      bedReagentLv4: CONFIG.bed.upgradeReagent[firstBedReagentLevel],
+      bedUpgradeDreamLv2: bedLv2.dream,
+    },
+    advance: { type: 'event', ref: 'tutorial.bedGateBlocked' },
+    highlight: '[data-build-state]',
+    highlightFlow: ['[data-build-state]', '[data-build-cost]'],
+    skippable: true,
+  }),
+  createGuidedStep({
+    id: 'guide.p3.upgradeDoor',
+    chapter: 'ch04-door',
+    title: '补升气密门稳住防线',
+    template: '消耗 {doorCostLv2} 梦能把气密门升到二级，耐久从 {doorHpLv1} 提至 {doorHpLv2} 并回满。脱战 {regenIdleDelay} 秒后门体还会缓慢自动回血，门够硬才能解锁高阶床位。',
+    inject: {
+      doorCostLv2: doorLv2.dream,
+      doorHpLv1: CONFIG.door.hp[1],
+      doorHpLv2: CONFIG.door.hp[2],
+      regenIdleDelay: CONFIG.door.regenIdleDelay,
+    },
+    advance: { type: 'state', ref: 'player.doorLevelAtLeast2' },
+    highlight: '[data-ref="doorUpBtn"]',
+    highlightFlow: ['[data-ref="doorUpBtn"]'],
+    skippable: true,
+  }),
+  createGuidedStep({
+    id: 'guide.p3.reactionChain',
+    chapter: 'ch07-reactions',
+    title: '按预览触发相邻反应链',
+    template: '先建{analyzerName}（{analyzerCostDream} 梦能）产试剂，再依放置预览在{acidName}邻格放置{catalystName}（{catalystCostDream} 梦能、{catalystCostReagent} 试剂）。真实触发「{reactionName}」后酸系伤害提升 {acidDmgBonusPct}%。',
+    inject: {
+      analyzerName: analyzerDef.name,
+      analyzerCostDream: analyzerDef.buildCost.dream,
+      acidName: acidSeriesMeta.name,
+      catalystName: catalystDef.name,
+      catalystCostDream: catalystDef.buildCost.dream,
+      catalystCostReagent: catalystDef.buildCost.reagent,
+      reactionName: catalyticReaction.name,
+      acidDmgBonusPct: Math.round((catalyticReaction.effect?.acidDamageBonus || 0) * 100),
+    },
+    advance: { type: 'event', ref: 'tutorial.reactionTriggered' },
+    highlight: '[data-build-preview]',
+    highlightFlow: [
+      '[data-build-tab="buff"]',
+      '[data-build-item="catalyst"]',
+      '[data-build-preview]',
+      'canvas:build-tile',
+    ],
+    skippable: true,
+  }),
+  createGuidedStep({
+    id: 'guide.p3.blindboxDemolish',
+    chapter: 'ch08-blindbox',
+    title: '开一次盲盒与拆除返还',
+    template: '切到「{blindBoxTabLabel}」开一次{blindBoxName}（起价 {blindBoxBaseCost} 梦能、随床位翻倍，冷却 {blindBoxCooldown} 秒），随机抽出设施或补给。若开出不合用的设备，选中后点常显的拆除入口可返还 {sellRefundPct}% 成本。',
+    inject: {
+      blindBoxTabLabel: '盲盒',
+      blindBoxBaseCost: CONFIG.blindBox.baseCost,
+      blindBoxName: BLIND_BOX_DEF.name,
+      blindBoxCooldown: CONFIG.blindBox.cooldown,
+      sellRefundPct: Math.round(CONFIG.sellRefund * 100),
+    },
+    advance: { type: 'event', ref: 'tutorial.blindboxAndDemolish' },
+    highlight: '[data-build-demolish]',
+    highlightFlow: [
+      '[data-build-tab="blindbox"]',
+      '[data-build-item="blind_box"]',
+      'canvas:build-tile',
+      'canvas:building-select',
+      '[data-build-demolish]',
+    ],
+    skippable: true,
+  }),
+  createGuidedStep({
+    id: 'guide.p3.nightmareRetreat',
+    chapter: 'ch09-nightmares',
+    title: '观察梦魇回巢与灼烧减疗',
+    template: '梦魇血量低于 {retreatHpPct}% 会退回楼梯间回巢回血至 {retreatHealTargetPct}%。实战将酸系进阶为{sulfuricName}可使回血效率降低 {burnHealReductionPct}%，并能顺路拦截击杀。',
+    inject: {
+      retreatHpPct: Math.round(CONFIG.nightmare.retreatHpPct * 100),
+      retreatHealTargetPct: Math.round(CONFIG.nightmare.retreatHealTargetPct * 100),
+      sulfuricName: sulfuricStage.name,
+      burnHealReductionPct: Math.round(CONFIG.nightmare.burnHealReduction * 100),
+    },
+    advance: { type: 'event', ref: 'tutorial.nightmareRetreated' },
+    highlight: 'canvas:nightmare-retreat',
+    highlightFlow: ['canvas:nightmare-retreat'],
+    skippable: true,
+  }),
+  createGuidedStep({
+    id: 'guide.p3.secondaryAndFinish',
+    chapter: 'ch12-playbook',
+    title: '次魇预告与正式守夜准备',
+    template: '双魇局会在后期钻出第二只梦魇（本引导局第 {tutorialSecondaryAt} 秒、噩梦 {nightmareSecondaryAt} 秒、深渊 {abyssSecondaryAt} 秒，提前 {secondaryWarnBefore} 秒预警），出现前记得补足火力。点击完成即可去图鉴深究或直接开正式局。',
+    inject: {
+      tutorialSecondaryAt: TUTORIAL_RUN_CONFIG.secondaryAt,
+      nightmareSecondaryAt: DIFFICULTIES.nightmare.secondaryAt,
+      abyssSecondaryAt: DIFFICULTIES.abyss.secondaryAt,
+      secondaryWarnBefore: TUTORIAL_RUN_CONFIG.secondaryWarnBefore,
+    },
+    advance: { type: 'manual', ref: null },
+    highlight: '[data-ref="dawnLabel"]',
+    highlightFlow: ['[data-ref="dawnLabel"]'],
+    skippable: true,
+  }),
+]);
+
+const GUIDED_INDEX_MAP = new Map(GUIDED_TUTORIAL_STEPS.map((step, index) => [step.id, index]));
+
+export function getGuidedStepIndex(stepId) {
+  if (typeof stepId !== 'string' || !GUIDED_INDEX_MAP.has(stepId)) return -1;
+  return GUIDED_INDEX_MAP.get(stepId);
+}
+
+export function getGuidedStep(stepId) {
+  const index = getGuidedStepIndex(stepId);
+  return index >= 0 ? GUIDED_TUTORIAL_STEPS[index] : null;
+}
+
+export function getNextGuidedStep(stepId) {
+  const index = getGuidedStepIndex(stepId);
+  if (index < 0 || index + 1 >= GUIDED_TUTORIAL_STEPS.length) return null;
+  return GUIDED_TUTORIAL_STEPS[index + 1];
 }

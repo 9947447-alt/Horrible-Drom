@@ -1,6 +1,6 @@
 // 图鉴教程章节页 DOM 呈现（纯 UI 展示层：只读 content 数据，经回调读写已读状态，不直接改写模拟 state）。
 
-import { TUTORIAL_CHAPTER_DEFS } from '../content/index.js';
+import { CONFIG, TUTORIAL_CHAPTER_DEFS, getDeviceDef } from '../content/index.js';
 import { icon } from './icons.js';
 import { esc, bar } from './kit.js';
 
@@ -280,5 +280,916 @@ export function mountTutorialChaptersPanel(container, options = {}) {
     getActiveChapterId: () => activeChapterId,
     getChaptersRead: () => chapters.filter((c) => readSet.has(c.id)).map((c) => c.id),
     refresh: () => paint({ scrollReaderTop: false, scrollActiveChip: false }),
+  };
+}
+
+// ---------- Phase 3：交互式引导实战层（高亮遮罩 + 防遮挡气泡 + 任务链进度条） ----------
+
+function rectsOverlap(a, b, pad = 0) {
+  if (!a || !b) return false;
+  return !(
+    a.left + a.width + pad <= b.left
+    || b.left + b.width + pad <= a.left
+    || a.top + a.height + pad <= b.top
+    || b.top + b.height + pad <= a.top
+  );
+}
+
+function clampVal(v, min, max) {
+  if (max < min) return min;
+  return Math.max(min, Math.min(max, v));
+}
+
+function normalizeRect(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const left = Number(raw.left ?? raw.x ?? 0);
+  const top = Number(raw.top ?? raw.y ?? 0);
+  const width = Math.max(0, Number(raw.width ?? raw.w ?? 0));
+  const height = Math.max(0, Number(raw.height ?? raw.h ?? 0));
+  if (!Number.isFinite(left) || !Number.isFinite(top) || width <= 0 || height <= 0) return null;
+  return { left, top, width, height };
+}
+
+/**
+ * 纯几何防遮挡放置计算：保证气泡在视口内且不遮挡高亮目标元素本身。
+ */
+export function computeGuideBubblePlacement(targetRect, bubbleSize, viewport, options = {}) {
+  const vw = Math.max(280, Number(viewport?.width) || 1280);
+  const vh = Math.max(320, Number(viewport?.height) || 720);
+  const pad = Math.max(6, Number(options.edgePad ?? 10));
+  const gap = Math.max(8, Number(options.gap ?? 12));
+  const bw = Math.min(vw - pad * 2, Math.max(220, Number(bubbleSize?.width) || 320));
+  const bh = Math.min(vh - pad * 2, Math.max(110, Number(bubbleSize?.height) || 176));
+  const target = normalizeRect(targetRect);
+
+  const avoidRects = Array.isArray(options.avoidRects)
+    ? options.avoidRects.map((r) => normalizeRect(r)).filter(Boolean)
+    : [];
+
+  if (!target) {
+    const isNarrow = vw <= 768;
+    const defaultPos = {
+      left: isNarrow ? Math.round((vw - bw) / 2) : pad + 8,
+      top: isNarrow ? Math.max(pad + 56, Math.round(vh * 0.14)) : Math.max(pad + 64, Math.round(vh - bh - pad - 180)),
+      width: bw,
+      placement: 'floating',
+      overlapsTarget: false,
+    };
+    const hitsAvoid = avoidRects.some((ar) => rectsOverlap({ ...defaultPos, height: bh }, ar, 4));
+    if (!hitsAvoid) return defaultPos;
+    const topSafe = { left: Math.round((vw - bw) / 2), top: pad, width: bw, placement: 'top-edge', overlapsTarget: false };
+    if (!avoidRects.some((ar) => rectsOverlap({ ...topSafe, height: bh }, ar, 2))) return topSafe;
+    return defaultPos;
+  }
+
+  const maxLeft = vw - bw - pad;
+  const maxTop = vh - bh - pad;
+  const cx = target.left + target.width * 0.5;
+  const cy = target.top + target.height * 0.5;
+
+  const candidates = [
+    {
+      placement: 'top',
+      left: clampVal(cx - bw * 0.5, pad, maxLeft),
+      top: target.top - bh - gap,
+    },
+    {
+      placement: 'bottom',
+      left: clampVal(cx - bw * 0.5, pad, maxLeft),
+      top: target.top + target.height + gap,
+    },
+    {
+      placement: 'right',
+      left: target.left + target.width + gap,
+      top: clampVal(cy - bh * 0.5, pad, maxTop),
+    },
+    {
+      placement: 'left',
+      left: target.left - bw - gap,
+      top: clampVal(cy - bh * 0.5, pad, maxTop),
+    },
+    ...avoidRects.map((ar, i) => ({
+      placement: `above-avoid-${i}`,
+      left: clampVal(cx - bw * 0.5, pad, maxLeft),
+      top: ar.top - bh - gap,
+    })),
+    // 安全角落回退：优先选与目标中心距离最远的角
+    { placement: 'top-left', left: pad, top: pad + 54 },
+    { placement: 'top-right', left: maxLeft, top: pad + 54 },
+    { placement: 'bottom-left', left: pad, top: maxTop },
+    { placement: 'bottom-right', left: maxLeft, top: maxTop },
+    { placement: 'top-edge', left: clampVal(cx - bw * 0.5, pad, maxLeft), top: pad },
+  ];
+
+  const insideViewport = (pos) => (
+    pos.left >= pad - 0.5
+    && pos.top >= pad - 0.5
+    && pos.left + bw <= vw - pad + 0.5
+    && pos.top + bh <= vh - pad + 0.5
+  );
+
+  for (const cand of candidates) {
+    const box = { left: cand.left, top: cand.top, width: bw, height: bh };
+    if (!insideViewport(box)) continue;
+    if (!rectsOverlap(box, target, 4) && !avoidRects.some((ar) => rectsOverlap(box, ar, 4))) {
+      return {
+        left: Math.round(box.left),
+        top: Math.round(box.top),
+        width: Math.round(bw),
+        placement: cand.placement,
+        overlapsTarget: false,
+      };
+    }
+  }
+
+  for (const cand of candidates) {
+    const box = { left: cand.left, top: cand.top, width: bw, height: bh };
+    if (!insideViewport(box)) continue;
+    if (!rectsOverlap(box, target, 4)) {
+      return {
+        left: Math.round(box.left),
+        top: Math.round(box.top),
+        width: Math.round(bw),
+        placement: cand.placement,
+        overlapsTarget: false,
+      };
+    }
+  }
+
+  // 极限紧凑视口（例如抽屉全开）：选择离目标垂直中心最远的安全位，并强行避免重叠
+  const preferTop = target.top + target.height * 0.5 >= vh * 0.45;
+  const fallbackTop = preferTop
+    ? Math.max(pad, Math.min(maxTop, target.top - bh - gap))
+    : Math.min(maxTop, Math.max(pad, target.top + target.height + gap));
+  const fallbackBox = {
+    left: Math.round(clampVal(cx - bw * 0.5, pad, maxLeft)),
+    top: Math.round(clampVal(fallbackTop, pad, maxTop)),
+    width: Math.round(bw),
+  };
+  return {
+    ...fallbackBox,
+    placement: preferTop ? 'top-clamped' : 'bottom-clamped',
+    overlapsTarget: rectsOverlap({ ...fallbackBox, height: bh }, target, 0),
+  };
+}
+
+function isHiddenInDom(node) {
+  let cur = node;
+  while (cur) {
+    if (cur.hidden || (typeof cur.getAttribute === 'function' && cur.getAttribute('hidden') !== null)) {
+      return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+function measureVisibleElement(node, containerClipRect = null) {
+  if (!node || isHiddenInDom(node)) return { visible: false, rect: null };
+  if (typeof node.getBoundingClientRect !== 'function') {
+    // 无真实 layout 的单元测试环境：只要节点未 hidden 即可定位
+    return { visible: true, rect: null };
+  }
+  const rect = normalizeRect(node.getBoundingClientRect());
+  if (!rect) return { visible: false, rect: null };
+  if (containerClipRect) {
+    const clippedLeft = Math.max(rect.left, containerClipRect.left);
+    const clippedTop = Math.max(rect.top, containerClipRect.top);
+    const clippedRight = Math.min(rect.left + rect.width, containerClipRect.left + containerClipRect.width);
+    const clippedBottom = Math.min(rect.top + rect.height, containerClipRect.top + containerClipRect.height);
+    if (clippedRight - clippedLeft <= 4 || clippedBottom - clippedTop <= 4) {
+      return { visible: false, rect };
+    }
+    return {
+      visible: true,
+      rect: {
+        left: clippedLeft,
+        top: clippedTop,
+        width: clippedRight - clippedLeft,
+        height: clippedBottom - clippedTop,
+      },
+    };
+  }
+  return { visible: true, rect };
+}
+
+function queryVisibleBuildEl(root, selector, { allowScrollIntoView = true } = {}) {
+  if (!root || !selector) return null;
+  const sheet = root.querySelector('.mbuild-sheet');
+  const mobileSheetOpen = Boolean(sheet && !isHiddenInDom(sheet));
+  const dock = root.querySelector('.dock');
+  const dockActive = Boolean(dock && !isHiddenInDom(dock));
+
+  // 在双套组件共存时优先查当前激活的那套建造容器，保证与唯一契约一致
+  const scopes = mobileSheetOpen
+    ? [sheet, root]
+    : (dockActive ? [dock, root] : [root]);
+
+  for (const scope of scopes) {
+    const candidates = typeof scope.querySelectorAll === 'function'
+      ? scope.querySelectorAll(selector)
+      : (scope.querySelector?.(selector) ? [scope.querySelector(selector)] : []);
+    for (const node of candidates) {
+      if (!node || isHiddenInDom(node)) continue;
+      if (mobileSheetOpen && sheet.contains?.(node) && allowScrollIntoView && typeof node.scrollIntoView === 'function') {
+        try {
+          node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        } catch {
+          /* ignore */
+        }
+      }
+      const clip = mobileSheetOpen && sheet.contains?.(node) && typeof sheet.getBoundingClientRect === 'function'
+        ? normalizeRect(sheet.getBoundingClientRect())
+        : null;
+      const measured = measureVisibleElement(node, clip);
+      if (measured.visible) {
+        return { node, rect: measured.rect };
+      }
+    }
+  }
+  return null;
+}
+
+function queryAnyVisible(root, selector) {
+  if (!root || !selector) return null;
+  const list = typeof root.querySelectorAll === 'function'
+    ? root.querySelectorAll(selector)
+    : (root.querySelector?.(selector) ? [root.querySelector(selector)] : []);
+  for (const node of list) {
+    const measured = measureVisibleElement(node, null);
+    if (measured.visible) {
+      return { node, rect: measured.rect };
+    }
+  }
+  return null;
+}
+
+function isTabActive(root, tabId) {
+  const hit = queryVisibleBuildEl(root, `[data-build-tab="${tabId}"]`, { allowScrollIntoView: false });
+  if (!hit || !hit.node) return false;
+  const cls = hit.node.classList;
+  if (cls && typeof cls.contains === 'function' && cls.contains('is-active')) return true;
+  return hit.node.getAttribute?.('aria-selected') === 'true';
+}
+
+function pickBestVisibleBuildNode(root, selectors, logger, fallbackNote) {
+  for (const item of selectors) {
+    const sel = typeof item === 'string' ? item : item.selector;
+    const label = typeof item === 'string' ? '' : item.subHint;
+    const hit = queryVisibleBuildEl(root, sel);
+    if (hit) {
+      return { selector: sel, node: hit.node, rect: hit.rect, subHint: label, fallbackUsed: false };
+    }
+  }
+  // 契约降级：任一建造要素不可见时退回整块建造抽屉或移动端建造按钮，并记日志，绝不静默卡死
+  const dockHit = queryAnyVisible(root, '[data-build-dock]');
+  if (dockHit) {
+    logger?.warn?.(`[TutorialGuide] 高亮目标定位失败，已降级到建造抽屉容器: ${selectors.map((s) => (typeof s === 'string' ? s : s.selector)).join(' | ')}`);
+    return {
+      selector: '[data-build-dock]',
+      node: dockHit.node,
+      rect: dockHit.rect,
+      subHint: fallbackNote || '在建造抽屉中选择对应分类与装置',
+      fallbackUsed: true,
+    };
+  }
+  const mobileOpenBtn = queryAnyVisible(root, '[data-ref="mobileBuildBtn"]');
+  if (mobileOpenBtn) {
+    logger?.warn?.('[TutorialGuide] 建造抽屉未打开，已降级指向底部「建造」入口');
+    return {
+      selector: '[data-ref="mobileBuildBtn"]',
+      node: mobileOpenBtn.node,
+      rect: mobileOpenBtn.rect,
+      subHint: '点击底部「建造」打开建造抽屉',
+      fallbackUsed: true,
+    };
+  }
+  logger?.warn?.('[TutorialGuide] 当前目标与建造抽屉均不可见，暂隐藏高亮框保留气泡');
+  return {
+    selector: null,
+    node: null,
+    rect: null,
+    subHint: fallbackNote || '按下方引导提示完成本步操作',
+    fallbackUsed: true,
+  };
+}
+
+/**
+ * 动态解析当前教程步骤的高亮落点（覆盖桌面 Dock + 移动半开/全开抽屉 + 画布区域，支持降级不卡死）。
+ */
+export function resolveGuideHighlightTarget(step, state, context = {}) {
+  if (!step || !state) return { selector: null, node: null, rect: null, subHint: '', fallbackUsed: false };
+  const root = context.root || null;
+  const resolveCanvasRect = typeof context.resolveCanvasRect === 'function' ? context.resolveCanvasRect : null;
+  const subPhase = context.subPhase || {};
+  const logger = context.logger || null;
+
+  const mobileBarHit = queryAnyVisible(root, '[data-ref="mobileBar"]');
+  const sheetNode = root?.querySelector?.('.mbuild-sheet');
+  const mobileSheetOpen = Boolean(sheetNode && !isHiddenInDom(sheetNode));
+  const isMobileUi = Boolean(mobileBarHit || mobileSheetOpen || state?.ui?.inputMode === 'touch');
+
+  const resolveCanvas = (regionId, subHint) => {
+    const rect = normalizeRect(resolveCanvasRect ? resolveCanvasRect(regionId, state) : null);
+    return { selector: regionId, node: null, rect, subHint, fallbackUsed: false };
+  };
+
+  const buildModeType = state?.ui?.buildMode?.type || null;
+
+  switch (step.id) {
+    case 'guide.p3.boarding': {
+      const boardBtn = queryAnyVisible(root, '[data-ref="corridorBoardBtn"]');
+      const btnDisabled = boardBtn?.node?.getAttribute?.('aria-disabled') === 'true';
+      if (boardBtn && !btnDisabled) {
+        return {
+          selector: '[data-ref="corridorBoardBtn"]',
+          node: boardBtn.node,
+          rect: boardBtn.rect,
+          subHint: '点击「上床锁室」或按 E 立即入住',
+          fallbackUsed: false,
+        };
+      }
+      return resolveCanvas('canvas:dorm-room', '走近空宿舍冷凝床并上床关门');
+    }
+
+    case 'guide.p3.dreamEconomy': {
+      if (buildModeType === 'dream_mine') {
+        return resolveCanvas('canvas:build-tile', '点击房间内空闲地板放置梦晶矿机');
+      }
+      if (isMobileUi && !mobileSheetOpen) {
+        const openBtn = queryAnyVisible(root, '[data-ref="mobileBuildBtn"]');
+        if (openBtn) {
+          return {
+            selector: '[data-ref="mobileBuildBtn"]',
+            node: openBtn.node,
+            rect: openBtn.rect,
+            subHint: '点击底部「建造」打开抽屉（支持半开/全开）',
+            fallbackUsed: false,
+          };
+        }
+      }
+      if (!isTabActive(root, 'economy')) {
+        return pickBestVisibleBuildNode(
+          root,
+          [{ selector: '[data-build-tab="economy"]', subHint: '先切换到「产能」分类标签' }],
+          logger,
+        );
+      }
+      return pickBestVisibleBuildNode(
+        root,
+        [
+          { selector: '[data-build-item="dream_mine"] [data-build-cost]', subHint: '查看梦晶矿机梦能成本，点击卡片选中放置' },
+          { selector: '[data-build-item="dream_mine"]', subHint: '点击选中梦晶矿机并放到房间空格' },
+        ],
+        logger,
+      );
+    }
+
+    case 'guide.p3.firstTurret': {
+      if (buildModeType === 'acid') {
+        const previewHit = queryVisibleBuildEl(root, '[data-build-preview]');
+        if (previewHit && previewHit.node.textContent?.trim()) {
+          return {
+            selector: '[data-build-preview]',
+            node: previewHit.node,
+            rect: previewHit.rect,
+            subHint: '已显示射程与反应预览，在房间空格点击放下硅酸炮台',
+            fallbackUsed: false,
+          };
+        }
+        return resolveCanvas('canvas:build-tile', '点击房间空格放置硅酸炮台');
+      }
+      if (isMobileUi && !mobileSheetOpen) {
+        const openBtn = queryAnyVisible(root, '[data-ref="mobileBuildBtn"]');
+        if (openBtn) {
+          return {
+            selector: '[data-ref="mobileBuildBtn"]',
+            node: openBtn.node,
+            rect: openBtn.rect,
+            subHint: '打开建造抽屉选择炮台',
+            fallbackUsed: false,
+          };
+        }
+      }
+      if (!isTabActive(root, 'tower')) {
+        return pickBestVisibleBuildNode(
+          root,
+          [{ selector: '[data-build-tab="tower"]', subHint: '切换到「炮台」分类标签' }],
+          logger,
+        );
+      }
+      return pickBestVisibleBuildNode(
+        root,
+        [{ selector: '[data-build-item="acid"]', subHint: '选中硅酸炮台，查看放置预览射程后落格' }],
+        logger,
+      );
+    }
+
+    case 'guide.p3.bedGate': {
+      // 优先检查门等级门槛与不可建状态：若玩家梦能尚不足或存在不可建卡片，突出展示 data-build-state 与 data-build-cost
+      const poorStateHit = queryVisibleBuildEl(root, '[data-build-item] [data-build-state="poor"]');
+      const bedLevel = Number(state?.player?.bedLevel) || 1;
+      const doorLevel = Number(state?.player?.doorLevel) || 1;
+      const nextGate = CONFIG.bed.doorGate[bedLevel + 1];
+      const atDoorGate = Boolean(nextGate && doorLevel < nextGate);
+
+      if (!atDoorGate && poorStateHit) {
+        const card = poorStateHit.node.closest?.('[data-build-item]');
+        const costHit = card ? queryVisibleBuildEl(card, '[data-build-cost]') : null;
+        return {
+          selector: '[data-build-state="poor"]',
+          node: poorStateHit.node,
+          rect: poorStateHit.rect,
+          secondaryRect: costHit?.rect || null,
+          subHint: '不可建状态与缺口数字会标明差多少梦能/试剂；同时可点升床体验门门槛',
+          fallbackUsed: false,
+        };
+      }
+
+      if (isMobileUi) {
+        const qsBedBtn = queryAnyVisible(root, '[data-ref="quickSheet"] [data-act="hud.bedUpgrade"]');
+        if (qsBedBtn) {
+          return {
+            selector: '[data-ref="quickSheet"] [data-act="hud.bedUpgrade"]',
+            node: qsBedBtn.node,
+            rect: qsBedBtn.rect,
+            subHint: atDoorGate ? '点击升级冷凝床触发门等级门槛提示' : '持续升级冷凝床直到触发门等级门槛',
+            fallbackUsed: false,
+          };
+        }
+        const mBedBtn = queryAnyVisible(root, '[data-ref="mobileBedBtn"]');
+        if (mBedBtn) {
+          return {
+            selector: '[data-ref="mobileBedBtn"]',
+            node: mBedBtn.node,
+            rect: mBedBtn.rect,
+            subHint: '点「床」查看升级门槛并尝试升床',
+            fallbackUsed: false,
+          };
+        }
+      }
+
+      const bedBtn = queryAnyVisible(root, '[data-ref="bedBtn"]');
+      if (bedBtn) {
+        return {
+          selector: '[data-ref="bedBtn"]',
+          node: bedBtn.node,
+          rect: bedBtn.rect,
+          secondaryRect: poorStateHit?.rect || null,
+          subHint: atDoorGate ? '点击「升级床位」体验门等级门槛拦截' : '升床发育，遇到门等级门槛或缺资源时看清缺口提示',
+          fallbackUsed: false,
+        };
+      }
+      return pickBestVisibleBuildNode(
+        root,
+        [
+          '[data-build-state="poor"]',
+          '[data-build-state]',
+          '[data-build-cost]',
+        ],
+        logger,
+        '查看不可建状态与缺口数字，并升级冷凝床',
+      );
+    }
+
+    case 'guide.p3.upgradeDoor': {
+      if (isMobileUi) {
+        const qsDoorBtn = queryAnyVisible(root, '[data-ref="quickSheet"] [data-act="hud.doorUpgrade"]');
+        if (qsDoorBtn) {
+          return {
+            selector: '[data-ref="quickSheet"] [data-act="hud.doorUpgrade"]',
+            node: qsDoorBtn.node,
+            rect: qsDoorBtn.rect,
+            subHint: '点击升级气密门至二级',
+            fallbackUsed: false,
+          };
+        }
+        const mDoorBtn = queryAnyVisible(root, '[data-ref="mobileDoorBtn"]');
+        if (mDoorBtn) {
+          return {
+            selector: '[data-ref="mobileDoorBtn"]',
+            node: mDoorBtn.node,
+            rect: mDoorBtn.rect,
+            subHint: '点击底部「门」按钮打开防门面板并升级气密门',
+            fallbackUsed: false,
+          };
+        }
+      }
+      const doorUpBtn = queryAnyVisible(root, '[data-ref="doorUpBtn"]');
+      if (doorUpBtn) {
+        return {
+          selector: '[data-ref="doorUpBtn"]',
+          node: doorUpBtn.node,
+          rect: doorUpBtn.rect,
+          subHint: '点击右侧「升级」把气密门升到二级',
+          fallbackUsed: false,
+        };
+      }
+      return { selector: null, node: null, rect: null, subHint: '点击气密门升级到二级', fallbackUsed: true };
+    }
+
+    case 'guide.p3.reactionChain': {
+      const catalystReagentNeed = Number(getDeviceDef('catalyst')?.buildCost?.reagent) || 0;
+      const hasEnoughReagent = Number(state?.player?.reagent || 0) >= catalystReagentNeed;
+      const hasAnalyzer = (state?.buildings || []).some((b) => b && b.type === 'analyzer');
+      if (!hasEnoughReagent && !hasAnalyzer) {
+        if (buildModeType === 'analyzer') {
+          return resolveCanvas('canvas:build-tile', '放下层析仪开始产出试剂');
+        }
+        if (isMobileUi && !mobileSheetOpen) {
+          const openBtn = queryAnyVisible(root, '[data-ref="mobileBuildBtn"]');
+          if (openBtn) {
+            return {
+              selector: '[data-ref="mobileBuildBtn"]',
+              node: openBtn.node,
+              rect: openBtn.rect,
+              subHint: '还缺试剂，先打开建造抽屉建一座层析仪',
+              fallbackUsed: false,
+            };
+          }
+        }
+        if (!isTabActive(root, 'economy')) {
+          return pickBestVisibleBuildNode(
+            root,
+            [{ selector: '[data-build-tab="economy"]', subHint: '先切到「产能」建层析仪产试剂' }],
+            logger,
+          );
+        }
+        return pickBestVisibleBuildNode(
+          root,
+          [{ selector: '[data-build-item="analyzer"]', subHint: '选中层析仪放置后即可积攒催化台所需试剂' }],
+          logger,
+        );
+      }
+
+      if (buildModeType === 'catalyst' || buildModeType === 'cryo_turret' || buildModeType === 'condenser') {
+        const previewHit = queryVisibleBuildEl(root, '[data-build-preview]');
+        if (previewHit && previewHit.node.textContent?.trim()) {
+          return {
+            selector: '[data-build-preview]',
+            node: previewHit.node,
+            rect: previewHit.rect,
+            subHint: '悬停或点选硅酸炮台上下左右的邻格，按反应预览落格即可成链',
+            fallbackUsed: false,
+          };
+        }
+        return resolveCanvas('canvas:build-tile', '点在已有炮台上下左右相邻格即可真实触发反应链');
+      }
+
+      if (isMobileUi && !mobileSheetOpen) {
+        const openBtn = queryAnyVisible(root, '[data-ref="mobileBuildBtn"]');
+        if (openBtn) {
+          return {
+            selector: '[data-ref="mobileBuildBtn"]',
+            node: openBtn.node,
+            rect: openBtn.rect,
+            subHint: '打开建造抽屉，去「增幅」页选催化台',
+            fallbackUsed: false,
+          };
+        }
+      }
+      if (!isTabActive(root, 'buff')) {
+        return pickBestVisibleBuildNode(
+          root,
+          [{ selector: '[data-build-tab="buff"]', subHint: '切换到「增幅」分类选择催化台' }],
+          logger,
+        );
+      }
+      return pickBestVisibleBuildNode(
+        root,
+        [{ selector: '[data-build-item="catalyst"]', subHint: '选中催化台并放置在硅酸炮台相邻格' }],
+        logger,
+      );
+    }
+
+    case 'guide.p3.blindboxDemolish': {
+      if (subPhase.blindBoxOpened) {
+        const demolishHit = queryAnyVisible(root, '[data-build-demolish]');
+        if (demolishHit) {
+          const refundPct = Math.round((Number(CONFIG.sellRefund) || 0.5) * 100);
+          return {
+            selector: '[data-build-demolish]',
+            node: demolishHit.node,
+            rect: demolishHit.rect,
+            subHint: `档案卡常显拆除返还金额，点击即可拆除并收回 ${refundPct}% 成本`,
+            fallbackUsed: false,
+          };
+        }
+        return resolveCanvas('canvas:building-select', '点击房间内任意一座已建设备打开档案卡并尝试拆除');
+      }
+      if (buildModeType === 'blind_box') {
+        return resolveCanvas('canvas:build-tile', '点击房间内空闲地板开启这枚盲盒');
+      }
+      if (isMobileUi && !mobileSheetOpen) {
+        const openBtn = queryAnyVisible(root, '[data-ref="mobileBuildBtn"]');
+        if (openBtn) {
+          return {
+            selector: '[data-ref="mobileBuildBtn"]',
+            node: openBtn.node,
+            rect: openBtn.rect,
+            subHint: '打开建造抽屉切到「盲盒」分类',
+            fallbackUsed: false,
+          };
+        }
+      }
+      if (!isTabActive(root, 'blindbox')) {
+        return pickBestVisibleBuildNode(
+          root,
+          [{ selector: '[data-build-tab="blindbox"]', subHint: '切换到「盲盒」分类标签' }],
+          logger,
+        );
+      }
+      return pickBestVisibleBuildNode(
+        root,
+        [{ selector: '[data-build-item="blind_box"]', subHint: '点击盲盒卡片并在房间空格开启' }],
+        logger,
+      );
+    }
+
+    case 'guide.p3.nightmareRetreat': {
+      const canvasHit = resolveCanvas('canvas:nightmare-retreat', '关注压低血量后退向楼梯间的梦魇');
+      if (canvasHit.rect) return canvasHit;
+      const nmBar = queryAnyVisible(root, '[data-ref="nightmareWrap"]');
+      if (nmBar) {
+        return {
+          selector: '[data-ref="nightmareWrap"]',
+          node: nmBar.node,
+          rect: nmBar.rect,
+          subHint: '观察顶部梦魇血量：跌破回巢阈值后会向楼梯间撤退回血',
+          fallbackUsed: false,
+        };
+      }
+      return canvasHit;
+    }
+
+    case 'guide.p3.secondaryAndFinish': {
+      const dawnHit = queryAnyVisible(root, '[data-ref="dawnLabel"]');
+      if (dawnHit) {
+        return {
+          selector: '[data-ref="dawnLabel"]',
+          node: dawnHit.node,
+          rect: dawnHit.rect,
+          subHint: '此处会提前预警增援次魇倒计时；点击气泡按钮即可完成引导',
+          fallbackUsed: false,
+        };
+      }
+      return { selector: null, node: null, rect: null, subHint: '准备就绪，可前往图鉴或开启正式局', fallbackUsed: false };
+    }
+
+    default:
+      return { selector: null, node: null, rect: null, subHint: '', fallbackUsed: false };
+  }
+}
+
+/**
+ * 纯 HTML 渲染：引导气泡主体与进度条（全部数值来自 step.template + step.inject，无 Emoji）。
+ */
+export function renderGuideBubbleMarkup(snapshot, meta = {}) {
+  const step = snapshot?.currentStep;
+  if (!step) return '';
+  const total = Math.max(1, Number(snapshot?.totalSteps) || 1);
+  const idx = Math.max(0, Number(snapshot?.stepIndex) || 0) + 1;
+  const pct = clampVal(idx / total, 0, 1);
+  const subHint = typeof meta.subHint === 'string' && meta.subHint ? meta.subHint : '';
+  const isManual = step.advance?.type === 'manual';
+
+  return `
+    <header class="guide-bubble__head">
+      <span class="guide-bubble__step mono" data-guide-progress>步骤 ${idx} / ${total}</span>
+      <div class="guide-bubble__head-actions">
+        <button type="button" class="btn btn--quiet btn--xs" data-guide-replay="1" aria-label="重玩新手引导">重玩</button>
+        <button type="button" class="btn btn--quiet btn--xs" data-guide-skip-all="1" aria-label="跳过全部新手引导">跳过引导</button>
+      </div>
+    </header>
+    <div class="guide-bubble__bar" aria-hidden="true"><i style="width:${(pct * 100).toFixed(1)}%"></i></div>
+    <h3 class="guide-bubble__title" id="hd-guide-title">${esc(step.title)}</h3>
+    <p class="guide-bubble__body">${renderInjectedParagraphHtml({ template: step.template, inject: step.inject, text: step.body })}</p>
+    ${subHint ? `<p class="guide-bubble__subhint" data-guide-subhint>${icon('target', '', 13)}<span>${esc(subHint)}</span></p>` : ''}
+    <footer class="guide-bubble__foot">
+      ${isManual ? `
+        <button type="button" class="btn btn--quiet btn--sm" data-guide-open-chapters="1">${icon('book', 'btn__ico', 14)}<span class="btn__label">去图鉴查细节</span></button>
+        <button type="button" class="btn btn--primary btn--sm" data-guide-confirm="1">${icon('check', 'btn__ico', 14)}<span class="btn__label">完成引导</span></button>
+      ` : `
+        <button type="button" class="btn btn--quiet btn--xs" data-guide-open-chapters="1">${icon('book', 'btn__ico', 13)}<span class="btn__label">查看图鉴</span></button>
+        ${step.skippable !== false ? '<button type="button" class="btn btn--quiet btn--xs" data-guide-skip-step="1">跳过本步</button>' : ''}
+      `}
+    </footer>`;
+}
+
+/**
+ * 挂载并更新屏幕外层的新手引导高亮与气泡层（仅呈现，不改变游戏模拟 state）。
+ */
+export function createTutorialGuideOverlay(options = {}) {
+  const {
+    doc = (typeof document !== 'undefined' ? document : null),
+    resolveRoot,
+    resolveCanvasRect,
+    onConfirm,
+    onSkipStep,
+    onSkipAll,
+    onReplay,
+    onOpenChapters,
+    logger = (typeof console !== 'undefined' ? console : null),
+  } = options;
+  if (!doc || typeof doc.createElement !== 'function') {
+    throw new Error('createTutorialGuideOverlay: 需要有效的 document');
+  }
+
+  const host = doc.createElement('div');
+  host.className = 'hd-guide-host';
+  host.setAttribute('data-hd-guide', '1');
+  host.hidden = true;
+  if (typeof host.setAttribute === 'function') {
+    try {
+      if (typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover')) {
+        host.setAttribute('popover', 'manual');
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  host.innerHTML = `
+    <div class="guide-spotlight" data-guide-spotlight hidden aria-hidden="true"></div>
+    <div class="guide-spotlight guide-spotlight--secondary" data-guide-spotlight-2 hidden aria-hidden="true"></div>
+    <section class="guide-bubble" data-guide-bubble role="dialog" aria-modal="false" aria-labelledby="hd-guide-title"></section>`;
+
+  const spotlightEl = host.querySelector('[data-guide-spotlight]');
+  const spotlight2El = host.querySelector('[data-guide-spotlight-2]');
+  const bubbleEl = host.querySelector('[data-guide-bubble]');
+
+  let lastMarkupKey = '';
+  let lastWarningKey = '';
+  let popoverShown = false;
+
+  const throttledLogger = {
+    warn(msg) {
+      if (msg === lastWarningKey) return;
+      lastWarningKey = msg;
+      logger?.warn?.(msg);
+    },
+  };
+
+  function showHost() {
+    host.hidden = false;
+    if (!popoverShown && typeof host.showPopover === 'function' && host.getAttribute('popover') === 'manual') {
+      try {
+        host.showPopover();
+        popoverShown = true;
+      } catch {
+        popoverShown = false;
+      }
+    }
+  }
+
+  function hideHost() {
+    if (popoverShown && typeof host.hidePopover === 'function') {
+      try {
+        host.hidePopover();
+      } catch {
+        /* ignore */
+      }
+      popoverShown = false;
+    }
+    host.hidden = true;
+  }
+
+  host.addEventListener('click', (event) => {
+    const target = event?.target;
+    if (!target || typeof target.closest !== 'function') return;
+    if (target.closest('[data-guide-confirm]')) {
+      onConfirm?.();
+      return;
+    }
+    if (target.closest('[data-guide-skip-step]')) {
+      onSkipStep?.();
+      return;
+    }
+    if (target.closest('[data-guide-skip-all]')) {
+      onSkipAll?.();
+      return;
+    }
+    if (target.closest('[data-guide-replay]')) {
+      onReplay?.();
+      return;
+    }
+    if (target.closest('[data-guide-open-chapters]')) {
+      const stepChapter = host.getAttribute('data-guide-chapter') || 'ch01-goal';
+      onOpenChapters?.(stepChapter);
+    }
+  });
+
+  function update({ state, snapshot, subPhase, overlayOpen = false } = {}) {
+    const active = Boolean(
+      state
+      && state.screen === 'game'
+      && state.mode === 'tutorial'
+      && !overlayOpen
+      && snapshot?.status === 'in-progress'
+      && snapshot?.currentStep,
+    );
+    if (!active) {
+      hideHost();
+      return;
+    }
+
+    const step = snapshot.currentStep;
+    const rootEl = typeof resolveRoot === 'function' ? resolveRoot() : doc;
+    const resolved = resolveGuideHighlightTarget(step, state, {
+      root: rootEl,
+      resolveCanvasRect,
+      subPhase,
+      logger: throttledLogger,
+    });
+
+    showHost();
+    host.setAttribute('data-guide-step', step.id);
+    host.setAttribute('data-guide-chapter', step.chapter || 'ch01-goal');
+    if (resolved.selector) host.setAttribute('data-guide-target', resolved.selector);
+    else host.removeAttribute('data-guide-target');
+
+    const markupKey = `${step.id}|${snapshot.stepIndex}|${resolved.subHint || ''}`;
+    if (markupKey !== lastMarkupKey) {
+      lastMarkupKey = markupKey;
+      bubbleEl.innerHTML = renderGuideBubbleMarkup(snapshot, { subHint: resolved.subHint });
+    }
+
+    const rect = resolved.rect;
+    if (rect && spotlightEl) {
+      spotlightEl.hidden = false;
+      spotlightEl.style.left = `${Math.round(rect.left - 4)}px`;
+      spotlightEl.style.top = `${Math.round(rect.top - 4)}px`;
+      spotlightEl.style.width = `${Math.round(rect.width + 8)}px`;
+      spotlightEl.style.height = `${Math.round(rect.height + 8)}px`;
+    } else if (spotlightEl) {
+      spotlightEl.hidden = true;
+    }
+
+    const secRect = resolved.secondaryRect;
+    if (secRect && spotlight2El) {
+      spotlight2El.hidden = false;
+      spotlight2El.style.left = `${Math.round(secRect.left - 3)}px`;
+      spotlight2El.style.top = `${Math.round(secRect.top - 3)}px`;
+      spotlight2El.style.width = `${Math.round(secRect.width + 6)}px`;
+      spotlight2El.style.height = `${Math.round(secRect.height + 6)}px`;
+    } else if (spotlight2El) {
+      spotlight2El.hidden = true;
+    }
+
+    const win = doc.defaultView || (typeof window !== 'undefined' ? window : null);
+    const viewport = {
+      width: win?.innerWidth || 1280,
+      height: win?.innerHeight || 720,
+    };
+
+    const avoidRects = [];
+    let isFullMobileSheet = false;
+    if (rootEl && typeof rootEl.querySelector === 'function') {
+      const mSheet = rootEl.querySelector('.mbuild-sheet');
+      if (mSheet && !isHiddenInDom(mSheet)) {
+        isFullMobileSheet = mSheet.dataset?.sheetSnap === 'full';
+        for (const sel of ['.mbuild-sheet__head', '.mbuild-tabs']) {
+          const hit = measureVisibleElement(mSheet.querySelector(sel));
+          if (hit.visible && hit.rect) avoidRects.push(hit.rect);
+        }
+      }
+      const qSheet = rootEl.querySelector('[data-ref="quickSheet"]');
+      if (qSheet && !isHiddenInDom(qSheet)) {
+        const hit = measureVisibleElement(qSheet);
+        if (hit.visible && hit.rect) avoidRects.push(hit.rect);
+      }
+      const mBar = rootEl.querySelector('[data-ref="mobileBar"]');
+      if (mBar && !isHiddenInDom(mBar)) {
+        const hit = measureVisibleElement(mBar);
+        if (hit.visible && hit.rect) avoidRects.push(hit.rect);
+      }
+      const dockBar = rootEl.querySelector('.dock__bar');
+      if (dockBar && !isHiddenInDom(dockBar)) {
+        const hit = measureVisibleElement(dockBar);
+        if (hit.visible && hit.rect) avoidRects.push(hit.rect);
+      }
+    }
+    bubbleEl.classList?.toggle?.('guide-bubble--compact', isFullMobileSheet);
+
+    const bubbleRect = typeof bubbleEl.getBoundingClientRect === 'function'
+      ? bubbleEl.getBoundingClientRect()
+      : null;
+    const bubbleSize = {
+      width: (bubbleRect && bubbleRect.width > 40) ? bubbleRect.width : (viewport.width <= 768 ? Math.min(340, viewport.width - 20) : 340),
+      height: (bubbleRect && bubbleRect.height > 40) ? bubbleRect.height : (isFullMobileSheet ? 160 : 184),
+    };
+    const pos = computeGuideBubblePlacement(rect, bubbleSize, viewport, { avoidRects });
+    bubbleEl.style.left = `${pos.left}px`;
+    bubbleEl.style.top = `${pos.top}px`;
+    bubbleEl.style.width = `${pos.width}px`;
+    bubbleEl.setAttribute('data-placement', pos.placement);
+  }
+
+  return {
+    el: host,
+    update,
+    destroy() {
+      hideHost();
+      host.remove();
+    },
   };
 }

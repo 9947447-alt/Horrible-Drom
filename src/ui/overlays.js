@@ -135,8 +135,9 @@ function renderDifficulty(ctx) {
 function renderPause(ctx) {
   const state = ctx.state || {};
   const room = getRoom(state.roomId);
-  const diff = difficultyOf(state.difficulty);
+  const diff = difficultyOf(state);
   const player = state.player || {};
+  const isTutorialRun = state.mode === 'tutorial';
   const totalNm = diff.secondary ? 2 : 1;
   const remNm = Math.max(0, totalNm - num(state.stats?.kills, 0));
   const body = `
@@ -156,6 +157,8 @@ function renderPause(ctx) {
     </div>
     <div class="pause-actions">
       ${btn({ label: '继续守夜', iconName: 'play', cls: 'btn btn--primary btn--lg', extra: 'data-pause="resume"' })}
+      ${isTutorialRun ? btn({ label: '跳过引导', iconName: 'arrowRight', cls: 'btn btn--quiet', extra: 'data-pause="skip-tutorial"' }) : ''}
+      ${isTutorialRun ? btn({ label: '重玩引导', iconName: 'restart', cls: 'btn btn--quiet', extra: 'data-pause="replay-tutorial"' }) : ''}
       ${btn({ label: '帮助与图鉴', iconName: 'book', extra: 'data-pause="help"' })}
       ${btn({ label: '设置', iconName: 'settings', extra: 'data-pause="settings"' })}
       ${btn({ label: '重新开始', iconName: 'restart', cls: 'btn btn--quiet', extra: 'data-pause="restart"' })}
@@ -183,7 +186,13 @@ function renderPause(ctx) {
       if (action === 'resume') ctx.closeOverlay();
       else if (action === 'help') ctx.openOverlay('help', 'operations');
       else if (action === 'settings') ctx.openOverlay('settings');
-      else if (action === 'restart') {
+      else if (action === 'skip-tutorial') {
+        ctx.call('skipTutorial');
+        ctx.closeOverlay({ skipResume: true });
+      } else if (action === 'replay-tutorial') {
+        ctx.call('replayTutorial');
+        ctx.closeOverlay({ skipResume: true });
+      } else if (action === 'restart') {
         ctx.call('restart');
         ctx.closeOverlay({ skipResume: true });
       } else if (action === 'menu') {
@@ -389,8 +398,10 @@ function renderHelp(ctx) {
   const chapters = getTutorialChapters();
   const initialRead = typeof ctx.getTutorialChaptersRead === 'function' ? ctx.getTutorialChaptersRead() : [];
   const validReadCount = chapters.filter((c) => initialRead.includes(c.id)).length;
-  let chaptersActive = ctx.tab === 'chapters';
-  let activeTab = HELP_TABS.some((tab) => tab.id === ctx.tab) ? ctx.tab : 'nightmares';
+  const tabSpec = typeof ctx.tab === 'string' ? ctx.tab : '';
+  let chaptersActive = tabSpec === 'chapters' || tabSpec.startsWith('chapters:');
+  const initialChapterId = tabSpec.startsWith('chapters:') ? tabSpec.slice('chapters:'.length) : null;
+  let activeTab = HELP_TABS.some((tab) => tab.id === tabSpec) ? tabSpec : 'nightmares';
   const panels = {
     nightmares: () => `
       <p class="overlay__lead">六种化学形态的梦魇。弱点伤害 ×1.5，抗性伤害 ×0.5；技能按压力等级依次苏醒。</p>
@@ -433,6 +444,7 @@ function renderHelp(ctx) {
 
   const chaptersView = mountTutorialChaptersPanel(chaptersPanel, {
     chapters,
+    initialChapterId,
     getChaptersRead: ctx.getTutorialChaptersRead,
     onMarkChapterRead: ctx.markTutorialChapterRead,
     markActiveOnMount: chaptersActive,
@@ -496,6 +508,11 @@ function renderHelp(ctx) {
 function renderSettings(ctx) {
   const current = ctx.settings || {};
   const volumePct = Math.round(clamp(current.volume) * 100);
+  const tutorialState = typeof ctx.getTutorial === 'function' ? ctx.getTutorial() : ctx.state?.tutorial;
+  const guideStatus = tutorialState?.guide?.status || 'not-started';
+  const guideStatusLabel = guideStatus === 'completed'
+    ? '已完成'
+    : (guideStatus === 'skipped' ? '已跳过' : (guideStatus === 'in-progress' ? '进行中' : '未开始'));
   const body = `
     <div class="settings-list">
       <div class="setting-row">
@@ -535,6 +552,15 @@ function renderSettings(ctx) {
           ${btn({ label: current.shake ? '已开启' : '已关闭', cls: `btn btn--toggle${current.shake ? ' is-on' : ''}`, extra: `data-setting-toggle="shake" aria-pressed="${current.shake ? 'true' : 'false'}"` })}
         </div>
       </div>
+      <div class="setting-row">
+        <div class="setting-row__label">
+          <span class="setting-row__ico">${icon('mortarboard', '', 17)}</span>
+          <div><b>交互式新手引导</b><small>当前状态：${esc(guideStatusLabel)} · 固定种子实战教学</small></div>
+        </div>
+        <div class="setting-row__control">
+          ${btn({ label: '重玩新手引导', iconName: 'restart', cls: 'btn btn--quiet btn--sm', extra: 'data-tutorial-replay="1"' })}
+        </div>
+      </div>
     </div>
     <p class="overlay__note">${icon('info', '', 14)} 设置会立即写入；若控制器尚未接入音频，音量与静音会先保存在状态里。</p>`;
   const foot = `<div class="overlay__foot-inner overlay__foot-inner--end">
@@ -569,6 +595,13 @@ function renderSettings(ctx) {
       ctx.call('setSetting', [key, next]);
     });
   });
+  const replayGuideBtn = root.querySelector('[data-tutorial-replay]');
+  if (replayGuideBtn) {
+    replayGuideBtn.addEventListener('click', () => {
+      ctx.call('replayTutorial');
+      ctx.closeOverlay({ skipResume: true });
+    });
+  }
   return root;
 }
 
@@ -768,7 +801,8 @@ function renderResult(ctx) {
   const title = result.title || (victory ? '全部梦魇已击退' : '气密门被推开');
   const room = state.roomId ? getRoom(state.roomId) : null;
   const roomLabel = room ? `${room.number} 室` : '走廊';
-  const diff = difficultyOf(state.difficulty);
+  const diff = difficultyOf(state);
+  const isTutorialRun = state.mode === 'tutorial';
   const isDaily = state.mode === 'daily' || Boolean(state.daily);
   const daily = isDaily ? (state.daily || getDailyPlan()) : null;
   const dailyMods = daily && Array.isArray(daily.modifierIds)
@@ -819,12 +853,19 @@ function renderResult(ctx) {
       ${statRows.map((row) => `<div class="result-stat"><span class="result-stat__k">${icon(row.icon, '', 14)}${esc(row.k)}</span><b class="result-stat__v">${esc(row.v)}</b></div>`).join('')}
     </div>
     <div class="result-actions">
-      ${btn({ label: '再来一局', iconName: 'restart', cls: 'btn btn--primary btn--lg', extra: 'data-result="restart"' })}
-      ${btn({ label: '查看图鉴', iconName: 'book', extra: 'data-result="codex"' })}
-      ${btn({ label: '值班记录', iconName: 'notebook', cls: 'btn btn--quiet', extra: 'data-result="records"' })}
-      ${btn({ label: '返回主菜单', iconName: 'home', cls: 'btn btn--quiet', extra: 'data-result="menu"' })}
+      ${isTutorialRun ? `
+        ${btn({ label: '开启正式守夜', iconName: 'play', cls: 'btn btn--primary btn--lg', extra: 'data-result="start-normal"' })}
+        ${btn({ label: '去图鉴查细节', iconName: 'book', extra: 'data-result="tutorial-chapters"' })}
+        ${btn({ label: '重玩引导', iconName: 'restart', cls: 'btn btn--quiet', extra: 'data-result="replay-tutorial"' })}
+        ${btn({ label: '返回主菜单', iconName: 'home', cls: 'btn btn--quiet', extra: 'data-result="menu"' })}
+      ` : `
+        ${btn({ label: '再来一局', iconName: 'restart', cls: 'btn btn--primary btn--lg', extra: 'data-result="restart"' })}
+        ${btn({ label: '查看图鉴', iconName: 'book', extra: 'data-result="codex"' })}
+        ${btn({ label: '值班记录', iconName: 'notebook', cls: 'btn btn--quiet', extra: 'data-result="records"' })}
+        ${btn({ label: '返回主菜单', iconName: 'home', cls: 'btn btn--quiet', extra: 'data-result="menu"' })}
+      `}
     </div>
-    <p class="result-foot">${icon('info', '', 13)} ${daily ? '每日守夜记录与新成就已写入值班记录。' : '重新开始会沿用同一间宿舍与难度；返回主菜单可重新选择。'}</p>`;
+    <p class="result-foot">${icon('info', '', 13)} ${isTutorialRun ? '新手引导局不计入值班战绩与成就，可随时从设置页重玩引导。' : (daily ? '每日守夜记录与新成就已写入值班记录。' : '重新开始会沿用同一间宿舍与难度；返回主菜单可重新选择。')}</p>`;
   const root = shell({
     kind: 'result', title: '守夜结算', rootClass: victory ? 'overlay--win' : 'overlay--loss',
     panelClass: 'panel--paper panel--result', body,
@@ -832,6 +873,18 @@ function renderResult(ctx) {
   });
   const restart = root.querySelector('[data-result="restart"]');
   if (restart) restart.addEventListener('click', () => ctx.call('restart'));
+  const startNormal = root.querySelector('[data-result="start-normal"]');
+  if (startNormal) startNormal.addEventListener('click', () => {
+    ctx.closeOverlay({ skipResume: true });
+    ctx.openOverlay('difficulty');
+  });
+  const tutorialChapters = root.querySelector('[data-result="tutorial-chapters"]');
+  if (tutorialChapters) tutorialChapters.addEventListener('click', () => ctx.openOverlay('help', 'chapters'));
+  const replayTut = root.querySelector('[data-result="replay-tutorial"]');
+  if (replayTut) replayTut.addEventListener('click', () => {
+    ctx.call('replayTutorial');
+    ctx.closeOverlay({ skipResume: true });
+  });
   const menu = root.querySelector('[data-result="menu"]');
   if (menu) menu.addEventListener('click', () => ctx.call('goMenu'));
   const codex = root.querySelector('[data-result="codex"]');
@@ -918,6 +971,7 @@ function renderTutorial(ctx) {
   const foot = `<div class="overlay__foot-inner">
       <div class="overlay__foot-left">
         <button type="button" class="btn btn--quiet btn--sm" data-tut-skip>跳过教程</button>
+        <button type="button" class="btn btn--quiet btn--sm" data-tut-start-guide>交互实战引导</button>
       </div>
       <div class="overlay__foot-right">
         <button type="button" class="btn btn--quiet btn--sm" data-tut-back>上一页</button>
@@ -937,6 +991,7 @@ function renderTutorial(ctx) {
   const backBtn = root.querySelector('[data-tut-back]');
   const nextBtn = root.querySelector('[data-tut-next]');
   const skipBtn = root.querySelector('[data-tut-skip]');
+  const startGuideBtn = root.querySelector('[data-tut-start-guide]');
 
   function paint() {
     const current = steps[step];
@@ -960,6 +1015,12 @@ function renderTutorial(ctx) {
     else ctx.closeOverlay();
   });
   skipBtn.addEventListener('click', () => ctx.closeOverlay());
+  if (startGuideBtn) {
+    startGuideBtn.addEventListener('click', () => {
+      ctx.call('startTutorial', [{ resume: false }]);
+      ctx.closeOverlay({ skipResume: true });
+    });
+  }
   paint();
   return root;
 }

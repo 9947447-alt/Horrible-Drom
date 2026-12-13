@@ -2,7 +2,7 @@
 
 import {
   CONFIG,
-  DIFFICULTIES,
+  getRunDifficultyProfile,
   getBedUpgradeCost,
   getBlindBoxCost,
   getBuildingSellRefund,
@@ -178,7 +178,7 @@ export function getIncomeRates(state) {
   if (!state || !state.player || !state.player.inBed) {
     return { dreamPerSec: 0, reagentPerSec: 0 };
   }
-  const difficulty = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
+  const difficulty = getRunDifficultyProfile(state);
   const dailyEconomyMult =
     state.dailyEffects && Number.isFinite(Number(state.dailyEffects.economyMult))
       ? Number(state.dailyEffects.economyMult)

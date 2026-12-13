@@ -554,6 +554,10 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
     const act = node.getAttribute('data-act');
     if (!act || !act.startsWith('hud.')) return;
     if (node.getAttribute('aria-disabled') === 'true') {
+      if (act === 'hud.bedUpgrade') {
+        call('upgradeBed');
+        return;
+      }
       if (typeof notify === 'function') notify(node.getAttribute('data-reason') || '当前无法执行', 'warn');
       return;
     }
@@ -710,7 +714,7 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       const nextIcon = icon(name, '', 18);
       if (refs.phaseIcon.innerHTML !== nextIcon) refs.phaseIcon.innerHTML = nextIcon;
     }
-    const diff = difficultyOf(s.difficulty);
+    const diff = difficultyOf(s);
     if (refs.diffLabel) setText(refs.diffLabel, `${diff.name}${diff.secondary ? ' · 双魇' : ''}`);
     if (refs.dawnLabel) {
       if (outcome === 'victory') {

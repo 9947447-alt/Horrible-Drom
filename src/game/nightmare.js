@@ -2,7 +2,7 @@
 
 import {
   CONFIG,
-  DIFFICULTIES,
+  getRunDifficultyProfile,
   FLOORPLAN,
   NIGHTMARES,
   getBuildingLabel,
@@ -50,7 +50,7 @@ function isTowerBuilding(building) {
 // 根据梦魇等级与难度重算属性（升级时保持当前生命百分比）。
 export function recomputeNightmareStats(state, nightmare) {
   const def = getNightmare(nightmare.type);
-  const difficulty = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
+  const difficulty = getRunDifficultyProfile(state);
   const level = Math.max(1, Math.min(CONFIG.nightmare.maxLevel, nightmare.level));
   // v2.1 每日修饰词：梦魇生命 / 攻击乘数（classic 恒为 1）
   const dailyHpMult =
@@ -100,7 +100,7 @@ export function recomputeNightmareStats(state, nightmare) {
 
 export function tickSpawns(state) {
   const internals = getInternals(state);
-  const difficulty = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
+  const difficulty = getRunDifficultyProfile(state);
 
   if (!internals.mainAnnounced && state.now >= state.spawnAt - 5) {
     internals.mainAnnounced = true;
@@ -113,7 +113,8 @@ export function tickSpawns(state) {
 
   if (!difficulty.secondary) return;
   const secondaryAt = Math.max(60, difficulty.secondaryAt + (state.dailyEffects?.secondaryAtDelta || 0));
-  if (!internals.secondaryAnnounced && state.nightElapsed >= secondaryAt - 10) {
+  const warnBefore = Math.max(10, Number(difficulty.secondaryWarnBefore) || 10);
+  if (!internals.secondaryAnnounced && state.nightElapsed >= secondaryAt - warnBefore) {
     internals.secondaryAnnounced = true;
     pushEvent(state, '某间黑掉的宿舍里，有什么在回应第一声挠门。', 'warning');
   }
@@ -1157,7 +1158,7 @@ export function fireNightmareSkill(state, nightmare, skill) {
 // 供引擎判断是否还有未出场的主线梦魇
 export function hasPendingNightmare(state) {
   const internals = getInternals(state);
-  const difficulty = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
+  const difficulty = getRunDifficultyProfile(state);
   if (!internals.mainSpawned) return true;
   if (difficulty.secondary && !internals.secondarySpawned) return true;
   return false;

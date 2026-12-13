@@ -2955,4 +2955,166 @@
   .hd-ui:not(.hd-reduce-motion) .hud-drawer-btn.has-alert::after {
     animation: hd-pulse 1.5s ease-in-out infinite;
   }
+  .hd-ui:not(.hd-reduce-motion) .guide-spotlight {
+    animation: hd-guide-pulse 1.6s ease-in-out infinite;
+    transition: left 0.16s ease, top 0.16s ease, width 0.16s ease, height 0.16s ease;
+  }
+  .hd-ui:not(.hd-reduce-motion) .guide-bubble {
+    transition: left 0.16s ease, top 0.16s ease;
+  }
+}
+
+/* ── Phase 3：交互式新手引导高亮与气泡 ───────────────────────── */
+
+@keyframes hd-guide-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(227, 255, 31, 0.25), 0 0 18px rgba(227, 255, 31, 0.32);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(227, 255, 31, 0.42), 0 0 26px rgba(227, 255, 31, 0.46);
+  }
+}
+
+.hd-ui .hd-guide-host,
+.hd-ui .hd-guide-host[popover] {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+  z-index: 46;
+  pointer-events: none;
+}
+
+.hd-ui .guide-spotlight {
+  position: fixed;
+  border: 2px solid var(--lamp);
+  border-radius: var(--radius-tile);
+  background: rgba(227, 255, 31, 0.08);
+  box-shadow: 0 0 0 2px rgba(227, 255, 31, 0.28), 0 0 20px rgba(227, 255, 31, 0.34);
+  pointer-events: none;
+}
+
+.hd-ui .guide-spotlight--secondary {
+  border-style: dashed;
+  border-color: var(--aqua);
+  background: rgba(94, 242, 214, 0.08);
+  box-shadow: 0 0 0 1px rgba(94, 242, 214, 0.3);
+  animation: none !important;
+}
+
+.hd-ui .guide-bubble {
+  position: fixed;
+  width: min(352px, calc(100vw - 20px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1.5px solid rgba(227, 255, 31, 0.85);
+  border-radius: var(--radius-panel);
+  background: rgba(27, 27, 29, 0.98);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.62);
+  color: var(--text);
+  pointer-events: auto;
+}
+
+.hd-ui .guide-bubble__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hd-ui .guide-bubble__step {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--lamp);
+  letter-spacing: 0.4px;
+}
+
+.hd-ui .guide-bubble__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hd-ui .guide-bubble__bar {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+
+.hd-ui .guide-bubble__bar > i {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--lamp);
+}
+
+.hd-ui .guide-bubble__title {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--paper-hi);
+}
+
+.hd-ui .guide-bubble__body {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.hd-ui .guide-bubble__body .tut-val {
+  color: var(--lamp);
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.hd-ui .guide-bubble__body .tut-term {
+  color: var(--paper-hi);
+  font-weight: 700;
+}
+
+.hd-ui .guide-bubble__subhint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background: var(--surface-raised);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--aqua);
+}
+
+.hd-ui .guide-bubble__subhint .ico {
+  flex: none;
+  margin-top: 2px;
+}
+
+.hd-ui .guide-bubble__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hd-ui .guide-spotlight,
+  .hd-ui .guide-bubble {
+    animation: none !important;
+    transition: none !important;
+  }
 }

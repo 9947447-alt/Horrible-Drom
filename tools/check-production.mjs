@@ -34,10 +34,11 @@ const NETWORK_API_RE = /(?:^|[^.\w$])(?:fetch\s*\(|new\s+(?:XMLHttpRequest|WebSo
 const LAYER_ALLOWED_TARGETS = {
   content: new Set(['content']),
   core: new Set(['core']),
+  tutorial: new Set(['tutorial', 'content']),
   game: new Set(['game', 'content']),
   render: new Set(['render', 'content']),
   ui: new Set(['ui', 'content']),
-  app: new Set(['app', 'game', 'render', 'ui', 'core', 'content']),
+  app: new Set(['app', 'game', 'render', 'ui', 'core', 'content', 'tutorial']),
   main: new Set(['app']),
 };
 

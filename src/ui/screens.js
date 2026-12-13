@@ -130,6 +130,7 @@ export function createMenuScreen() {
           <div class="menu-actions">
             ${btn({ label: '开始守夜', iconName: 'play', cls: 'btn btn--primary btn--lg', extra: 'data-menu="start"' })}
             ${btn({ label: '每日守夜', iconName: 'calendar', cls: 'btn btn--daily btn--lg', extra: 'data-menu="daily"' })}
+            ${btn({ label: '新手引导', iconName: 'mortarboard', cls: 'btn', extra: 'data-menu="tutorial" data-ref="menuTutorialBtn" aria-label="新手引导"' })}
             ${menuActions('梦魇图鉴', 'book', 'codex')}
             ${menuActions('设置', 'settings', 'settings')}
             ${menuActions('制作说明', 'notebook', 'about', 'btn btn--quiet')}
@@ -211,8 +212,10 @@ export function createMenuScreen() {
   const dailyLabel = el.querySelector('[data-ref="menuDailyLabel"]');
   const dailyMods = el.querySelector('[data-ref="menuDailyMods"]');
   const recordsBadge = el.querySelector('[data-ref="recordsBadge"]');
+  const tutorialBtn = el.querySelector('[data-ref="menuTutorialBtn"]');
   let lastDailyKey = '';
   let lastRecordsKey = '';
+  let lastTutorialStatus = '';
 
   function paintDaily(state) {
     const plan = dailyPlanFor(state) || getDailyPlan();
@@ -235,14 +238,29 @@ export function createMenuScreen() {
     recordsBadge.textContent = active ? `${records.wins || 0} 胜` : '';
   }
 
+  function paintTutorialBtn(state) {
+    if (!tutorialBtn) return;
+    const status = state?.tutorial?.guide?.status || 'not-started';
+    if (status === lastTutorialStatus) return;
+    lastTutorialStatus = status;
+    const labelText = status === 'in-progress'
+      ? '继续引导'
+      : ((status === 'completed' || status === 'skipped') ? '重玩引导' : '新手引导');
+    const labelEl = tutorialBtn.querySelector('.btn__label');
+    if (labelEl) labelEl.textContent = labelText;
+    tutorialBtn.setAttribute('aria-label', labelText);
+  }
+
   paintDaily(null);
   paintRecords(null);
+  paintTutorialBtn(null);
 
   return {
     el,
     update(state) {
       paintDaily(state);
       paintRecords(state);
+      paintTutorialBtn(state);
     },
     destroy() {},
   };

@@ -3,6 +3,7 @@
 import {
   CONFIG,
   DIFFICULTIES,
+  TUTORIAL_RUN_CONFIG,
   FLOORPLAN,
   NIGHTMARES,
   ROOMS,
@@ -121,7 +122,7 @@ function generateRandomSeed() {
 }
 
 // 选房预览：由 seed（或显式传入的 id）决定本局主魇 / 副魇，UI 可在选房时展示。
-function buildNightmarePreview({ seed, difficulty, nightmareId, secondaryNightmareId }) {
+function buildNightmarePreview({ seed, difficulty, nightmareId, secondaryNightmareId, forceSecondary = false }) {
   const ids = NIGHTMARES.map((def) => def.id);
   const mainId = ids.includes(nightmareId)
     ? nightmareId
@@ -129,7 +130,7 @@ function buildNightmarePreview({ seed, difficulty, nightmareId, secondaryNightma
   const diff = DIFFICULTIES[difficulty] || DIFFICULTIES.normal;
   const others = ids.filter((id) => id !== mainId);
   let secondaryId = null;
-  if (diff.secondary) {
+  if (diff.secondary || forceSecondary) {
     secondaryId = ids.includes(secondaryNightmareId) && secondaryNightmareId !== mainId
       ? secondaryNightmareId
       : others[normalizeSeed(`${seed}:secondary`) % others.length];
@@ -152,11 +153,15 @@ export function createRun({
   const room = immediateBed ? getRoom(roomId) : null;
   const meta = room ? getRoomFloorMeta(room.id) : null;
   const dailyMode = mode === 'daily';
+  const tutorialMode = mode === 'tutorial';
   const normalizedDaily = dailyMode ? normalizeDaily(daily) : null;
   const dailyEffects = getDailyEffects(normalizedDaily ? normalizedDaily.modifierIds : []);
-  const difficultyId = dailyMode ? 'normal' : (DIFFICULTIES[difficulty] ? difficulty : 'normal');
-  const diff = DIFFICULTIES[difficultyId];
-  const rawSeed = dailyMode && normalizedDaily.seed !== undefined ? normalizedDaily.seed : seed;
+  const difficultyId = tutorialMode
+    ? TUTORIAL_RUN_CONFIG.difficulty
+    : (dailyMode ? 'normal' : (DIFFICULTIES[difficulty] ? difficulty : 'normal'));
+  const rawSeed = tutorialMode
+    ? (seed ?? TUTORIAL_RUN_CONFIG.seed)
+    : (dailyMode && normalizedDaily.seed !== undefined ? normalizedDaily.seed : seed);
   const numericSeed = normalizeSeed(rawSeed ?? generateRandomSeed());
   const door = room ? doorInfo(room) : null;
   const baseDoorHp = CONFIG.door.hp[1] || 200;
@@ -205,7 +210,7 @@ export function createRun({
     nightElapsed: 0,
     clock: 0,
     dawnAt: null,
-    mode: dailyMode ? 'daily' : 'classic',
+    mode: dailyMode ? 'daily' : (tutorialMode ? 'tutorial' : 'classic'),
     daily: normalizedDaily
       ? {
         key: normalizedDaily.key,
@@ -278,8 +283,9 @@ export function createRun({
     nightmarePreview: buildNightmarePreview({
       seed: numericSeed,
       difficulty: difficultyId,
-      nightmareId,
-      secondaryNightmareId,
+      nightmareId: tutorialMode ? (nightmareId || TUTORIAL_RUN_CONFIG.mainNightmareId) : nightmareId,
+      secondaryNightmareId: tutorialMode ? (secondaryNightmareId || TUTORIAL_RUN_CONFIG.secondaryNightmareId) : secondaryNightmareId,
+      forceSecondary: tutorialMode && TUTORIAL_RUN_CONFIG.secondary,
     }),
   };
 

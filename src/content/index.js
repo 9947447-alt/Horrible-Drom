@@ -1,4 +1,7 @@
-export { CONFIG, DIFFICULTIES, getBedUpgradeCost, getDoorUpgradeCost, getDoorRepairCost } from './config.js';
+export {
+  CONFIG, DIFFICULTIES, TUTORIAL_RUN_CONFIG, getRunDifficultyProfile,
+  getBedUpgradeCost, getDoorUpgradeCost, getDoorRepairCost,
+} from './config.js';
 export {
   ROOMS, ROOM_LOOKUP, ROOMMATE_NAMES, getRoom, isBuildableTile, isRoomPassableLocal,
 } from './rooms.js';

@@ -1,6 +1,6 @@
 // 结算：胜负结果、评级、结算文案。
 
-import { DIFFICULTIES } from '../content/index.js';
+import { getRunDifficultyProfile } from '../content/index.js';
 import { pushEvent, pushFx } from './fx.js';
 
 export function formatClock(clock = 0) {
@@ -39,7 +39,7 @@ function gradeOf(state, outcome) {
  */
 export function finishRun(state, outcome, reason, options = {}) {
   if (state.result) return state.result;
-  const difficulty = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
+  const difficulty = getRunDifficultyProfile(state);
   const { grade, title } = gradeOf(state, outcome);
   const doorBreakDefeat = outcome === 'defeat' && /气密门/.test(reason) && !/捕获|闯入/.test(reason);
   const victoryReason = outcome === 'victory'

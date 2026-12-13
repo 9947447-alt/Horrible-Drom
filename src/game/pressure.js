@@ -1,9 +1,9 @@
 // 全局压力等级（1–14）：梦魇等级、技能节点都由它驱动。
 
-import { CONFIG, DIFFICULTIES } from '../content/index.js';
+import { CONFIG, getRunDifficultyProfile } from '../content/index.js';
 
 function getDifficultyXpMult(state) {
-  const mult = Number(DIFFICULTIES[state?.difficulty]?.xpMult);
+  const mult = Number(getRunDifficultyProfile(state)?.xpMult);
   return Number.isFinite(mult) && mult > 0 ? mult : 1;
 }
 

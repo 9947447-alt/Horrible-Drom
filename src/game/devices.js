@@ -2,7 +2,7 @@
 
 import {
   CONFIG,
-  DIFFICULTIES,
+  getRunDifficultyProfile,
   getBuildingStats,
   getDeviceStats,
   getNightmare,
@@ -116,7 +116,7 @@ export function tickRoomDevices(state, roomId, buildings, options = {}, dt = 0) 
   const onDreamLeak = typeof options.onDreamLeak === 'function' ? options.onDreamLeak : () => {};
   const onFreeBlindBox = typeof options.onFreeBlindBox === 'function' ? options.onFreeBlindBox : () => {};
 
-  const diffEcon = (DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal).economyMult || 1;
+  const diffEcon = getRunDifficultyProfile(state).economyMult || 1;
   const dailyEcon = state.dailyEffects?.economyMult || 1;
 
   for (const building of buildings) {

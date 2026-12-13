@@ -6,8 +6,12 @@ import {
   loadSave, saveSave, recordRun, mergeAchievements, recordDaily,
 } from '../core/storage.js';
 import {
-  NIGHTMARES, DIFFICULTIES, CONFIG, ROOMS, getRoom, getRoomFloorMeta, isBuildableTile, isNearRoomBed, getDailyPlan,
+  NIGHTMARES, DIFFICULTIES, CONFIG, TUTORIAL_RUN_CONFIG, ROOMS, FLOORPLAN,
+  getRoom, getRoomFloorMeta, isBuildableTile, isNearRoomBed, getDailyPlan,
 } from '../content/index.js';
+import { createTutorialMachine, TUTORIAL_STATUS } from '../tutorial/state.js';
+import { GUIDED_TUTORIAL_STEPS } from '../tutorial/steps.js';
+import { createTutorialTriggerBridge } from '../tutorial/triggers.js';
 
 const DRAG_THRESHOLD_MOUSE = 6;
 const DRAG_THRESHOLD_TOUCH = 16;
@@ -181,6 +185,143 @@ export function createController(canvas, uiRoot) {
 
   const audio = createAudio(settings);
   const renderer = createRenderer(canvas);
+  const guideMachine = createTutorialMachine({ steps: GUIDED_TUTORIAL_STEPS, initial: tutorial });
+  const guideBridge = createTutorialTriggerBridge({ machine: guideMachine });
+
+  function persistTutorialGuide() {
+    const snapData = guideMachine.toSaveData();
+    const latest = loadSave();
+    const base = latest.tutorial || tutorial || {};
+    const mergedChapters = Array.from(new Set([
+      ...(Array.isArray(base.chaptersRead) ? base.chaptersRead : []),
+      ...(Array.isArray(snapData.chaptersRead) ? snapData.chaptersRead : []),
+    ]));
+    tutorial = {
+      guide: { ...snapData.guide },
+      hints: { ...(base.hints || {}), ...(snapData.hints || {}) },
+      chaptersRead: mergedChapters,
+    };
+    if (state) state.tutorial = tutorial;
+    saveSave({ settings, records, tutorial });
+  }
+
+  function notifyGuideAction(action) {
+    if (!state || state.mode !== 'tutorial') return;
+    const res = guideBridge.onAction(action, state);
+    if (res?.advanced) persistTutorialGuide();
+  }
+
+  function syncGuideObservation() {
+    if (!state || state.mode !== 'tutorial') return;
+    const res = guideBridge.observeState(state);
+    if (res?.advanced) persistTutorialGuide();
+  }
+
+  function resolveCanvasHighlightRect(regionId, curState) {
+    if (!curState || curState.screen !== 'game') return null;
+    const layout = renderer.getLayout?.(curState);
+    if (!layout) return null;
+    const cssW = layout.canvas?.cssW || 1280;
+    const cssH = layout.canvas?.cssH || 720;
+
+    const makeBoxFromWorld = (wx, wy, size = 76) => {
+      const pt = layout.worldToScreen?.(wx, wy);
+      if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return null;
+      if (pt.x < -size || pt.y < -size || pt.x > cssW + size || pt.y > cssH + size) return null;
+      const half = size * 0.5;
+      const left = Math.max(8, Math.min(cssW - size - 8, pt.x - half));
+      const top = Math.max(8, Math.min(cssH - size - 8, pt.y - half));
+      return { left, top, width: size, height: size };
+    };
+
+    if (regionId === 'canvas:dorm-room') {
+      if (curState.player?.inBed && curState.player.roomId) {
+        const meta = getRoomFloorMeta(curState.player.roomId);
+        if (meta?.bedCenterWorld) return makeBoxFromWorld(meta.bedCenterWorld.x, meta.bedCenterWorld.y, 96);
+      }
+      const px = curState.player?.pos?.x ?? FLOORPLAN.playerSpawn.x;
+      const py = curState.player?.pos?.y ?? FLOORPLAN.playerSpawn.y;
+      let best = null;
+      let bestDist = Infinity;
+      for (const r of ROOMS) {
+        const entry = curState.rooms?.[r.id];
+        if (entry && (entry.locked || entry.breached)) continue;
+        const meta = getRoomFloorMeta(r.id);
+        if (!meta?.bedCenterWorld) continue;
+        const dist = Math.hypot(meta.bedCenterWorld.x - px, meta.bedCenterWorld.y - py);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = meta;
+        }
+      }
+      if (best?.bedCenterWorld) {
+        return makeBoxFromWorld(best.bedCenterWorld.x, best.bedCenterWorld.y, 108);
+      }
+      return null;
+    }
+
+    if (regionId === 'canvas:build-tile') {
+      const room = curState.player?.roomId ? getRoom(curState.player.roomId) : null;
+      if (!room) return null;
+      const occupied = new Set((curState.buildings || []).filter((b) => b?.tile).map((b) => `${b.tile.x},${b.tile.y}`));
+      const existingCoords = (curState.buildings || []).filter((b) => b?.tile && !b.isStarter).map((b) => b.tile);
+      let candidate = null;
+      for (const anchor of existingCoords) {
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        for (const [dx, dy] of dirs) {
+          const t = { x: anchor.x + dx, y: anchor.y + dy };
+          if (isBuildableTile(room, t) && !occupied.has(`${t.x},${t.y}`)) {
+            candidate = t;
+            break;
+          }
+        }
+        if (candidate) break;
+      }
+      if (!candidate) {
+        for (let y = 0; y < room.h && !candidate; y += 1) {
+          for (let x = 0; x < room.w && !candidate; x += 1) {
+            if (isBuildableTile(room, { x, y }) && !occupied.has(`${x},${y}`)) {
+              candidate = { x, y };
+            }
+          }
+        }
+      }
+      if (!candidate) return null;
+      const p = layout.projectTile?.(candidate.x, candidate.y);
+      if (!p) return null;
+      return {
+        left: Math.max(8, Math.min(cssW - 60, p.x - 26)),
+        top: Math.max(8, Math.min(cssH - 60, p.y - 26)),
+        width: 52,
+        height: 52,
+      };
+    }
+
+    if (regionId === 'canvas:building-select') {
+      const list = (curState.buildings || []).filter((b) => b && b.tile && b.type !== 'blind_box');
+      const target = list.find((b) => b.fromBlindBox) || list[list.length - 1] || list[0];
+      if (!target) return null;
+      const p = layout.projectTile?.(target.tile.x, target.tile.y);
+      if (!p) return null;
+      return {
+        left: Math.max(8, Math.min(cssW - 60, p.x - 26)),
+        top: Math.max(8, Math.min(cssH - 60, p.y - 26)),
+        width: 52,
+        height: 52,
+      };
+    }
+
+    if (regionId === 'canvas:nightmare-retreat') {
+      const nms = (curState.activeNightmares || []).filter((n) => n && n.state !== 'dead');
+      const target = nms.find((n) => n.state === 'retreat') || nms[0];
+      if (target?.pos) {
+        return makeBoxFromWorld(target.pos.x, target.pos.y, 76);
+      }
+      return makeBoxFromWorld(FLOORPLAN.stairs.spawn.x, FLOORPLAN.stairs.spawn.y, 88);
+    }
+
+    return null;
+  }
 
   function isTouchMode() {
     if (state?.ui?.inputMode === 'touch') return true;
@@ -328,6 +469,10 @@ export function createController(canvas, uiRoot) {
       else actions.pause();
     },
     restart() {
+      if (state.mode === 'tutorial') {
+        actions.replayTutorial();
+        return;
+      }
       const keepAutoBed = Boolean(state.autoBed);
       if (!state.roomId && keepAutoBed) {
         actions.goRoomSelect();
@@ -338,6 +483,63 @@ export function createController(canvas, uiRoot) {
         daily: state.daily,
         autoBed: keepAutoBed,
       });
+    },
+    startTutorial(opts = {}) {
+      const resume = opts.resume !== false;
+      const before = guideMachine.getSnapshot();
+      if (before.status === TUTORIAL_STATUS.NOT_STARTED) {
+        guideMachine.start();
+      } else if (!resume || before.status === TUTORIAL_STATUS.COMPLETED || before.status === TUTORIAL_STATUS.SKIPPED) {
+        guideMachine.replay();
+      }
+      persistTutorialGuide();
+      guideBridge.reset();
+      const snap = guideMachine.getSnapshot();
+      const resumeInRoom = snap.stepIndex >= 1;
+      startRun(resumeInRoom ? 'room-301' : null, TUTORIAL_RUN_CONFIG.difficulty, {
+        mode: 'tutorial',
+        seed: TUTORIAL_RUN_CONFIG.seed,
+        autoBed: resumeInRoom,
+        nightmareId: TUTORIAL_RUN_CONFIG.mainNightmareId,
+        secondaryNightmareId: TUTORIAL_RUN_CONFIG.secondaryNightmareId,
+      });
+      syncGuideObservation();
+      ui?.update(state, 0);
+    },
+    replayTutorial() {
+      guideMachine.replay();
+      persistTutorialGuide();
+      guideBridge.reset();
+      startRun(null, TUTORIAL_RUN_CONFIG.difficulty, {
+        mode: 'tutorial',
+        seed: TUTORIAL_RUN_CONFIG.seed,
+        autoBed: false,
+        nightmareId: TUTORIAL_RUN_CONFIG.mainNightmareId,
+        secondaryNightmareId: TUTORIAL_RUN_CONFIG.secondaryNightmareId,
+      });
+      ui?.update(state, 0);
+    },
+    skipTutorial() {
+      guideMachine.skip();
+      persistTutorialGuide();
+      guideBridge.reset();
+      actions.startCorridorRun('normal');
+      ui?.notify('已跳过新手引导，已切换为普通难度正式对局。', 'info');
+    },
+    skipTutorialStep() {
+      const res = guideMachine.skipStep();
+      if (res?.skipped) persistTutorialGuide();
+      ui?.update(state, 0);
+    },
+    confirmTutorialStep() {
+      const res = guideBridge.onAction({ type: 'confirmManual' }, state);
+      if (res?.advanced) {
+        persistTutorialGuide();
+        if (guideMachine.getSnapshot().status === TUTORIAL_STATUS.COMPLETED) {
+          ui?.notify('新手引导已完成！可随时去帮助图鉴查阅细节或开正式局。', 'success');
+        }
+      }
+      ui?.update(state, 0);
     },
     focusHome(opts) {
       if (state.screen !== 'game') return;
@@ -373,6 +575,7 @@ export function createController(canvas, uiRoot) {
       clearMoveKeys(false);
       clearInteractiveOverlays({ clearHover: true, clearRadar: true });
       audio.play('build');
+      notifyGuideAction({ type: 'boardBed', ok: true, roomId });
       ui?.update(state, 0);
       return result;
     },
@@ -414,6 +617,7 @@ export function createController(canvas, uiRoot) {
       }
       audio.play('build');
       clearInteractiveOverlays({ clearHover: true, clearRadar: true });
+      notifyGuideAction({ type: 'build', ok: true, buildType: type, id: result.id });
       ui?.update(state, 0);
       return result;
     },
@@ -444,6 +648,7 @@ export function createController(canvas, uiRoot) {
         clearInteractiveOverlays({ clearHover: false, clearRadar: true });
         if (id) state.ui.selectedBuildingId = id;
       }
+      notifyGuideAction({ type: 'build', ok: true, buildType: mode.type, id });
       ui?.update(state, 0);
     },
     selectBuilding(id) {
@@ -527,16 +732,22 @@ export function createController(canvas, uiRoot) {
       }
       audio.play('sell');
       state.ui.selectedBuildingId = null;
+      notifyGuideAction({ type: 'sell', ok: true, id });
       ui?.update(state, 0);
     },
     upgradeBed() {
       const result = engine.upgradeBed(state);
       if (!result || result.ok === false) {
         audio.play('error');
-        ui?.notify(result?.error || '冷凝床暂时无法升级。', 'error');
+        const errMsg = result?.error || '冷凝床暂时无法升级。';
+        ui?.notify(errMsg, 'error');
+        const reason = /气密门/.test(errMsg) ? 'doorGate' : (/缺|不足/.test(errMsg) ? 'resource' : 'other');
+        notifyGuideAction({ type: 'upgradeBed', ok: false, reason, error: errMsg });
+        ui?.update(state, 0);
         return;
       }
       audio.play('upgrade');
+      notifyGuideAction({ type: 'upgradeBed', ok: true, level: result.level });
       ui?.update(state, 0);
     },
     upgradeDoor() {
@@ -547,6 +758,7 @@ export function createController(canvas, uiRoot) {
         return;
       }
       audio.play('upgrade');
+      notifyGuideAction({ type: 'upgradeDoor', ok: true, level: result.level });
       ui?.update(state, 0);
     },
     repairDoor() {
@@ -643,6 +855,9 @@ export function createController(canvas, uiRoot) {
     getSettings: () => settings,
     getRecords: () => records,
     getTutorial: () => tutorial,
+    getGuideSnapshot: () => guideMachine.getSnapshot(),
+    getGuideSubPhase: () => guideBridge.getSubPhase(),
+    resolveCanvasRect: resolveCanvasHighlightRect,
   });
 
   function startRun(roomId, diff, options = {}) {
@@ -651,8 +866,12 @@ export function createController(canvas, uiRoot) {
     const runDifficulty = DIFFICULTIES[diff] ? diff : difficulty;
     const mode = options.mode || (state.mode === 'daily' ? 'daily' : 'classic');
     const daily = options.daily || (mode === 'daily' ? state.daily || dailyPlan : null);
-    preview = resolveRunPreview(preview, runDifficulty, options);
-    const seed = daily?.seed || options.seed || makeSeed();
+    if (mode !== 'tutorial') {
+      preview = resolveRunPreview(preview, runDifficulty, options);
+    }
+    const seed = mode === 'tutorial'
+      ? (options.seed || TUTORIAL_RUN_CONFIG.seed)
+      : (daily?.seed || options.seed || makeSeed());
     const autoBed = options.autoBed !== undefined ? Boolean(options.autoBed) : Boolean(roomId);
     let run;
     try {
@@ -661,8 +880,8 @@ export function createController(canvas, uiRoot) {
         difficulty: runDifficulty,
         seed,
         settings,
-        nightmareId: preview?.mainId,
-        secondaryNightmareId: preview?.secondaryId,
+        nightmareId: mode === 'tutorial' ? (options.nightmareId || TUTORIAL_RUN_CONFIG.mainNightmareId) : preview?.mainId,
+        secondaryNightmareId: mode === 'tutorial' ? (options.secondaryNightmareId || TUTORIAL_RUN_CONFIG.secondaryNightmareId) : preview?.secondaryId,
         mode,
         daily,
         autoBed,
@@ -681,15 +900,17 @@ export function createController(canvas, uiRoot) {
     run.daily = daily;
     run.newAchievements = [];
     if (!run.ui) run.ui = { buildMode: null, selectedBuildingId: null, hoverTile: null };
-    if (run.activeNightmares?.[0]) {
-      preview = {
-        mainId: run.activeNightmares[0].type,
-        secondaryId: run.activeNightmares.find((n) => n.secondary)?.type || preview?.secondaryId || null,
-      };
+    if (mode !== 'tutorial') {
+      if (run.activeNightmares?.[0]) {
+        preview = {
+          mainId: run.activeNightmares[0].type,
+          secondaryId: run.activeNightmares.find((n) => n.secondary)?.type || preview?.secondaryId || null,
+        };
+      }
+      run.nightmarePreview = preview;
+      difficulty = runDifficulty;
     }
-    run.nightmarePreview = preview;
     state = run;
-    difficulty = runDifficulty;
     pausedByUI = false;
     resultHandled = false;
     lastEventSeen = new Set();
@@ -721,6 +942,14 @@ export function createController(canvas, uiRoot) {
     clearMoveKeys(false);
     clearPointerInteractions();
     const outcome = state.result?.outcome || (state.phase === 'victory' ? 'victory' : 'defeat');
+    if (state.mode === 'tutorial') {
+      syncGuideObservation();
+      state.newAchievements = [];
+      state.records = records;
+      audio.setPaused(false);
+      audio.play(outcome === 'victory' ? 'victory' : 'defeat');
+      return;
+    }
     const grade = state.result?.grade || '';
     records = recordRun(records, {
       difficulty: state.difficulty,
@@ -774,6 +1003,7 @@ export function createController(canvas, uiRoot) {
       }
       processEvents();
       detectPhaseEnd();
+      syncGuideObservation();
       if (heldKeys.size > 0 && !canPlayerMove()) {
         clearMoveKeys(false);
       }
@@ -1397,9 +1627,16 @@ export function createController(canvas, uiRoot) {
       for (let i = 0; i < steps; i += 1) engine.step(state, 1 / 60);
       processEvents();
       detectPhaseEnd();
+      syncGuideObservation();
       ui.update(state, 0);
       return state.nightElapsed;
     },
+    startTutorial: actions.startTutorial,
+    replayTutorial: actions.replayTutorial,
+    skipTutorial: actions.skipTutorial,
+    skipTutorialStep: actions.skipTutorialStep,
+    confirmTutorialStep: actions.confirmTutorialStep,
+    getTutorialSnapshot: () => guideMachine.getSnapshot(),
     setDream(value) {
       state.player.dream = Number(value) || 0;
     },

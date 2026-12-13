@@ -739,3 +739,27 @@
   .hd-ui .pause-hints,
   .hd-ui .hud-mobile-hint { display: none; }
 }
+
+@media (max-width: 1024px), (max-height: 640px) {
+  .hd-ui .guide-bubble {
+    width: min(350px, calc(100vw - 16px - var(--safe-left) - var(--safe-right)));
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  .hd-ui .guide-bubble--compact {
+    padding: 8px 10px;
+    gap: 4px;
+  }
+  .hd-ui .guide-bubble--compact .guide-bubble__body {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .hd-ui .guide-bubble--compact .guide-bubble__subhint {
+    display: none;
+  }
+  .hd-ui .guide-bubble .btn {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+}

@@ -205,6 +205,37 @@ export const DIFFICULTIES = {
   },
 };
 
+export const TUTORIAL_RUN_CONFIG = Object.freeze({
+  seed: 20261213,
+  difficulty: 'easy',
+  name: '新手引导',
+  mainNightmareId: 'formaldehyde',
+  secondaryNightmareId: 'benzene',
+  hpMult: 0.62,
+  dmgMult: 0.55,
+  economyMult: 1.25,
+  xpMult: 0.55,
+  secondary: true,
+  secondaryAt: 210,
+  secondaryWarnBefore: 30,
+});
+
+export function getRunDifficultyProfile(state) {
+  const base = DIFFICULTIES[state?.difficulty] || DIFFICULTIES.normal;
+  if (state?.mode !== 'tutorial') return base;
+  return {
+    ...base,
+    name: TUTORIAL_RUN_CONFIG.name,
+    hpMult: TUTORIAL_RUN_CONFIG.hpMult,
+    dmgMult: TUTORIAL_RUN_CONFIG.dmgMult,
+    economyMult: TUTORIAL_RUN_CONFIG.economyMult,
+    xpMult: TUTORIAL_RUN_CONFIG.xpMult,
+    secondary: TUTORIAL_RUN_CONFIG.secondary,
+    secondaryAt: TUTORIAL_RUN_CONFIG.secondaryAt,
+    secondaryWarnBefore: TUTORIAL_RUN_CONFIG.secondaryWarnBefore,
+  };
+}
+
 // 下一等级的升级价格：以实际扣费逻辑为唯一来源，UI 必须复用，避免显示值与扣费不一致。
 export function getBedUpgradeCost(level) {
   const next = Math.max(1, Math.floor(Number(level) || 1)) + 1;

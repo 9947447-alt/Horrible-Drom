@@ -4,7 +4,7 @@
 
 import {
   CONFIG,
-  DIFFICULTIES,
+  getRunDifficultyProfile,
   getBedUpgradeCost,
   getBlindBoxCost,
   getBuildCost,
@@ -483,7 +483,7 @@ function pickCounterTowerType(state, roommate, towers) {
 }
 
 export function getRoommateIncomeRates(state, roommate) {
-  const diff = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
+  const diff = getRunDifficultyProfile(state);
   const econMult =
     (diff.economyMult || 1) *
     (state.dailyEffects?.economyMult || 1) *

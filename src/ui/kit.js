@@ -2,7 +2,7 @@
 // 只读 content/state；不修改任何游戏状态。
 
 import {
-  CONFIG, DIFFICULTIES, DAMAGE_TYPES, NIGHTMARES, REACTIONS,
+  CONFIG, DIFFICULTIES, getRunDifficultyProfile, DAMAGE_TYPES, NIGHTMARES, REACTIONS,
   ACID_STAGES, OXID_STAGES, CHELATE_STAGES, TOWER_SERIES,
   SPECIAL_TOWERS, DEVICES, SPECIAL_FACILITIES, SPECIAL_FACILITY_LOOKUP,
   BLIND_BOX_DEF, ROOMS,
@@ -125,8 +125,11 @@ export function fmtPct(value, digits = 0) {
   return `${(n * 100).toFixed(digits)}%`;
 }
 
-export function difficultyOf(id) {
-  return DIFFICULTIES[id] || DIFFICULTIES.normal;
+export function difficultyOf(idOrState) {
+  if (idOrState && typeof idOrState === 'object') {
+    return getRunDifficultyProfile(idOrState);
+  }
+  return DIFFICULTIES[idOrState] || DIFFICULTIES.normal;
 }
 
 export function phaseLabel(state) {

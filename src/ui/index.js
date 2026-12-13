@@ -26,6 +26,7 @@ import { mergeSettings, isPlayerBoarded } from './kit.js';
 import { createMenuScreen, createRoomScreen } from './screens.js';
 import { createHud } from './hud.js';
 import { renderOverlay } from './overlays.js';
+import { createTutorialGuideOverlay } from './tutorial.js';
 
 const STYLE_URL = new URL('../../styles/main.css', import.meta.url).href;
 
@@ -120,7 +121,19 @@ function recordsKey(state) {
 }
 
 export function createUI(options = {}) {
-  const { root, actions = {}, getSettings, getRecords, getTutorial, autoTutorial = true, autoStyles = true, tutorialKey } = options;
+  const {
+    root,
+    actions = {},
+    getSettings,
+    getRecords,
+    getTutorial,
+    getGuideSnapshot,
+    getGuideSubPhase,
+    resolveCanvasRect,
+    autoTutorial = true,
+    autoStyles = true,
+    tutorialKey,
+  } = options;
   if (!root || typeof root.appendChild !== 'function') {
     throw new Error('createUI: 需要传入 #ui 根容器');
   }
@@ -181,6 +194,18 @@ export function createUI(options = {}) {
   const timers = new Set();
   const warnedActions = new Set();
   const boundKeyHandler = (event) => onKeyDown(event);
+
+  const guideOverlay = createTutorialGuideOverlay({
+    doc,
+    resolveRoot: () => wrap,
+    resolveCanvasRect,
+    onConfirm: () => safeCall('confirmTutorialStep'),
+    onSkipStep: () => safeCall('skipTutorialStep'),
+    onSkipAll: () => safeCall('skipTutorial'),
+    onReplay: () => safeCall('replayTutorial'),
+    onOpenChapters: (chapterId) => openOverlay('help', chapterId ? `chapters:${chapterId}` : 'chapters'),
+  });
+  wrap.appendChild(guideOverlay.el);
 
   // ---------- 通用 ----------
   function safeCall(name, args = []) {
@@ -272,7 +297,9 @@ export function createUI(options = {}) {
         view.el.addEventListener('menu', (event) => {
           const kind = event.detail && event.detail.kind;
           if (kind === 'start') openOverlay('difficulty');
-          else if (kind === 'daily') {
+          else if (kind === 'tutorial') {
+            call('startTutorial', [{ resume: true }]);
+          } else if (kind === 'daily') {
             if (typeof actions.startDaily === 'function') call('startDaily');
             else {
               if (typeof console !== 'undefined' && console.warn) console.warn('[UI] actions.startDaily 未接入');
@@ -715,8 +742,16 @@ export function createUI(options = {}) {
         local.hudClock = 0;
       }
       updateHud(nextState);
-      // 首次进入对局：教程只出现一次（仅准备/夜晚阶段）。
-      if (autoTutorial && !local.tutorialSeen && !local.overlay
+      // 首次进入对局：教程只出现一次（已完成或跳过交互引导后不再弹出旧版五页弹窗）。
+      const guideStatus = (typeof getTutorial === 'function' ? getTutorial()?.guide?.status : null)
+        || nextState.tutorial?.guide?.status
+        || 'not-started';
+      if (nextState.mode === 'tutorial' || guideStatus === 'skipped' || guideStatus === 'completed') {
+        if (!local.tutorialSeen) {
+          local.tutorialSeen = true;
+          writeTutorialSeen(doc);
+        }
+      } else if (autoTutorial && !local.tutorialSeen && !local.overlay
         && (nextState.phase === 'prep' || nextState.phase === 'night')) {
         local.tutorialSeen = true;
         writeTutorialSeen(doc);
@@ -725,6 +760,14 @@ export function createUI(options = {}) {
     }
 
     renderOverlayNow(false);
+    const guideSnap = typeof getGuideSnapshot === 'function' ? getGuideSnapshot() : null;
+    const guideSubPhase = typeof getGuideSubPhase === 'function' ? getGuideSubPhase() : null;
+    guideOverlay.update({
+      state: nextState,
+      snapshot: guideSnap,
+      subPhase: guideSubPhase,
+      overlayOpen: Boolean(local.overlay || overlayAutoSpec(nextState)),
+    });
     hideBoot();
   }
 
@@ -737,6 +780,7 @@ export function createUI(options = {}) {
       if (local.destroyed) return;
       local.destroyed = true;
       doc.removeEventListener('keydown', onKeyDown);
+      guideOverlay.destroy?.();
       clearScreen();
       timers.forEach((timer) => clearTimeout(timer));
       timers.clear();
