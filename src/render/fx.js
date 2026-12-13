@@ -12,7 +12,7 @@ import {
 import { getBuildingMuzzle } from './buildings.js';
 import { nightmareBodyCenter } from './nightmares.js';
 import {
-  CONFIG, getAcidStage, getBuildingStats, getDeviceStats, getNightmare, getRoom, getRoomFloorMeta, getTargetWorldPos, isPointInTowerRange, localToWorld,
+  CONFIG, getAcidStage, getBuildingStats, getDeviceStats, getNightmare, getRoom, getRoomFloorMeta, getSeriesStage, getTargetWorldPos, isPointInTowerRange, isSeriesTowerType, localToWorld,
 } from '../content/index.js';
 import { FX_STYLE, getNightmareLook } from './themes.js';
 
@@ -407,7 +407,7 @@ export function createFxSystem() {
       const st = getBuildingStats(b);
       if (st && st.interval) return st.interval;
     } catch { /* ignore */ }
-    return b.type === 'chlorate' ? 1.8 : b.type === 'benzene' ? 0.85 : 1.0;
+    return b.type === 'oxid' ? 1.35 : b.type === 'chelate' ? 0.9 : 1.0;
   }
 
   function updateCosmeticFire(env, dt) {
@@ -439,8 +439,8 @@ export function createFxSystem() {
         if (!b || !b.tile) continue;
         if (
           b.type !== 'acid'
-          && b.type !== 'chlorate'
-          && b.type !== 'benzene'
+          && b.type !== 'oxid'
+          && b.type !== 'chelate'
           && b.type !== 'cryo_turret'
           && b.type !== 'tesla_coil'
         ) continue;
@@ -474,18 +474,23 @@ export function createFxSystem() {
           continue;
         }
 
-        if (b.type === 'benzene' || b.type === 'tesla_coil') {
+        if (b.type === 'tesla_coil' || b.type === 'chelate') {
           const muzzle = getBuildingMuzzle(view, b, target.c, room);
-          const beamColor = b.type === 'tesla_coil' ? '#8ce8ff' : '#ff9ab5';
+          const stageColor = b.type === 'chelate' ? getSeriesStage('chelate', b.stage || 1).accent : '#ff9ab5';
+          const beamColor = b.type === 'tesla_coil' ? '#8ce8ff' : stageColor;
           spawnBeam(muzzle.x, muzzle.y, target.c.x, target.c.y, {
             color: beamColor,
             width: (b.type === 'tesla_coil' ? 2.2 : 2) * s,
             life: 0.16,
             seed: Math.floor(simNow * 30) % 9999,
-            jagged: b.type === 'tesla_coil' ? 7 : 5,
+            jagged: b.type === 'tesla_coil' ? 7 : b.type === 'chelate' ? 2 : 5,
           });
           pulseBoss(target.v.n?.id, 0.3);
-          const chainLimit = b.type === 'tesla_coil' ? Math.max(1, (st?.chainTargets || 2) - 1) : 1;
+          const chainLimit = b.type === 'tesla_coil'
+            ? Math.max(1, (st?.chainTargets || 2) - 1)
+            : b.type === 'chelate'
+              ? Math.max(1, st?.chains || 1)
+              : 1;
           const others = (env.nightmareVisuals || []).filter((v) => v !== target.v && !v.hidden).slice(0, chainLimit);
           let prevPos = target.c;
           for (let ci = 0; ci < others.length; ci += 1) {
@@ -506,10 +511,10 @@ export function createFxSystem() {
           if (proj) {
             const muzzle = getBuildingMuzzle(view, b, target.c, room);
             const stage = b.stage || 1;
-            const color = b.type === 'chlorate'
-              ? '#ffe27a'
-              : b.type === 'cryo_turret'
-                ? '#7cd8ff'
+            const color = b.type === 'cryo_turret'
+              ? '#7cd8ff'
+              : isSeriesTowerType(b.type)
+                ? getSeriesStage(b.type, stage).accent
                 : getAcidStage(stage).accent;
             const distPx = Math.hypot(target.c.x - muzzle.x, target.c.y - muzzle.y);
             proj.active = true;
@@ -520,8 +525,8 @@ export function createFxSystem() {
             proj.t = 0;
             proj.dur = clamp(distPx / (380 * s), 0.14, 0.42);
             proj.color = color;
-            proj.size = (b.type === 'chlorate' ? 5 : b.type === 'cryo_turret' ? 4.2 : 3.4 + stage * 0.25) * s;
-            proj.kind = b.type === 'chlorate'
+            proj.size = (b.type === 'cryo_turret' ? 4.2 : b.type === 'oxid' ? 4.2 + stage * 0.28 : 3.4 + stage * 0.25) * s;
+            proj.kind = b.type === 'oxid'
               ? 'fireball'
               : b.type === 'cryo_turret'
                 ? 'frost'

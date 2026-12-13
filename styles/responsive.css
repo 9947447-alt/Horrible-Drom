@@ -12,6 +12,9 @@
   .hd-ui .room-card__tags { display: none; }
   .hd-ui .room-card { padding-top: 10px; padding-bottom: 10px; }
   .hd-ui .room-wrap { gap: 9px; }
+  .hd-ui .hud-left { top: 244px; bottom: 142px; gap: 6px; }
+  .hd-ui .panel--events { min-height: 92px; }
+  .hd-ui .dock__tabs { width: 98px; }
   .hd-ui .screen--daily .room-card__desc { -webkit-line-clamp: 1; line-height: 1.55; }
   .hd-ui .screen--daily .room-card { gap: 3px; }
   .hd-ui .screen--daily .room-spec { padding: 3px 0; }
@@ -142,9 +145,9 @@
     display: none;
     overflow-y: auto;
     overscroll-behavior: contain;
-    background: rgba(14, 13, 13, 0.85);
+    background: rgba(12, 12, 13, 0.9);
     padding: 4px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-panel);
     box-shadow: var(--shadow-panel);
   }
 
@@ -351,8 +354,10 @@
     gap: 8px;
     margin-top: 8px;
   }
-  .hd-ui .menu-actions .btn--lg {
+  .hd-ui .menu-actions .btn--lg,
+  .hd-ui .menu-actions .btn--primary {
     width: 100%;
+    min-width: 0;
     min-height: 48px;
     font-size: 15px;
     justify-content: center;
@@ -410,6 +415,7 @@
   .hd-ui .room-title { font-size: 18px; }
   .hd-ui .room-diff__label { display: inline; }
   .hd-ui .room-top .btn { min-height: 38px; }
+  .hd-ui .room-top .room-diff .btn { min-height: 30px; min-width: 0; padding: 0 10px; flex: none; }
   .hd-ui .room-grid {
     flex: 1 1 0;
     min-height: 0;
@@ -418,13 +424,13 @@
     -webkit-overflow-scrolling: touch;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: none;
-    grid-auto-rows: minmax(116px, auto);
+    grid-auto-rows: auto;
     gap: 8px;
     align-content: start;
     margin-top: 2px;
     padding: 4px 4px 8px;
   }
-  .hd-ui .room-card { height: auto; padding: 10px 10px 9px 12px; gap: 5px; }
+  .hd-ui .room-card { height: auto; min-height: 116px; padding: 10px 10px 10px 12px; gap: 5px; }
   .hd-ui .room-card__head { align-items: center; gap: 6px; }
   .hd-ui .room-card__num { font-size: 18px; }
   .hd-ui .room-card__name { font-size: 13px; }
@@ -471,7 +477,7 @@
     min-height: 0;
     padding: calc(6px + var(--safe-top)) calc(8px + var(--safe-right)) 6px calc(8px + var(--safe-left));
     background:
-      linear-gradient(180deg, rgba(11, 10, 12, 0.96) 0%, rgba(15, 14, 15, 0.9) 78%, rgba(11, 10, 12, 0) 100%);
+      linear-gradient(180deg, rgba(12, 12, 13, 0.96) 0%, rgba(12, 12, 13, 0.88) 78%, rgba(12, 12, 13, 0) 100%);
   }
   .hd-ui .hud-top::after {
     content: "";
@@ -610,6 +616,7 @@
   .hd-ui .hud-left .btn,
   .hd-ui .hud-right .btn { min-height: 40px; }
 
+  .hd-ui .hud-mobile-hint { display: none !important; }
   .hd-ui .dock { display: none !important; }
   .hd-ui .hud-mobile-bar:not([hidden]) { display: grid; }
   .hd-ui .hud-banner {

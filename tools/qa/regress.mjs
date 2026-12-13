@@ -707,22 +707,22 @@ async function main() {
       check('层析仪开始产出试剂', s2b.reagent > 0, { reagent: s2b.reagent });
       check('冷凝床持续产出梦能', s2b.dream > s2.dream, { before: s2.dream, after: s2b.dream });
 
-      // 特化炮台：氯酸钾 / 苯（此处起用 QA 调试资源，避免长等待；自然经济建造已在上方验证）
+      // 系列/特化炮台：氧化 / 络合（此处起用 QA 调试资源，避免长等待；自然经济建造已在上方验证）
       await qa('setResources(3000, 300)');
       await browser.clickSelector('.dock-tab[data-dock-tab="tower"]');
-      await browser.clickSelector('.build-card[data-dock-build="chlorate"]');
-      const pickChlorate = await qa('pickFreeClickable()');
-      if (pickChlorate) await browser.click(pickChlorate.x, pickChlorate.y);
+      await browser.clickSelector('.build-card[data-dock-build="oxid"]');
+      const pickOxid = await qa('pickFreeClickable()');
+      if (pickOxid) await browser.click(pickOxid.x, pickOxid.y);
       const sSpecial = await snap();
-      check('建造氯酸钾特化炮台（炮台分类）', sSpecial.buildings.some((b) => b.type === 'chlorate'), sSpecial.buildings.map((b) => b.type));
+      check('建造氧化系列炮台（炮台分类）', sSpecial.buildings.some((b) => b.type === 'oxid'), sSpecial.buildings.map((b) => b.type));
       await key('3');
-      const pickBenzene = await qa('pickFreeClickable()');
-      if (pickBenzene) await browser.click(pickBenzene.x, pickBenzene.y);
-      const sBenzene = await snap();
-      check('建造苯特化炮台（键盘 3）', sBenzene.buildings.some((b) => b.type === 'benzene'), sBenzene.buildings.map((b) => b.type));
+      const pickChelate = await qa('pickFreeClickable()');
+      if (pickChelate) await browser.click(pickChelate.x, pickChelate.y);
+      const sChelate = await snap();
+      check('建造络合系列炮台（键盘 3）', sChelate.buildings.some((b) => b.type === 'chelate'), sChelate.buildings.map((b) => b.type));
 
       // 键盘 1–0 映射完整性（v3.0：按 1 直接以默认最高可用阶段进入酸系建造）
-      const hotkeyMap = { '1': 'acid', '2': 'chlorate', '3': 'benzene', '4': 'analyzer', '5': 'condenser', '6': 'vent', '7': 'catalyst', '8': 'neutralizer', '9': 'accelerator', '0': 'atm' };
+      const hotkeyMap = { '1': 'acid', '2': 'oxid', '3': 'chelate', '4': 'cryo_turret', '5': 'tesla_coil', '6': 'dream_mine', '7': 'analyzer', '8': 'condenser', '9': 'vent', '0': 'catalyst' };
       const hotkeyResults = {};
       for (const [digit, expected] of Object.entries(hotkeyMap)) {
         await key(digit);
@@ -734,12 +734,12 @@ async function main() {
       const hotkeyOk = Object.entries(hotkeyMap).every(([digit, expected]) => hotkeyResults[digit] === expected);
       check('键盘 1–0 全部映射到对应建造卡', hotkeyOk, hotkeyResults);
 
-      // 键盘热键 & 点击酸系卡片打开阶段弹层
+      // 键盘热键 & 点击酸系阶段角标打开阶段弹层
       await browser.clickSelector('.dock-tab[data-dock-tab="tower"]');
       await sleepMs(100);
-      await browser.clickSelector('.build-card[data-dock-build="acid"]');
+      await browser.clickSelector('.build-card[data-dock-build="acid"] [data-dock-series-badge]');
       const acidPop = await waitFor(`window.__qa.hud().acidPopover`).then(() => true).catch(() => false);
-      check('点击酸系建造卡打开酸系阶段弹层', acidPop);
+      check('点击酸系阶段角标打开阶段弹层', acidPop);
       await key('Escape');
       const popClosed = await waitFor(`!window.__qa.hud().acidPopover`).then(() => true).catch(() => false);
       check('Esc 关闭酸系弹层', popClosed);
@@ -747,13 +747,13 @@ async function main() {
       await sleepMs(100);
       await key('2');
       const mode2 = await qa(`s().ui.buildMode`);
-      check('键盘 2 进入氯酸钾建造模式', mode2 && mode2.type === 'chlorate', mode2);
+      check('键盘 2 进入氧化系列建造模式', mode2 && mode2.type === 'oxid', mode2);
       await key('Escape');
       const mode2b = await qa(`s().ui.buildMode`);
       check('Esc 取消建造模式', mode2b === null, mode2b);
       await key('0');
       const mode0 = await qa(`s().ui.buildMode`);
-      check('键盘 0 进入梦能取款机建造模式', mode0 && mode0.type === 'atm', mode0);
+      check('键盘 0 进入催化台建造模式', mode0 && mode0.type === 'catalyst', mode0);
       await key('Escape');
       // 右键取消建造
       await key('3');

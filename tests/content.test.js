@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ROOMS, ACID_STAGES, SPECIAL_TOWERS, DEVICES, NIGHTMARES, REACTIONS,
+  ROOMS, ACID_STAGES, TOWER_SERIES, SPECIAL_TOWERS, DEVICES, NIGHTMARES, REACTIONS,
   isBuildableTile, getAcidStage, getAcidStats, getAcidUpgradeCost,
+  getSeriesStats, getSeriesUpgradeCost,
   getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost,
   getBuildingLabel, DIFFICULTIES, CONFIG,
 } from '../src/content/index.js';
@@ -41,8 +42,32 @@ test('酸系六阶段与 I–III 成长', () => {
   assert.equal(evolve.nextStage, 2);
 });
 
+test('三大炮台系列均含 6 阶段、I–III 成长、跨阶秒伤单调递增且各自机制区分明显', () => {
+  assert.equal(TOWER_SERIES.length, 3);
+  assert.deepEqual(TOWER_SERIES.map((s) => s.type), ['acid', 'oxid', 'chelate']);
+  for (const series of TOWER_SERIES) {
+    assert.equal(series.stages.length, 6, `${series.label} 应包含 6 阶段`);
+    for (let i = 0; i < series.stages.length; i += 1) {
+      const st = series.stages[i];
+      const s1 = getSeriesStats(series.type, st.stage, 1);
+      const s3 = getSeriesStats(series.type, st.stage, 3);
+      assert.ok(s3.damage > s1.damage);
+      assert.ok(s3.damage / s3.interval > s1.damage / s1.interval);
+      if (i > 0) {
+        const prevTop = getSeriesStats(series.type, series.stages[i - 1].stage, 3);
+        assert.ok(
+          s1.damage / s1.interval > prevTop.damage / prevTop.interval,
+          `${series.label} 第 ${st.stage} 阶 I 级秒伤应高于第 ${st.stage - 1} 阶 III 级`,
+        );
+      }
+    }
+    assert.equal(getSeriesUpgradeCost(series.type, 6, 3), null);
+  }
+});
+
 test('特化炮台 I–X 与 12 种设备等级上限', () => {
-  assert.equal(SPECIAL_TOWERS.length, 4);
+  assert.equal(SPECIAL_TOWERS.length, 2);
+  assert.equal(SPECIAL_TOWERS.some((t) => t.type === 'chlorate' || t.type === 'benzene'), false, '已移除氯酸钾与苯炮台');
   for (const t of SPECIAL_TOWERS) {
     assert.equal(t.maxLevel, 10);
     assert.ok(getSpecialStats(t.type, 10).damage > getSpecialStats(t.type, 1).damage);
@@ -71,13 +96,17 @@ test('六种梦魇有差异弱点、抗性与 14 级技能', () => {
     assert.equal(n.skills.length, 5);
     assert.deepEqual(n.skills.map((s) => s.level), [3, 6, 9, 12, 14]);
     assert.ok(n.finalForm);
+    for (const sk of n.skills) {
+      assert.notEqual(sk.kind, 'repair_lock', `${n.id} 不得再包含 repair_lock 技能`);
+      assert.equal(/锁修|封锁维修|锁维修/.test(`${sk.name}${sk.desc}`), false, `${n.id} 文案不应残留锁修技能`);
+    }
   }
   assert.equal(new Set(NIGHTMARES.map((n) => n.weaknesses.join(','))).size, 6);
 });
 
 test('反应链包含十条且需求有效', () => {
   assert.equal(REACTIONS.length, 10);
-  const known = new Set(['acid', ...SPECIAL_TOWERS.map((t) => t.type), ...DEVICES.map((d) => d.type), 'door']);
+  const known = new Set(['acid', 'oxid', 'chelate', ...SPECIAL_TOWERS.map((t) => t.type), ...DEVICES.map((d) => d.type), 'door']);
   for (const r of REACTIONS) {
     assert.ok(r.requires.length >= 2);
     for (const req of r.requires) assert.ok(known.has(req), `${r.id} 需求未知：${req}`);
@@ -100,7 +129,9 @@ test('难度矩阵完整、取消天亮且后期数值缩放显著提升', () =>
 
 test('建筑标签可读', () => {
   assert.match(getBuildingLabel({ type: 'acid', stage: 4, level: 2 }), /硫酸/);
-  assert.match(getBuildingLabel({ type: 'chlorate', level: 7 }), /VII/);
+  assert.match(getBuildingLabel({ type: 'oxid', stage: 2, level: 1 }), /臭氧/);
+  assert.match(getBuildingLabel({ type: 'chelate', stage: 6, level: 3 }), /EDTA/);
+  assert.match(getBuildingLabel({ type: 'cryo_turret', level: 7 }), /VII/);
   assert.match(getBuildingLabel({ type: 'atm', level: 2 }), /II/);
 });
 

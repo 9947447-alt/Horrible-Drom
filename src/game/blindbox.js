@@ -3,13 +3,17 @@
 import {
   CONFIG,
   DEVICES,
+  SERIES_TOWER_TYPES,
   SPECIAL_FACILITIES,
   SPECIAL_TOWERS,
   getBlindBoxCost,
   getBuildCost,
   getBuildingLabel,
+  getSeriesUnlocked,
   getSpecialFacilityDef,
+  isSeriesTowerType,
   isSpecialFacilityType,
+  setSeriesUnlocked,
 } from '../content/index.js';
 import { getInternals, monsterState, roommateState } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
@@ -44,6 +48,7 @@ function resolveBoxBuilding({
   buildings,
   bedLevel,
   acidUnlocked,
+  unlockedHolder,
   rngFn,
 }) {
   const isMini = Boolean(box.isFreeMini);
@@ -82,13 +87,19 @@ function resolveBoxBuilding({
   if (bucket === 'N') return trySpecial(N_FACILITIES);
 
   if (bucket === 'tower') {
-    if (rngFn() < 0.35) {
+    const specialTypes = SPECIAL_TOWERS.map((t) => t.type);
+    const towerPool = [...SERIES_TOWER_TYPES, ...specialTypes];
+    const pickedType = pickFrom(rngFn, towerPool);
+    if (isSeriesTowerType(pickedType)) {
+      const baseUnlocked = unlockedHolder
+        ? getSeriesUnlocked(unlockedHolder, pickedType)
+        : (pickedType === 'acid' ? (acidUnlocked || 1) : 1);
       const bonusStage = rngFn() < 0.35 ? 1 : 0;
-      const stage = Math.min(CONFIG.acid.maxStage, Math.max(1, (acidUnlocked || 1) + bonusStage));
+      const stage = Math.min(CONFIG.acid.maxStage, Math.max(1, baseUnlocked + bonusStage));
       const level = bedLevel >= 6 ? 3 : (bedLevel >= 3 ? 2 : 1);
-      return { kind: 'building', type: 'acid', stage, level };
+      return { kind: 'building', type: pickedType, stage, level };
     }
-    const spec = pickFrom(rngFn, SPECIAL_TOWERS);
+    const spec = SPECIAL_TOWERS.find((t) => t.type === pickedType) || SPECIAL_TOWERS[0];
     const lv = Math.min(spec.maxLevel || 10, Math.max(1, bedLevel - 1 + (rngFn() < 0.35 ? 1 : 0)));
     return { kind: 'building', type: spec.type, level: lv };
   }
@@ -138,9 +149,9 @@ function applyBoxOutcomeForPlayer(state, box, outcome, rngFn) {
       blindBoxPaidDream: paid,
       invested: isSpec ? { dream: 0, reagent: 0 } : { dream: Math.min(face.dream || paid, paid), reagent: 0 },
     };
-    if (outcome.type === 'acid') {
+    if (isSeriesTowerType(outcome.type)) {
       spawned.stage = outcome.stage || 1;
-      state.acidUnlocked = Math.max(state.acidUnlocked || 1, spawned.stage);
+      setSeriesUnlocked(state, outcome.type, spawned.stage);
     }
     state.buildings[index] = spawned;
     if (spawned.type === 'titanium_seal_pump') {
@@ -217,9 +228,9 @@ function applyBoxOutcomeForRoommate(state, roommate, rs, box, outcome, rngFn) {
       blindBoxPaidDream: paid,
       invested: isSpec ? { dream: 0, reagent: 0 } : { dream: paid, reagent: 0 },
     };
-    if (outcome.type === 'acid') {
+    if (isSeriesTowerType(outcome.type)) {
       spawned.stage = outcome.stage || 1;
-      roommate.acidUnlocked = Math.max(roommate.acidUnlocked || 1, spawned.stage);
+      setSeriesUnlocked(roommate, outcome.type, spawned.stage);
     }
     roommate.buildings[index] = spawned;
     if (spawned.type === 'titanium_seal_pump') {
@@ -292,6 +303,7 @@ export function tickBlindBoxes(state) {
         buildings: state.buildings,
         bedLevel: box.bedLevelAtOpen || state.player.bedLevel || 1,
         acidUnlocked: state.acidUnlocked || 1,
+        unlockedHolder: state,
         rngFn,
       });
       applyBoxOutcomeForPlayer(state, box, outcome, rngFn);
@@ -309,6 +321,7 @@ export function tickBlindBoxes(state) {
         buildings: rm.buildings,
         bedLevel: box.bedLevelAtOpen || rm.bedLevel || 1,
         acidUnlocked: rm.acidUnlocked || 1,
+        unlockedHolder: rm,
         rngFn,
       });
       applyBoxOutcomeForRoommate(state, rm, rs, box, outcome, rngFn);

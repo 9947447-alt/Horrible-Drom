@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { openBrowser, CHROME, sleepMs } from '../../tools/qa/browser.mjs';
-import { ROOMS, REACTIONS, SPECIAL_TOWERS, TILE_TYPES, getFloorTile, getRoomFloorMeta } from '../../src/content/index.js';
+import { ROOMS, REACTIONS, TOWER_SERIES, SPECIAL_TOWERS, TILE_TYPES, getFloorTile, getRoomFloorMeta } from '../../src/content/index.js';
 import { computeMinimapRect } from '../../src/render/layout.js';
 
 const META_301 = getRoomFloorMeta('room-301');
@@ -194,7 +194,7 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
       assert.equal(boarded.locked, true);
       assert.equal(boarded.corridorHidden, true);
       assert.equal(boarded.isDefend, true);
-      assert.equal(boarded.buildCards, 1 + SPECIAL_TOWERS.length);
+      assert.equal(boarded.buildCards, TOWER_SERIES.length + SPECIAL_TOWERS.length);
     });
 
     await t.test('v3.0 画布拖拽 / 点击小地图 / 触发「回本房」聚焦', async () => {
@@ -233,9 +233,73 @@ test('E2E 冒烟：v3.0 真实浏览器验收', { skip: problem || false }, asyn
       await sleepMs(200);
       const countBefore = await browser.evalJs(`window.__HORRIBLE_DORM.state.buildings.length`);
 
-      // 建造抽屉：打开酸系 -> 点击空格建塔
-      await browser.clickSelector('.build-card[data-dock-build="acid"]');
-      await browser.waitFor(`Boolean(window.__HORRIBLE_DORM.state.ui.buildMode)`, { timeout: 3000 });
+      // 桌面模式下点击空地不应误弹手机全宽建造抽屉覆盖桌面 Dock
+      const emptyDeskSpot = await browser.evalJs(`window.__qaE2E.freeTileScreen()`);
+      assert.ok(emptyDeskSpot, '房间内应存在空闲地板');
+      await browser.click(emptyDeskSpot.x, emptyDeskSpot.y);
+      await sleepMs(120);
+      assert.equal(await browser.evalJs(`Boolean(document.querySelector('.mbuild-sheet')?.hidden)`), true, '桌面端点击空地不得弹出移动建造抽屉');
+
+      // 建造抽屉：点氧化/络合主卡直接选塔建塔；点阶段角标展开多系列阶段浮层，高梦能跳变下仍可正常切换阶段与系列
+      await browser.evalJs(`(() => {
+        const s = window.__HORRIBLE_DORM.state;
+        s.acidUnlocked = 3;
+        s.oxidUnlocked = 3;
+        s.chelateUnlocked = 3;
+        window.__HORRIBLE_DORM.setDream(10000);
+        window.__HORRIBLE_DORM.setReagent(500);
+        return true;
+      })()`);
+      await sleepMs(160);
+
+      // 验证高梦能跨阈值跳变下，.build-card 与 .stage-row 节点保持同一实例（不重建吞点击）
+      await browser.clickSelector('.build-card[data-dock-build="acid"] [data-dock-series-badge]');
+      await browser.waitFor(`(() => { const p = document.querySelector('.dock-pop'); return p && !p.hidden; })()`, { timeout: 3000 });
+      await browser.evalJs(`(() => {
+        window.__testDockCardRef = document.querySelector('.build-card[data-dock-build="acid"]');
+        window.__testStageRowRef = document.querySelector('.dock-pop [data-dock-stage="1"]');
+        window.__HORRIBLE_DORM.setDream(80);
+        return true;
+      })()`);
+      await sleepMs(120);
+      await browser.evalJs(`window.__HORRIBLE_DORM.setDream(10000); true`);
+      await sleepMs(120);
+      const refsPreserved = await browser.evalJs(`({
+        cardSame: document.querySelector('.build-card[data-dock-build="acid"]') === window.__testDockCardRef,
+        rowSame: document.querySelector('.dock-pop [data-dock-stage="1"]') === window.__testStageRowRef,
+      })`);
+      assert.equal(refsPreserved.cardSame, true, '资源跳变时建造卡 DOM 不应被替换');
+      assert.equal(refsPreserved.rowSame, true, '资源跳变时阶段行 DOM 不应被替换');
+      await browser.clickSelector('[data-dock-pop-series="oxid"]');
+      await browser.waitFor(`Boolean(document.querySelector('[data-dock-pop-series="oxid"].is-active'))`, { timeout: 3000 });
+      await browser.clickSelector('.dock-pop [data-dock-stage="2"]');
+      await browser.waitFor(`window.__HORRIBLE_DORM.state.ui.buildMode?.type === 'oxid' && window.__HORRIBLE_DORM.state.ui.buildMode?.stage === 2`, { timeout: 3000 });
+      const oxidSpot = await browser.evalJs(`window.__qaE2E.freeTileScreen()`);
+      assert.ok(oxidSpot, '房间内应存在可用建造空格');
+      await browser.click(oxidSpot.x, oxidSpot.y);
+      await browser.waitFor(`window.__HORRIBLE_DORM.state.buildings.length === ${countBefore + 1}`, { timeout: 3000 });
+      assert.equal(
+        await browser.evalJs(`window.__HORRIBLE_DORM.state.buildings.some((b) => b.type === 'oxid' && b.stage === 2)`),
+        true,
+        '桌面抽屉应支持切换氧化系列阶段并建造',
+      );
+      await browser.clickSelector('[data-insp="sell"]');
+      await browser.waitFor(`window.__HORRIBLE_DORM.state.buildings.length === ${countBefore}`, { timeout: 3000 });
+
+      // 点击络合主卡直接进入建造态（不强制弹阶段遮罩），建完后再点击酸系主卡建酸塔验证升级/进阶链路
+      await browser.clickSelector('.build-card[data-dock-build="chelate"]');
+      await browser.waitFor(`window.__HORRIBLE_DORM.state.ui.buildMode?.type === 'chelate'`, { timeout: 3000 });
+      assert.equal(await browser.evalJs(`Boolean(document.querySelector('.dock-pop')?.hidden)`), true, '点击主卡本体不应弹出遮挡房间格的阶段浮层');
+      await browser.click(oxidSpot.x, oxidSpot.y);
+      await browser.waitFor(`window.__HORRIBLE_DORM.state.buildings.length === ${countBefore + 1}`, { timeout: 3000 });
+      await browser.clickSelector('[data-insp="sell"]');
+      await browser.waitFor(`window.__HORRIBLE_DORM.state.buildings.length === ${countBefore}`, { timeout: 3000 });
+
+      // 切回酸系阶段 I 并点选建造，测试档案检查器升级至 III 级 -> 研究进阶 -> 拆除
+      await browser.clickSelector('.build-card[data-dock-build="acid"] [data-dock-series-badge="acid"]');
+      await browser.waitFor(`(() => { const p = document.querySelector('.dock-pop'); return p && !p.hidden; })()`, { timeout: 3000 });
+      await browser.clickSelector('.dock-pop [data-dock-stage="1"]');
+      await browser.waitFor(`window.__HORRIBLE_DORM.state.ui.buildMode?.type === 'acid' && window.__HORRIBLE_DORM.state.ui.buildMode?.stage === 1`, { timeout: 3000 });
       const spot = await browser.evalJs(`window.__qaE2E.freeTileScreen()`);
       assert.ok(spot, '房间内应存在可用建造空格');
       await browser.click(spot.x, spot.y);

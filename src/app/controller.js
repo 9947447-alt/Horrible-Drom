@@ -40,14 +40,37 @@ function directionForKeyEvent(event) {
   return null;
 }
 
+function randomIndex(length) {
+  if (length <= 1) return 0;
+  const cryptoObj = typeof globalThis !== 'undefined' ? globalThis.crypto : null;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / length) * length;
+    let value = 0;
+    do {
+      cryptoObj.getRandomValues(buf);
+      value = buf[0];
+    } while (value >= limit);
+    return value % length;
+  }
+  return Math.floor(Math.random() * length);
+}
+
 export function pickNightmarePreview(difficulty) {
   const pool = NIGHTMARES.slice();
-  const main = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+  const main = pool.splice(randomIndex(pool.length), 1)[0];
   let secondary = null;
   if (DIFFICULTIES[difficulty]?.secondary && pool.length) {
-    secondary = pool[Math.floor(Math.random() * pool.length)];
+    secondary = pool[randomIndex(pool.length)];
   }
   return { mainId: main.id, secondaryId: secondary?.id || null };
+}
+
+export function resolveRunPreview(currentPreview, difficulty, options = {}) {
+  if (options.keepPreview && currentPreview?.mainId) {
+    return currentPreview;
+  }
+  return pickNightmarePreview(difficulty);
 }
 
 function makeMetaState(screen, difficulty, settings, records, preview, tutorial = null) {
@@ -77,6 +100,8 @@ function makeMetaState(screen, difficulty, settings, records, preview, tutorial 
       threat: 0,
     },
     acidUnlocked: 1,
+    oxidUnlocked: 1,
+    chelateUnlocked: 1,
     buildings: [],
     reactions: [],
     activeNightmares: [],
@@ -242,6 +267,7 @@ export function createController(canvas, uiRoot) {
       clearMoveKeys(false);
       clearPointerInteractions();
       dailyPlan = null;
+      preview = pickNightmarePreview(difficulty);
       state = makeMetaState('menu', difficulty, settings, records, preview, tutorial);
       audio.stopNight();
       audio.play('click');
@@ -252,8 +278,7 @@ export function createController(canvas, uiRoot) {
       clearPointerInteractions();
       dailyPlan = getDailyPlan(new Date());
       difficulty = 'normal';
-      preview = pickNightmarePreview('normal');
-      startRun(null, 'normal', { mode: 'daily', daily: dailyPlan, autoBed: false, keepPreview: true });
+      startRun(null, 'normal', { mode: 'daily', daily: dailyPlan, autoBed: false });
     },
     startCorridorRun(diff) {
       const runDifficulty = DIFFICULTIES[diff] ? diff : difficulty;
@@ -265,10 +290,8 @@ export function createController(canvas, uiRoot) {
       if (!DIFFICULTIES[id]) return;
       difficulty = id;
       state.difficulty = id;
-      if (state.screen === 'roomSelect') {
-        preview = pickNightmarePreview(difficulty);
-        state.nightmarePreview = preview;
-      }
+      preview = pickNightmarePreview(difficulty);
+      state.nightmarePreview = preview;
       audio.play('click');
       ui?.update(state, 0);
     },
@@ -311,7 +334,6 @@ export function createController(canvas, uiRoot) {
         return;
       }
       startRun(keepAutoBed ? state.roomId : null, state.difficulty || difficulty, {
-        keepPreview: true,
         mode: state.mode,
         daily: state.daily,
         autoBed: keepAutoBed,
@@ -629,7 +651,7 @@ export function createController(canvas, uiRoot) {
     const runDifficulty = DIFFICULTIES[diff] ? diff : difficulty;
     const mode = options.mode || (state.mode === 'daily' ? 'daily' : 'classic');
     const daily = options.daily || (mode === 'daily' ? state.daily || dailyPlan : null);
-    if (mode !== 'daily' && !options.keepPreview) preview = pickNightmarePreview(runDifficulty);
+    preview = resolveRunPreview(preview, runDifficulty, options);
     const seed = daily?.seed || options.seed || makeSeed();
     const autoBed = options.autoBed !== undefined ? Boolean(options.autoBed) : Boolean(roomId);
     let run;
@@ -916,21 +938,26 @@ export function createController(canvas, uiRoot) {
         actions.cancelBuild();
         return;
       }
+      const mobileInput = isPortraitMobileViewport() || isTouchMode();
       if (hit.buildingId) {
         actions.selectBuilding(hit.buildingId);
         return;
       }
       if (hit.isBed && hit.roomId === state.player.roomId) {
-        actions.inspectQuickTarget('bed');
-        return;
+        if (mobileInput) {
+          actions.inspectQuickTarget('bed');
+          return;
+        }
       }
       if (hit.isDoor && hit.roomId === state.player.roomId) {
-        actions.inspectQuickTarget('door');
-        return;
+        if (mobileInput) {
+          actions.inspectQuickTarget('door');
+          return;
+        }
       }
       if (hit.tile) {
         const room = getRoom(state.player.roomId);
-        if (room && isBuildableTile(room, hit.tile)) {
+        if (mobileInput && room && isBuildableTile(room, hit.tile)) {
           actions.selectBuildTile(hit.tile);
           return;
         }

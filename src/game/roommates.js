@@ -16,11 +16,15 @@ import {
   getDoorUpgradeCost,
   getNightmare,
   getRoom,
+  getSeriesMeta,
+  getSeriesUnlocked,
   getSpecialFacilityDef,
   getSpecialFacilityStats,
   getUpgradeCost,
   isBuildableTile,
+  isSeriesTowerType,
   isSpecialFacilityType,
+  setSeriesUnlocked,
 } from '../content/index.js';
 import { getInternals, monsterState, roommateRandom, roommateState } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
@@ -101,7 +105,7 @@ export function createRoommateStarterBuilding(room, roommateId, rolledStarter = 
     immuneUntil: 0,
     invested: { dream: cost.dream || 0, reagent: cost.reagent || 0 },
   };
-  if (starter.type === 'acid') building.stage = starter.stage || 1;
+  if (isSeriesTowerType(starter.type)) building.stage = starter.stage || 1;
   return building;
 }
 
@@ -112,6 +116,8 @@ export function initRoommateRoom(state, roommate, roomId) {
   roommate.bedLevel = Math.max(1, Math.floor(Number(roommate.bedLevel) || 1));
   roommate.doorLevel = Math.max(1, Math.floor(Number(roommate.doorLevel) || 1));
   roommate.acidUnlocked = Math.max(1, Math.floor(Number(roommate.acidUnlocked) || 1));
+  roommate.oxidUnlocked = Math.max(1, Math.floor(Number(roommate.oxidUnlocked) || 1));
+  roommate.chelateUnlocked = Math.max(1, Math.floor(Number(roommate.chelateUnlocked) || 1));
   if (!Number.isFinite(roommate.showerReadyAt)) roommate.showerReadyAt = 0;
   if (!Number.isFinite(roommate.dream)) roommate.dream = CONFIG.startingDream;
   if (!Number.isFinite(roommate.reagent)) roommate.reagent = CONFIG.startingReagent;
@@ -187,19 +193,19 @@ function reactionAffinity(tile, buildings, type) {
     if ((b.type === 'leaky_thermos' || b.type === 'leaking_batteries') && isTowerType(type) && dist <= 1.42 + 1e-9) score -= 4;
     if (!isNear(null, fake, b)) continue;
     if (type === 'acid' && (b.type === 'catalyst' || b.type === 'cryo_turret' || b.type === 'prism_relay' || b.type === 'accelerator')) score += 4;
-    if (type === 'chlorate' && (b.type === 'catalyst' || b.type === 'prism_relay' || b.type === 'accelerator')) score += 4;
-    if (type === 'benzene' && (b.type === 'accelerator' || b.type === 'prism_relay')) score += 4;
+    if (type === 'oxid' && (b.type === 'catalyst' || b.type === 'prism_relay' || b.type === 'accelerator')) score += 5;
+    if (type === 'chelate' && (b.type === 'accelerator' || b.type === 'condenser' || b.type === 'prism_relay')) score += 5;
     if (type === 'cryo_turret' && (b.type === 'acid' || b.type === 'prism_relay' || b.type === 'accelerator')) score += 4;
     if (type === 'tesla_coil' && (b.type === 'dream_mine' || b.type === 'prism_relay' || b.type === 'accelerator')) score += 5;
     if (type === 'dream_mine' && b.type === 'tesla_coil') score += 6;
-    if (type === 'catalyst' && (b.type === 'acid' || b.type === 'chlorate')) score += 5;
-    if (type === 'accelerator' && (b.type === 'benzene' || b.type === 'condenser' || isTowerType(b.type))) score += 4;
+    if (type === 'catalyst' && (b.type === 'acid' || b.type === 'oxid')) score += 5;
+    if (type === 'accelerator' && (b.type === 'chelate' || b.type === 'condenser' || isTowerType(b.type))) score += 4;
     if (type === 'prism_relay' && (b.type === 'emp_beacon' || isTowerType(b.type))) score += 5;
     if (type === 'emp_beacon' && b.type === 'prism_relay') score += 6;
     if (type === 'repair_bot' && b.type === 'thorns_grid') score += 5;
     if (type === 'thorns_grid' && b.type === 'repair_bot') score += 5;
     if (type === 'atm' && isTowerType(b.type)) score += 5;
-    if (type === 'condenser' && (b.type === 'vent' || b.type === 'accelerator')) score += 4;
+    if (type === 'condenser' && (b.type === 'vent' || b.type === 'chelate' || b.type === 'accelerator')) score += 4;
     if (type === 'vent' && b.type === 'condenser') score += 4;
   }
   return score;
@@ -212,7 +218,7 @@ function pickTileForType(room, buildings, type, opts = {}) {
   const relays = buildings.filter((b) => b.type === 'prism_relay');
 
   if (isTowerType(type)) {
-    const sample = type === 'acid'
+    const sample = isSeriesTowerType(type)
       ? { type, stage: opts.stage || 1, level: 1 }
       : { type, level: 1 };
     const baseRange = Number(getBuildingStats(sample)?.range) || 3.8;
@@ -287,7 +293,7 @@ function placeRoommateBuilding(roommate, rs, room, type, opts = {}) {
     const count = roommate.buildings.filter((b) => b.type === type).length;
     if (count >= def.maxCount) return false;
   }
-  const stage = type === 'acid' ? Math.min(roommate.acidUnlocked || 1, opts.stage || 1) : undefined;
+  const stage = isSeriesTowerType(type) ? Math.min(getSeriesUnlocked(roommate, type), opts.stage || 1) : undefined;
   const cost = getBuildCost(type, { stage });
   if (!canAfford(roommate, cost)) return false;
   const tile = pickTileForType(room, roommate.buildings, type, { stage });
@@ -306,7 +312,7 @@ function placeRoommateBuilding(roommate, rs, room, type, opts = {}) {
     immuneUntil: 0,
     invested: { dream: cost.dream || 0, reagent: cost.reagent || 0 },
   };
-  if (type === 'acid') building.stage = stage;
+  if (isSeriesTowerType(type)) building.stage = stage;
   roommate.buildings.push(building);
   return true;
 }
@@ -319,13 +325,13 @@ function tryUpgradeRoommateBuilding(state, roommate, building) {
   if (!building.invested) building.invested = { dream: 0, reagent: 0 };
   building.invested.dream += cost.dream || 0;
   building.invested.reagent += cost.reagent || 0;
-  if (building.type === 'acid' && cost.kind === 'evolve') {
-    const prevUnlocked = roommate.acidUnlocked || 1;
+  if (isSeriesTowerType(building.type) && cost.kind === 'evolve') {
+    const prevUnlocked = getSeriesUnlocked(roommate, building.type);
     building.stage = cost.nextStage;
     building.level = 1;
-    roommate.acidUnlocked = Math.max(prevUnlocked, cost.nextStage);
-    if (state.phase === 'night' && roommate.acidUnlocked > prevUnlocked && (roommate.acidUnlocked === 4 || roommate.acidUnlocked === 6)) {
-      pushEvent(state, `${roommate.name} 的酸系炮台进阶到了第 ${roommate.acidUnlocked} 阶段。`, 'upgrade');
+    const unlocked = setSeriesUnlocked(roommate, building.type, cost.nextStage);
+    if (state.phase === 'night' && unlocked > prevUnlocked && (unlocked === 4 || unlocked === 6)) {
+      pushEvent(state, `${roommate.name} 的${getSeriesMeta(building.type).label}进阶到了第 ${unlocked} 阶段。`, 'upgrade');
     }
   } else {
     building.level = cost.nextLevel || (building.level + 1);
@@ -465,13 +471,13 @@ function pickCounterTowerType(state, roommate, towers) {
   if ((weak.has('cold') || (hasAcid && countOf('cryo_turret') === 0)) && !resist.has('cold')) {
     if (countOf('cryo_turret') < 2) return 'cryo_turret';
   }
-  if (weak.has('heat') && !resist.has('heat') && countOf('chlorate') < 2) {
-    return 'chlorate';
+  if (weak.has('heat') && !resist.has('heat') && countOf('oxid') < 2) {
+    return 'oxid';
   }
-  if (countOf('benzene') === 0 && towers.length >= 2) {
-    return 'benzene';
+  if (countOf('chelate') === 0 && towers.length >= 2) {
+    return 'chelate';
   }
-  const candidates = ['acid', 'cryo_turret', 'tesla_coil', 'chlorate', 'benzene'];
+  const candidates = ['acid', 'oxid', 'chelate', 'cryo_turret', 'tesla_coil'];
   candidates.sort((a, b) => countOf(a) - countOf(b));
   return candidates[0];
 }
@@ -737,7 +743,7 @@ function executeAiAction(state, roommate, rs, room) {
       const rank = (x) => {
         if (x.type === 'aqua_regia_cannon' || x.type === 'absolute_zero_spire') return 5;
         if (x.type === 'kekule_prism' || x.type === 'titanium_seal_pump') return 4;
-        if (x.type === 'acid' && (x.stage || 1) === (roommate.acidUnlocked || 1)) return 3;
+        if (isSeriesTowerType(x.type) && (x.stage || 1) === getSeriesUnlocked(roommate, x.type)) return 3;
         if (isCombatTower(x)) return 2;
         return 1;
       };
@@ -763,7 +769,8 @@ function executeAiAction(state, roommate, rs, room) {
   if (freeTilesList.length > 0) {
     if (towers.length < maxTurretsForBed) {
       const targetType = pickCounterTowerType(state, roommate, towers);
-      if (placeRoommateBuilding(roommate, rs, room, targetType, { stage: roommate.acidUnlocked || 1 })) {
+      const targetStage = isSeriesTowerType(targetType) ? getSeriesUnlocked(roommate, targetType) : undefined;
+      if (placeRoommateBuilding(roommate, rs, room, targetType, { stage: targetStage })) {
         return true;
       }
       if (targetType !== 'acid' && towers.length < 3 && placeRoommateBuilding(roommate, rs, room, 'acid', { stage: roommate.acidUnlocked || 1 })) {

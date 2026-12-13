@@ -268,7 +268,7 @@ test('建造扣费、占格校验、非法格子拒绝、失败返回中文原�
   // 夜晚也可以继续建造（发育守门）
   advance(state, CONFIG.prepDuration + 1);
   assert.equal(state.phase, 'night');
-  const nightResult = build(state, 'chlorate', {}, freeTiles(state)[0]);
+  const nightResult = build(state, 'oxid', { stage: 1 }, freeTiles(state)[0]);
   assert.equal(nightResult.ok, true);
 });
 
@@ -282,7 +282,7 @@ test('只有 accelerator/atm/dream_mine 设数量上限，其余常规建筑不�
   }
 
   const limits = {};
-  for (const type of ['acid', 'chlorate', 'benzene', 'analyzer', 'condenser', 'vent', 'catalyst', 'neutralizer']) {
+  for (const type of ['acid', 'oxid', 'chelate', 'cryo_turret', 'tesla_coil', 'analyzer', 'condenser', 'vent', 'catalyst', 'neutralizer']) {
     limits[type] = getBuildLimit(state, type);
   }
   for (const [type, limit] of Object.entries(limits)) {
@@ -549,8 +549,8 @@ test('取消天亮：推进超过 600 秒若梦魇仍存活不会自动胜利，
   while (elapsed < 620 && (state.phase === 'prep' || state.phase === 'night')) {
     nm.maxHp = 1e9;
     nm.hp = 1e9;
-    advance(state, 5, 1);
-    elapsed += 5;
+    advance(state, 1, 0.25);
+    elapsed += 1;
   }
   assert.equal(state.phase, 'night');
   assert.equal(state.result, null);
@@ -687,24 +687,24 @@ test('同一 seed + 同一操作序列完全可复现', () => {
 
 // ------------------------------ 15. 特化塔 / 设备等级上限 ------------------------------
 
-test('氯酸钾 I–X、设备按 maxLevel 的升级上限', () => {
+test('特化炮台 I–X、设备按 maxLevel 的升级上限', () => {
   const state = makeRun();
   fund(state, 1e7, 1e7);
   if (state.buildings[0] && state.buildings[0].type === 'analyzer') {
     sellBuilding(state, state.buildings[0].id);
   }
 
-  const chlorate = build(state, 'chlorate', {}, freeTiles(state)[0]);
-  assert.equal(chlorate.ok, true);
+  const cryo = build(state, 'cryo_turret', {}, freeTiles(state)[0]);
+  assert.equal(cryo.ok, true);
   for (let i = 1; i < CONFIG.special.maxLevel; i += 1) {
-    const upgraded = upgradeBuilding(state, chlorate.id);
+    const upgraded = upgradeBuilding(state, cryo.id);
     assert.equal(upgraded.ok, true, upgraded.error);
   }
-  const chlorateBuilding = state.buildings.find((b) => b.id === chlorate.id);
-  assert.equal(chlorateBuilding.level, CONFIG.special.maxLevel);
-  const maxedChlorate = upgradeBuilding(state, chlorate.id);
-  assert.equal(maxedChlorate.ok, false);
-  assert.match(maxedChlorate.error, /最高/);
+  const cryoBuilding = state.buildings.find((b) => b.id === cryo.id);
+  assert.equal(cryoBuilding.level, CONFIG.special.maxLevel);
+  const maxedCryo = upgradeBuilding(state, cryo.id);
+  assert.equal(maxedCryo.ok, false);
+  assert.match(maxedCryo.error, /最高/);
 
   const analyzerMax = getDeviceDef('analyzer').maxLevel;
   const analyzer = build(state, 'analyzer', {}, freeTiles(state)[0]);

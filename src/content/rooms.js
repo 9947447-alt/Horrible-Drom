@@ -96,7 +96,7 @@ export const ROOMS = [
     cutouts: [{ x: 7, y: 5 }, { x: 7, y: 4 }],
     partitions: [{ x: 3, y: 3 }, { x: 3, y: 4 }],
     blocked: [{ x: 7, y: 0 }, { x: 0, y: 0 }],
-    starter: { type: 'chlorate', level: 1, tile: { x: 5, y: 2 } },
+    starter: { type: 'oxid', stage: 1, level: 1, tile: { x: 5, y: 2 } },
     theme: 'attic',
     accent: '#e7a37a',
     desc: '斜顶木梁底下比看上去宽敞得多，门槛前可直接压制南翼中段走廊。起始设施进房揭晓。',

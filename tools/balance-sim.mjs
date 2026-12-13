@@ -133,10 +133,11 @@ function maybeUpgradeTowers(state, strategy) {
     const cost = getUpgradeCost(sf);
     if (cost && canAfford(state, cost)) return upgradeBuilding(state, sf.id);
   }
-  // 主炮优先：先升到 III，再进阶。
-  const acids = state.buildings.filter((b) => b.type === 'acid');
-  const acid = acids.sort((a, b) => (a.stage * 10 + a.level) - (b.stage * 10 + b.level)).at(-1);
-  if (acid) {
+  // 主炮优先：遍历所有酸炮先升到 III，再进阶。
+  const acids = state.buildings
+    .filter((b) => b.type === 'acid')
+    .sort((a, b) => (b.stage * 10 + b.level) - (a.stage * 10 + a.level));
+  for (const acid of acids) {
     if (acid.level < 3) {
       if (canAfford(state, getUpgradeCost(acid))) return upgradeBuilding(state, acid.id);
     } else if (acid.stage < 6) {
@@ -146,7 +147,7 @@ function maybeUpgradeTowers(state, strategy) {
   if (strategy !== 'acid') {
     const allowedSpecials = new Set(
       strategy === 'mixed'
-        ? ['chlorate', 'benzene', 'cryo_turret', 'tesla_coil']
+        ? ['cryo_turret', 'tesla_coil', 'oxid', 'chelate']
         : [strategy],
     );
     const specials = state.buildings
@@ -179,80 +180,147 @@ function maybeUpgradeTowers(state, strategy) {
   return null;
 }
 
+function canReserve(state, cost, rates, maxDreamWait = 22, maxReagentWait = 28) {
+  if (!cost) return false;
+  const dreamGap = Math.max(0, (cost.dream || 0) - state.player.dream);
+  const reagentGap = Math.max(0, (cost.reagent || 0) - state.player.reagent);
+  if (dreamGap > 0 && rates.dreamPerSec <= 0) return false;
+  if (reagentGap > 0 && rates.reagentPerSec <= 0) return false;
+  return (
+    dreamGap / Math.max(0.5, rates.dreamPerSec) <= maxDreamWait &&
+    reagentGap / Math.max(0.05, rates.reagentPerSec) <= maxReagentWait
+  );
+}
+
 function act(state, strategy) {
-  if (AFK || (state.phase !== 'prep' && state.phase !== 'night')) return;
+  if (AFK || (state.phase !== 'prep' && state.phase !== 'night')) return false;
   const p = state.player;
   const doorRatio = p.doorMaxHp > 0 ? p.doorHp / p.doorMaxHp : 1;
+  const underAttack = (state.activeNightmares || []).some(
+    (n) => n && n.state === 'attack' && n.targetRoomId === state.roomId,
+  );
+  const rates = getIncomeRates(state);
 
-  // 1) 保命与拆除 N 级废品
+  // 1) 保命与拆除 N 级废品 / 危急拆高利贷
   for (const b of state.buildings) {
     const spec = getSpecialFacilityDef(b.type);
     if (spec?.rarity === 'N') {
       const r = sellBuilding(state, b.id);
-      if (r?.ok) return;
+      if (r?.ok) return true;
     }
     if (b.type === 'dream_loan_terminal' && doorRatio < 0.45) {
       const r = sellBuilding(state, b.id);
-      if (r?.ok) return;
+      if (r?.ok) return true;
     }
   }
   if (doorRatio < 0.65) {
     const shower = useShower(state);
-    if (shower.ok) return;
-    if (doorRatio < 0.42) {
+    if (shower.ok) return true;
+    if (doorRatio < 0.40) {
       const doorCostLow = getDoorUpgradeCost(p.doorLevel);
       if (doorCostLow && canAfford(state, doorCostLow)) {
         const up = upgradeDoor(state);
-        if (up.ok) return;
+        if (up.ok) return true;
       }
       const repair = repairDoor(state);
-      if (repair.ok) return;
+      if (repair.ok) return true;
+    }
+  }
+  if (underAttack && doorRatio < 0.72) {
+    for (const defType of ['repair_bot', 'thorns_grid', 'neutralizer']) {
+      if (count(state, defType) === 0) {
+        const cost = getBuildCost(defType);
+        if (canAfford(state, cost) && buildAt(state, defType, pickTile(state, defType, { maxDoor: 3.3 }))) return true;
+      }
     }
   }
 
-  // 2) 门 / 床（支持完整升至床 Lv.10 / 门 Lv.12）
+  // 1.5) 开局保底第 1 座真炮台 + 早期床 Lv.1->2 跃迁
+  const combatTowers = state.buildings.filter((b) => (
+    ['acid', 'oxid', 'chelate', 'cryo_turret', 'tesla_coil', 'aqua_regia_cannon', 'unstable_nitro_flask'].includes(b.type)
+  ));
+  if (combatTowers.length === 0) {
+    const stage = highestAcid(state);
+    const cost = getAcidBuildCost(stage);
+    if (canAfford(state, cost)) {
+      const id = buildAt(state, 'acid', pickTile(state, 'acid', { maxDoor: getAcidStats(stage, 1).range - 0.05 }), stage);
+      if (id) return true;
+    }
+    return false;
+  }
+  if (p.bedLevel === 1 && !underAttack) {
+    const b2 = getBedUpgradeCost(1);
+    if (b2 && canAfford(state, b2) && upgradeBed(state).ok) return true;
+    if (b2 && canReserve(state, b2, rates, 25, 10)) return false;
+  }
+
+  // 2) 门同步压力与门禁（受击且门禁达标时卡 <40% 血再升门回满）
   const doorCost = getDoorUpgradeCost(p.doorLevel);
   const bedCost = getBedUpgradeCost(p.bedLevel);
-  const gate = CONFIG.bed.doorGate[p.bedLevel + 1];
-  const desiredDoor = Math.max(gate || 1, Math.min(CONFIG.door.maxLevel, Math.ceil((state.pressure?.level || 1) * 0.85)));
-  if (doorCost && canAfford(state, doorCost)) {
-    if (doorRatio < 0.62 || p.doorLevel < desiredDoor || (p.dream > doorCost.dream * 1.45 && (!bedCost || !gate || p.doorLevel < gate))) {
-      const r = upgradeDoor(state);
-      if (r.ok) return;
-    }
-  }
-  if (bedCost && canAfford(state, bedCost)) {
-    const nextGate = CONFIG.bed.doorGate[p.bedLevel + 1];
-    if (!nextGate || p.doorLevel >= nextGate) {
-      const r = upgradeBed(state);
-      if (r.ok) return;
-    }
+  const gate = CONFIG.bed.doorGate[p.bedLevel + 1] || 1;
+  const desiredDoor = Math.max(gate, Math.min(CONFIG.door.maxLevel, Math.ceil((state.pressure?.level || 1) * 0.85)));
+  if (doorCost && p.doorLevel < desiredDoor) {
+    const holdForHeal = underAttack && doorRatio >= 0.40 && p.doorLevel >= gate;
+    if (!holdForHeal && canAfford(state, doorCost) && upgradeDoor(state).ok) return true;
+    if (!holdForHeal && canReserve(state, doorCost, rates, p.doorLevel < gate ? 38 : 24, 30)) return false;
   }
 
-  // 3) 经济基础设施：层析仪（最多 3 座）与梦晶矿机（最多 4 座）
-  const targetAnalyzers = state.nightElapsed > 240 ? 3 : (state.nightElapsed > 90 ? 2 : 1);
+  // 3) 层析仪 + 经济 ROI 滚雪球（床 Lv.1..10 / 矿机 Lv.1..10 / 层析仪 Lv.1..7）
+  const targetAnalyzers = p.bedLevel >= 7 ? 3 : (p.bedLevel >= 4 ? 2 : 1);
   if (count(state, 'analyzer') < targetAnalyzers) {
     const cost = getBuildCost('analyzer');
     if (canAfford(state, cost)) {
       const id = buildAt(state, 'analyzer', pickTile(state, 'analyzer', { awayFromDoor: true }));
-      if (id) return;
+      if (id) return true;
     }
   }
-  const targetMines = state.nightElapsed > 220 ? 4 : (state.nightElapsed > 120 ? 3 : 2);
-  if (count(state, 'dream_mine') < targetMines) {
+  if (count(state, 'dream_mine') === 0 && p.bedLevel >= 2) {
     const cost = getBuildCost('dream_mine');
     if (canAfford(state, cost)) {
       const id = buildAt(state, 'dream_mine', pickTile(state, 'dream_mine', { awayFromDoor: true }));
-      if (id) return;
+      if (id) return true;
     }
   }
 
+  const econOptions = [];
+  if (bedCost && (!gate || p.doorLevel >= gate)) {
+    const gain = (CONFIG.bed.income[bedCost.nextLevel] || 0) - (CONFIG.bed.income[p.bedLevel] || 0);
+    const eff = (bedCost.dream || 0) + (bedCost.reagent || 0) * 16;
+    econOptions.push({ kind: 'bed', cost: bedCost, score: (gain / Math.max(1, eff)) * 1.3 });
+  }
+  const targetMines = Math.min(4, Math.floor(p.bedLevel / 2) + 1);
+  if (count(state, 'dream_mine') < targetMines && freeTiles(state).length > 0) {
+    const mc = getBuildCost('dream_mine');
+    if (mc) econOptions.push({ kind: 'buildMine', cost: mc, score: 4 / Math.max(1, mc.dream) });
+  }
+  for (const m of state.buildings.filter((b) => b.type === 'dream_mine' && b.level < 10)) {
+    const uc = getUpgradeCost(m);
+    if (!uc) continue;
+    const gain = (getBuildingStats({ ...m, level: uc.nextLevel })?.dreamPerSec || 0) - (getBuildingStats(m)?.dreamPerSec || 0);
+    const eff = (uc.dream || 0) + (uc.reagent || 0) * 16;
+    const lag = m.level <= p.bedLevel - 2 ? 2.0 : 1.0;
+    econOptions.push({ kind: 'up', b: m, cost: uc, score: (gain / Math.max(1, eff)) * lag });
+  }
+  for (const a of state.buildings.filter((b) => b.type === 'analyzer' && b.level < 7)) {
+    const uc = getUpgradeCost(a);
+    if (!uc) continue;
+    const gain = ((getBuildingStats({ ...a, level: uc.nextLevel })?.reagentPerSec || 0) - (getBuildingStats(a)?.reagentPerSec || 0)) * 18;
+    econOptions.push({ kind: 'up', b: a, cost: uc, score: gain / Math.max(1, uc.dream || 1) });
+  }
+  econOptions.sort((a, b) => b.score - a.score);
+  for (const e of econOptions) {
+    if (e.kind === 'bed' && canAfford(state, e.cost) && upgradeBed(state).ok) return true;
+    if (e.kind === 'buildMine' && canAfford(state, e.cost) && buildAt(state, 'dream_mine', pickTile(state, 'dream_mine', { awayFromDoor: true }))) return true;
+    if (e.kind === 'up' && canAfford(state, e.cost) && upgradeBuilding(state, e.b.id).ok) return true;
+    if (canReserve(state, e.cost, rates, 20, 22)) return false;
+  }
+
   // 3.5) 高阶段酸系解锁后置换掉旧 Stage 1-2 酸系炮台
-  if (state.acidUnlocked >= 4 && count(state, 'acid') >= 2) {
+  if (state.acidUnlocked >= 3 && count(state, 'acid') >= 2) {
     const outdated = state.buildings.find((b) => b.type === 'acid' && b.stage <= state.acidUnlocked - 2);
     if (outdated) {
       const s = sellBuilding(state, outdated.id);
-      if (s?.ok) return;
+      if (s?.ok) return true;
     }
   }
 
@@ -263,38 +331,43 @@ function act(state, strategy) {
     if (bb.freeCharges > 0 || (bb.cooldown <= 0 && p.bedLevel >= 2 && p.dream >= bb.cost.dream * 2.1 && state.nightElapsed > 0)) {
       if (canAfford(state, bb.cost)) {
         const tile = pickTile(state, 'blind_box', { awayFromDoor: true });
-        if (tile && build(state, 'blind_box', {}, tile)?.ok) return;
+        if (tile && build(state, 'blind_box', {}, tile)?.ok) return true;
       }
     }
   }
 
-  // 4) 主炮：优先高阶段，数量受格子/资源约束
+  // 4) 主炮：随床位动态扩建高阶段酸炮
   const acidCount = count(state, 'acid');
-  if (acidCount < (strategy === 'acid' ? 8 : 5)) {
+  const maxAcids = strategy === 'acid' ? 8 : Math.min(7, 1 + p.bedLevel);
+  if (acidCount < maxAcids) {
     const stage = highestAcid(state);
     const cost = getAcidBuildCost(stage);
     if (canAfford(state, cost)) {
       const stats = getAcidStats(stage, 1);
       const tile = pickTile(state, 'acid', { maxDoor: stats.range - 0.05 });
       const id = buildAt(state, 'acid', tile, stage);
-      if (id) return;
+      if (id) return true;
     }
   }
 
-  // 5) 特化炮台（混合构建急冻/电弧/氯酸）
+  // 5) 特化与主炮补充（混合构建急冻/电弧/氧化/络合）
   if (strategy !== 'acid') {
     const specialPlan = strategy === 'mixed'
       ? [
         { type: 'cryo_turret', limit: 1 },
         { type: 'tesla_coil', limit: 1 },
-        { type: 'chlorate', limit: 1 },
+        { type: 'oxid', limit: 1 },
+        { type: 'chelate', limit: 1 },
       ]
       : [{ type: strategy, limit: 3 }];
     for (const plan of specialPlan) {
       if (count(state, plan.type) >= plan.limit) continue;
       const cost = getBuildCost(plan.type);
       if (canAfford(state, cost)) {
-        const tile = pickTile(state, plan.type, { maxDoor: (getSpecialStats(plan.type, 1).range || 3) - 0.1 });
+        const range = (plan.type === 'oxid' || plan.type === 'chelate')
+          ? 3.8
+          : (getSpecialStats(plan.type, 1).range || 3);
+        const tile = pickTile(state, plan.type, { maxDoor: range - 0.1 });
         if (buildAt(state, plan.type, tile)) return;
       }
     }
@@ -416,7 +489,11 @@ function runSeed(seed) {
     }
     if (actionClock - lastAction >= 0.5) {
       lastAction = actionClock;
-      try { act(state, STRATEGY); } catch (error) { /* keep sim running */ }
+      try {
+        for (let k = 0; k < 3; k += 1) {
+          if (!act(state, STRATEGY)) break;
+        }
+      } catch (error) { /* keep sim running */ }
     }
   }
   const aliveMates = state.roommates.filter((rm) => rm.alive);

@@ -87,7 +87,7 @@ const MENU_SKETCH = `
 </svg>`;
 
 function menuActions(label, iconName, menu, cls = 'btn', tip = '') {
-  return btn({ label, iconName, cls, tip, extra: `data-menu="${menu}"` });
+  return btn({ label, iconName, cls, tip, extra: `data-menu="${menu}" aria-label="${esc(label)}"` });
 }
 
 export function createMenuScreen() {
@@ -131,7 +131,7 @@ export function createMenuScreen() {
             ${btn({ label: '开始守夜', iconName: 'play', cls: 'btn btn--primary btn--lg', extra: 'data-menu="start"' })}
             ${btn({ label: '每日守夜', iconName: 'calendar', cls: 'btn btn--daily btn--lg', extra: 'data-menu="daily"' })}
             ${menuActions('梦魇图鉴', 'book', 'codex')}
-            ${menuActions('设置', 'sliders', 'settings')}
+            ${menuActions('设置', 'settings', 'settings')}
             ${menuActions('制作说明', 'notebook', 'about', 'btn btn--quiet')}
           </div>
           <button type="button" class="menu-daily-note" data-menu="daily" data-tip="固定日期种子 + 两个修饰词，独立记录">
@@ -160,9 +160,12 @@ export function createMenuScreen() {
 
         <aside class="menu-record" aria-label="值班档案">
           <div class="record-card paper">
-            <span class="tape tape--tl" aria-hidden="true"></span>
-            <span class="tape tape--tr" aria-hidden="true"></span>
-            <span class="tape tape--bl" aria-hidden="true"></span>
+            <svg class="cadre-rings" viewBox="0 0 200 200" aria-hidden="true">
+              <circle cx="100" cy="100" r="38" fill="none" stroke="currentColor" stroke-width="2.2" opacity=".55"/>
+              <circle cx="100" cy="100" r="56" fill="none" stroke="currentColor" stroke-width="2.2" opacity=".36"/>
+              <circle cx="100" cy="100" r="74" fill="none" stroke="currentColor" stroke-width="2.2" opacity=".22"/>
+              <circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="2.2" opacity=".12"/>
+            </svg>
             <div class="record-card__head">
               <span class="record-card__form">FD-040 / 3F 四翼宿舍楼层档案</span>
               <span class="record-card__stamp">待命</span>

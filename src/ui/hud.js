@@ -5,7 +5,7 @@
 import {
   CONFIG, FLOORPLAN, REACTIONS, ROOMMATE_NAMES, ROOMMATE_TRAITS, DAILY_LOOKUP, ROOMS,
   getDailyPlan, getBedUpgradeCost, getDoorUpgradeCost, getAcidStage, getBuildDef,
-  getNightmare, getRoom, isNearRoomBed,
+  getNightmare, getRoom, getSeriesStage, isNearRoomBed, isSeriesTowerType,
 } from '../content/index.js';
 import { icon, nightmarePortrait } from './icons.js';
 import {
@@ -254,7 +254,7 @@ function buildHudSkeleton() {
             ${icon('home', 'btn__ico', 14)}<span class="btn__label">回本房</span>
           </button>
           <button type="button" class="iconbtn" data-act="hud.codex" aria-label="帮助与图鉴" data-tip="帮助 / 图鉴">${icon('book', '', 18)}</button>
-          <button type="button" class="iconbtn" data-act="hud.settings" aria-label="设置" data-tip="设置">${icon('sliders', '', 18)}</button>
+          <button type="button" class="iconbtn" data-act="hud.settings" aria-label="设置" data-tip="设置">${icon('settings', '', 18)}</button>
           <button type="button" class="iconbtn" data-act="hud.pause" aria-label="暂停" data-tip="暂停（Space）" data-ref="pauseBtn">${icon('pause', '', 18)}</button>
         </div>
         <div class="hud-drawers">
@@ -1594,15 +1594,15 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
         const cy = room.origin.y + room.h * 0.5 - 0.5;
         return `
           <g class="radar-room" data-radar-world="${cx.toFixed(1)},${cy.toFixed(1)}">
-            <rect data-radar-room-rect="${esc(room.id)}" x="${room.origin.x - 0.5}" y="${room.origin.y - 0.5}" width="${room.w}" height="${room.h}" rx="0.6" fill="rgba(140,154,168,0.12)" stroke="#8c9aa8" stroke-width="0.45" />
-            <text x="${cx}" y="${cy + 0.7}" text-anchor="middle" font-size="2.3" fill="#f3e7cf" font-weight="700">${esc(room.number)}</text>
+            <rect data-radar-room-rect="${esc(room.id)}" x="${room.origin.x - 0.5}" y="${room.origin.y - 0.5}" width="${room.w}" height="${room.h}" rx="0.6" fill="rgba(169,169,175,0.12)" stroke="#6C6C73" stroke-width="0.45" />
+            <text x="${cx}" y="${cy + 0.7}" text-anchor="middle" font-size="2.3" fill="#E9E9EC" font-weight="700">${esc(room.number)}</text>
           </g>`;
       }).join('');
       const stairs = FLOORPLAN.stairs;
       const stairsSvg = stairs ? `
         <g class="radar-room" data-radar-world="${(stairs.x + stairs.w * 0.5).toFixed(1)},${(stairs.y + stairs.h * 0.5).toFixed(1)}">
-          <rect x="${stairs.x - 0.5}" y="${stairs.y - 0.5}" width="${stairs.w}" height="${stairs.h}" fill="rgba(16,20,28,0.9)" stroke="#cbbca2" stroke-width="0.4" />
-          <text x="${stairs.x + stairs.w * 0.5 - 0.5}" y="${stairs.y + stairs.h * 0.5 + 0.5}" text-anchor="middle" font-size="2.0" fill="#cbbca2">楼梯</text>
+          <rect x="${stairs.x - 0.5}" y="${stairs.y - 0.5}" width="${stairs.w}" height="${stairs.h}" fill="rgba(27,27,29,0.92)" stroke="#A9A9AF" stroke-width="0.4" />
+          <text x="${stairs.x + stairs.w * 0.5 - 0.5}" y="${stairs.y + stairs.h * 0.5 + 0.5}" text-anchor="middle" font-size="2.0" fill="#A9A9AF">楼梯</text>
         </g>` : '';
       sheet.innerHTML = `
         <div class="mobile-sheet__head">
@@ -1646,8 +1646,8 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
       const mate = !isPlayer && rs?.ownerType === 'roommate'
         ? (s.roommates || []).find((rm) => rm && rm.id === rs.ownerId)
         : null;
-      const stroke = isBreached ? '#ff6b57' : (isPlayer ? '#ffc75a' : (mate?.color || '#8c9aa8'));
-      const fill = isBreached ? 'rgba(255,107,87,0.22)' : (isPlayer ? 'rgba(255,199,90,0.24)' : (mate ? 'rgba(99,224,194,0.16)' : 'rgba(140,154,168,0.12)'));
+      const stroke = isBreached ? '#FF5A52' : (isPlayer ? '#E3FF1F' : (mate?.color || '#6C6C73'));
+      const fill = isBreached ? 'rgba(255,90,82,0.22)' : (isPlayer ? 'rgba(227,255,31,0.22)' : (mate ? 'rgba(94,242,214,0.16)' : 'rgba(169,169,175,0.12)'));
       const styleSig = `${fill}|${stroke}`;
       if (radarRefs.lastRoomStyle.get(room.id) !== styleSig) {
         radarRefs.lastRoomStyle.set(room.id, styleSig);
@@ -1678,8 +1678,8 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
           if (s.player?.pos) {
             const p = doc.createElementNS('http://www.w3.org/2000/svg', 'circle');
             p.setAttribute('r', '1.3');
-            p.setAttribute('fill', '#ffc75a');
-            p.setAttribute('stroke', '#12100b');
+            p.setAttribute('fill', '#E3FF1F');
+            p.setAttribute('stroke', '#0C0C0D');
             p.setAttribute('stroke-width', '0.35');
             dynEl.appendChild(p);
             radarRefs.playerDot = p;
@@ -1779,10 +1779,10 @@ export function createHud({ call, notify, openOverlay, togglePause }) {
           let name = '装置';
           let iconName = 'grid';
           let accent = '#ffc75a';
-          if (buildMode.type === 'acid') {
-            const stage = getAcidStage(buildMode.stage || 1);
+          if (isSeriesTowerType(buildMode.type)) {
+            const stage = getSeriesStage(buildMode.type, buildMode.stage || 1);
             name = stage.name;
-            iconName = stage.icon || 'acid';
+            iconName = stage.icon || buildMode.type;
             accent = stage.accent;
           } else {
             const def = getBuildDef(buildMode.type);
