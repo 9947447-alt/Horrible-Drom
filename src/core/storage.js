@@ -20,6 +20,18 @@ export const DEFAULT_SETTINGS = {
   shake: true,
 };
 
+const TUTORIAL_STATUSES = new Set(['not-started', 'in-progress', 'completed', 'skipped']);
+
+export const DEFAULT_TUTORIAL = {
+  guide: {
+    status: 'not-started',
+    stepId: null,
+    updatedAt: 0,
+  },
+  hints: {},
+  chaptersRead: [],
+};
+
 const DEFAULT_RECORDS = {
   runs: 0,
   wins: 0,
@@ -49,6 +61,44 @@ function safeParse(raw) {
   }
 }
 
+export function normalizeTutorial(raw) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const rawGuide = source.guide && typeof source.guide === 'object' && !Array.isArray(source.guide)
+    ? source.guide
+    : {};
+  const status = TUTORIAL_STATUSES.has(rawGuide.status) ? rawGuide.status : DEFAULT_TUTORIAL.guide.status;
+  const stepId = typeof rawGuide.stepId === 'string' && rawGuide.stepId.length > 0 ? rawGuide.stepId : null;
+  const rawUpdatedAt = Number(rawGuide.updatedAt);
+  const updatedAt = Number.isFinite(rawUpdatedAt) && rawUpdatedAt >= 0 ? rawUpdatedAt : 0;
+
+  const hints = {};
+  if (source.hints && typeof source.hints === 'object' && !Array.isArray(source.hints)) {
+    for (const [key, value] of Object.entries(source.hints)) {
+      if (typeof key !== 'string' || !key) continue;
+      const ts = Number(value);
+      if (Number.isFinite(ts) && ts >= 0) {
+        hints[key] = ts;
+      }
+    }
+  }
+
+  const chaptersRead = [];
+  if (Array.isArray(source.chaptersRead)) {
+    const seen = new Set();
+    for (const id of source.chaptersRead) {
+      if (typeof id !== 'string' || !id || seen.has(id)) continue;
+      seen.add(id);
+      chaptersRead.push(id);
+    }
+  }
+
+  return {
+    guide: { status, stepId, updatedAt },
+    hints,
+    chaptersRead,
+  };
+}
+
 export function loadSave() {
   let data = null;
   try {
@@ -62,12 +112,25 @@ export function loadSave() {
   records.byDifficulty = { ...clone(DEFAULT_RECORDS.byDifficulty), ...(data?.records?.byDifficulty || {}) };
   records.achievements = { ...(data?.records?.achievements || {}) };
   records.daily = { ...(data?.records?.daily || {}) };
-  return { settings, records };
+  const tutorial = normalizeTutorial(data?.tutorial);
+  return { settings, records, tutorial };
 }
 
-export function saveSave({ settings, records }) {
+export function saveSave({ settings, records, tutorial } = {}) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ settings, records, savedAt: Date.now() }));
+    let resolvedTutorial;
+    if (tutorial === undefined) {
+      const existing = safeParse(localStorage.getItem(KEY));
+      resolvedTutorial = normalizeTutorial(existing?.tutorial);
+    } else {
+      resolvedTutorial = normalizeTutorial(tutorial);
+    }
+    localStorage.setItem(KEY, JSON.stringify({
+      settings,
+      records,
+      tutorial: resolvedTutorial,
+      savedAt: Date.now(),
+    }));
   } catch {
     // 隐私模式/磁盘满：游戏仍可继续，只是不持久化。
   }
