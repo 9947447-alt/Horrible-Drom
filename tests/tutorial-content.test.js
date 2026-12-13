@@ -10,6 +10,7 @@ import {
   ROOMS,
   ROOMMATE_NAMES,
   DAMAGE_TYPES,
+  TOWER_SERIES,
   ACID_STAGES,
   SPECIAL_TOWERS,
   DEVICES,
@@ -248,8 +249,10 @@ test('步骤与全部 12 章核心注入数值与 src/content 导出严格一致
   assert.equal(ch4.paragraphs[3].inject.showerPurifySec, CONFIG.shower.purifySeconds);
 
   const ch5 = getTutorialChapter('ch05-towers');
-  assert.equal(ch5.paragraphs[0].inject.acidStageCount, ACID_STAGES.length);
-  assert.equal(ch5.paragraphs[0].inject.acidMaxTier, CONFIG.acid.maxTier);
+  assert.equal(ch5.paragraphs[0].inject.seriesCount, TOWER_SERIES.length);
+  assert.equal(ch5.paragraphs[0].inject.specialCount, SPECIAL_TOWERS.length);
+  assert.equal(ch5.paragraphs[0].inject.maxStage, CONFIG.acid.maxStage);
+  assert.equal(ch5.paragraphs[0].inject.maxTier, CONFIG.acid.maxTier);
   const dmgPara = ch5.paragraphs[ch5.paragraphs.length - 1];
   assert.equal(dmgPara.inject.damageTypeCount, Object.keys(DAMAGE_TYPES).length);
   assert.equal(dmgPara.inject.weaknessMult, WEAKNESS_MULT);
@@ -289,7 +292,8 @@ test('步骤与全部 12 章核心注入数值与 src/content 导出严格一致
   const abyssDiffPara = ch11.paragraphs.find((p) => p.refType === 'difficulty' && p.refId === 'abyss');
   assert.ok(nmDiffPara && nmDiffPara.text.includes(String(DIFFICULTIES.nightmare.secondaryAt)));
   assert.ok(abyssDiffPara && abyssDiffPara.text.includes(String(DIFFICULTIES.abyss.secondaryAt)));
-  assert.ok(abyssDiffPara.text.includes('4 分 40 秒'), '深渊次魇时间应严格以 config.js 的 280 秒（4 分 40 秒）为准');
+  assert.equal(abyssDiffPara.inject.xpMult, DIFFICULTIES.abyss.xpMult);
+  assert.ok(abyssDiffPara.text.includes('4 分 10 秒'), '深渊次魇时间应严格以 config.js 的 250 秒（4 分 10 秒）为准');
 
   const ch12 = getTutorialChapter('ch12-playbook');
   assert.equal(ch12.paragraphs[0].inject.boardingDuration, CONFIG.boarding.duration);
@@ -329,15 +333,28 @@ test('设备、反应链、炮台、梦魇、舍友流派与难度条目与源�
     assert.equal(para.inject.desc, reaction.desc);
   }
 
-  // 第 5 章：6 阶段酸系 + 4 种特化炮台严格一一对应
+  // 第 7 章：确认新版氧化主炮/络合主炮反应链组合准确
+  const detOx = reactionParas.find((p) => p.refId === 'detonation_oxidation');
+  assert.ok(detOx && detOx.inject.requiresText.includes('氧化主炮'));
+  const resPara = reactionParas.find((p) => p.refId === 'aromatic_resonance');
+  assert.ok(resPara && resPara.inject.name === '配位共振' && resPara.inject.requiresText.includes('络合主炮'));
+
+  // 第 5 章：3 条六阶段主炮进化线（18 阶段）+ 2 座特化炮台严格一一对应
   const ch5 = getTutorialChapter('ch05-towers');
   assert.deepEqual(
-    ch5.paragraphs.filter((p) => p.refType === 'acid_stage').map((p) => p.refId),
-    ACID_STAGES.map((s) => s.id),
+    ch5.paragraphs.filter((p) => p.refType === 'tower_series').map((p) => p.refId),
+    TOWER_SERIES.map((s) => s.type),
+    '第 5 章主炮系列必须与 TOWER_SERIES（acid/oxid/chelate）一一对应',
+  );
+  assert.deepEqual(
+    ch5.paragraphs.filter((p) => p.refType === 'series_stage').map((p) => p.refId),
+    TOWER_SERIES.flatMap((s) => s.stages.map((st) => `${s.type}:${st.id}`)),
+    '第 5 章全部 18 个主炮阶段必须与源码一一对应',
   );
   assert.deepEqual(
     ch5.paragraphs.filter((p) => p.refType === 'special_tower').map((p) => p.refId),
     SPECIAL_TOWERS.map((t) => t.type),
+    '第 5 章特化炮台必须与 SPECIAL_TOWERS（cryo_turret/tesla_coil）一一对应',
   );
 
   // 第 9 章：6 种梦魇严格一一对应

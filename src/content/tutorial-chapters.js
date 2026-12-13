@@ -8,8 +8,11 @@ import {
 } from './config.js';
 import {
   DAMAGE_TYPES,
+  TOWER_SERIES,
   ACID_STAGES,
   ACID_DEF,
+  OXID_DEF,
+  CHELATE_DEF,
   SPECIAL_TOWERS,
   DEVICES,
   SPECIAL_FACILITIES,
@@ -79,6 +82,8 @@ function formatDurationSpan(seconds) {
 
 function buildingTypeName(type) {
   if (type === 'acid') return ACID_DEF.name;
+  if (type === 'oxid') return OXID_DEF.name;
+  if (type === 'chelate') return CHELATE_DEF.name;
   if (type === 'door') return '气密门';
   const def = getBuildDef(type);
   return def ? def.name : String(type || '');
@@ -431,46 +436,65 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
     ],
   },
 
-  // 第 5 章：炮台系统
+  // 第 5 章：炮台系统（覆盖源码全部 3 条六阶段主炮 + 2 座特化炮台）
   {
     id: 'ch05-towers',
     order: 5,
     title: '炮台系统',
-    summary: '纵览酸系六阶段进化线、四座特化炮台、三阶研究规则与伤害属性克制倍率。',
+    summary: '纵览酸系、氧化、络合三大六阶段主炮进化线、两座特化炮台、三阶研究规则与伤害属性克制倍率。',
     icon: 'acid',
     paragraphs: [
       createParagraph({
-        heading: '酸系进化线与三阶研究',
-        template: '{acidDefName}拥有 {acidStageCount} 阶段进化线（{acidFlow}），每座塔可升至 {acidMaxTier} 级（伤害倍率 {tierMults}，每级射程 +{rangePerTier} 格、间隔缩短 {intervalPct}%）。满级后按下一阶段造价的 {unlockDiscountPct}% 梦能加对应试剂即可研究进阶，并全局解锁该阶段直接起建。',
+        heading: '三大主炮体系与特化炮台',
+        template: '炮台共分 {seriesCount} 条主炮进化线（{seriesNames}）与 {specialCount} 座特化炮台（{specialNames}）。每条主炮线均含 {maxStage} 阶段，每座塔可升至 {maxTier} 级（伤害倍率 {tierMults}，每级射程 +{rangePerTier} 格、间隔缩短 {intervalPct}%）；满级后按下一阶段造价的 {unlockDiscountPct}% 梦能加对应试剂即可研究进阶，并全局解锁该系列对应阶段直接起建。',
         inject: {
-          acidDefName: ACID_DEF.name,
-          acidStageCount: ACID_STAGES.length,
-          acidFlow: ACID_STAGES.map((s) => s.short).join(' → '),
-          acidMaxTier: CONFIG.acid.maxTier,
+          seriesCount: TOWER_SERIES.length,
+          seriesNames: TOWER_SERIES.map((s) => s.name).join(' / '),
+          specialCount: SPECIAL_TOWERS.length,
+          specialNames: SPECIAL_TOWERS.map((t) => t.name).join(' / '),
+          maxStage: CONFIG.acid.maxStage,
+          maxTier: CONFIG.acid.maxTier,
           tierMults: CONFIG.acid.tierMult.slice(1).map((m) => `${m}×`).join(' / '),
           rangePerTier: CONFIG.acid.rangePerTier,
           intervalPct: fmtPctValue(CONFIG.acid.intervalPerTier, 1),
           unlockDiscountPct: fmtPctValue(CONFIG.acid.unlockDiscount),
         },
       }),
-      ...ACID_STAGES.map((stage) => createParagraph({
-        heading: stage.name,
-        refType: 'acid_stage',
-        refId: stage.id,
-        template: '{stageName}（第 {stageNum} 阶段 · {damageTypeName}伤）：造价 {costDream} 梦能与 {costReagent} 试剂，基础伤害 {baseDamage}、攻击间隔 {baseInterval} 秒、射程 {baseRange} 格，核心特性为{mechanic}。{desc}',
-        inject: {
-          stageName: stage.name,
-          stageNum: stage.stage,
-          damageTypeName: damageTypeName(stage.damageType),
-          costDream: stage.buildCost.dream,
-          costReagent: stage.buildCost.reagent,
-          baseDamage: stage.baseDamage,
-          baseInterval: stage.baseInterval,
-          baseRange: stage.baseRange,
-          mechanic: stage.mechanic,
-          desc: stage.desc,
-        },
-      })),
+      ...TOWER_SERIES.flatMap((series) => [
+        createParagraph({
+          heading: `${series.name}总览`,
+          refType: 'tower_series',
+          refId: series.type,
+          template: '{seriesName}（{seriesLabel} · 共 {stageCount} 阶段）：定位为{positioning}，进化路线为 {stageFlow}。{desc}',
+          inject: {
+            seriesName: series.name,
+            seriesLabel: series.label,
+            stageCount: series.stages.length,
+            positioning: series.positioning,
+            stageFlow: series.stages.map((s) => s.short).join(' → '),
+            desc: series.desc,
+          },
+        }),
+        ...series.stages.map((stage) => createParagraph({
+          heading: `${series.short} · ${stage.name}`,
+          refType: 'series_stage',
+          refId: `${series.type}:${stage.id}`,
+          template: '{stageName}（{seriesName}第 {stageNum} 阶段 · {damageTypeName}伤）：造价 {costDream} 梦能与 {costReagent} 试剂，基础伤害 {baseDamage}、攻击间隔 {baseInterval} 秒、射程 {baseRange} 格，核心特性为{mechanic}。{desc}',
+          inject: {
+            stageName: stage.name,
+            seriesName: series.name,
+            stageNum: stage.stage,
+            damageTypeName: damageTypeName(stage.damageType),
+            costDream: stage.buildCost.dream,
+            costReagent: stage.buildCost.reagent,
+            baseDamage: stage.baseDamage,
+            baseInterval: stage.baseInterval,
+            baseRange: stage.baseRange,
+            mechanic: stage.mechanic,
+            desc: stage.desc,
+          },
+        })),
+      ]),
       ...SPECIAL_TOWERS.map((tower) => createParagraph({
         heading: tower.name,
         refType: 'special_tower',
@@ -569,13 +593,18 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
       })),
       createParagraph({
         heading: '实战布局原则',
-        template: '门后紧贴气密门优先落位{neutralizerName}触发{neutralBarName}，前排围绕{acidName}连接{catalystName}或{cryoName}放大爆发，后排让{teslaName}紧挨{mineName}激活{piezoName}兼顾火力与经济。',
+        template: '门后紧贴气密门优先落位{neutralizerName}触发{neutralBarName}，前排围绕{acidName}与{oxidName}共用{catalystName}同时点亮{catOxName}与{detOxName}，{chelateName}贴近{acceleratorName}激活{resonanceName}，后排让{teslaName}紧挨{mineName}激活{piezoName}兼顾火力与经济。',
         inject: {
           neutralizerName: neutralizerDef.name,
           neutralBarName: REACTION_LOOKUP.neutralization_barrier.name,
           acidName: ACID_DEF.name,
+          oxidName: OXID_DEF.name,
           catalystName: catalystDef.name,
-          cryoName: getBuildDef('cryo_turret').name,
+          catOxName: REACTION_LOOKUP.catalytic_oxidation.name,
+          detOxName: REACTION_LOOKUP.detonation_oxidation.name,
+          chelateName: CHELATE_DEF.name,
+          acceleratorName: getDeviceDef('accelerator').name,
+          resonanceName: REACTION_LOOKUP.aromatic_resonance.name,
           teslaName: getBuildDef('tesla_coil').name,
           mineName: dreamMineDef.name,
           piezoName: REACTION_LOOKUP.piezo_mining.name,
@@ -773,12 +802,13 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
         heading: def.name,
         refType: 'difficulty',
         refId: def.id,
-        template: '{name}（{sub}）：梦魇生命 {hpMult}×、梦魇伤害 {dmgMult}×、经济效率 {economyMult}×，{secondaryInfo}，参考通关率 {targetWin}。{desc}',
+        template: '{name}（{sub}）：梦魇生命 {hpMult}×、梦魇伤害 {dmgMult}×、压力经验 {xpMult}×、经济效率 {economyMult}×，{secondaryInfo}，参考通关率 {targetWin}。{desc}',
         inject: {
           name: def.name,
           sub: def.sub,
           hpMult: def.hpMult,
           dmgMult: def.dmgMult,
+          xpMult: def.xpMult ?? 1,
           economyMult: def.economyMult,
           secondaryInfo: def.secondary
             ? `双魇围楼，第 ${formatDurationSpan(def.secondaryAt)}（${def.secondaryAt} 秒）刷出第二只梦魇`
