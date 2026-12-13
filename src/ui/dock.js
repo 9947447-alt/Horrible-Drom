@@ -377,8 +377,10 @@ export function getItemPreviewRange(item, state, preferredStage = null) {
   return { value: 0, label: '' };
 }
 
-export function getPlacementPreviewInfo(item, state, preferredStage = null, tile = null) {
-  const targetTile = tile || state?.ui?.hoverTile || state?.ui?.pendingTile || null;
+export function getPlacementPreviewInfo(item, state, preferredStage = null, tile = undefined) {
+  const targetTile = tile !== undefined
+    ? tile
+    : (state?.ui?.hoverTile || state?.ui?.pendingTile || null);
   const tileSuggestions = targetTile ? getNeighborReactionSuggestions(state, targetTile) : [];
   if (!item) {
     return {
@@ -440,13 +442,15 @@ function buildCardHtml(item, state, hotkeyEnabled, selectedStage, contractActive
       <span class="build-card__top">
         <span class="build-card__icon">${icon(info.icon, '', 18)}</span>
         <span class="build-card__name">${esc(info.name)}</span>
-        ${badgeHtml}
         ${keyHtml}
       </span>
       <span class="build-card__meta">${esc(info.meta)}</span>
       <span class="build-card__foot">
         <span class="build-card__cost"${costAttr}>${info.cost && (info.cost.dream || info.cost.reagent) ? costHtml(info.cost) : `<span class="cost cost--free">${item.type === 'blind_box' ? '免费' : '—'}</span>`}</span>
-        <span class="build-card__state is-${esc(cardState.status)}"${stateAttr}>${esc(cardState.label)}</span>
+        <span class="build-card__staterow">
+          <span class="build-card__state is-${esc(cardState.status)}" data-state-code="${esc(cardState.status)}"${stateAttr}>${esc(cardState.label)}</span>
+          ${badgeHtml}
+        </span>
       </span>
     </button>`;
 }
@@ -1347,7 +1351,7 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
             <span class="mbuild-card__meta" data-mc-meta></span>
             <span class="mbuild-card__foot">
               <span class="mbuild-card__cost" data-mc-cost${contractActive ? ' data-build-cost="1"' : ''}></span>
-              <span class="mbuild-card__state" data-mc-state${contractActive ? ' data-build-state="ready"' : ''}></span>
+              <span class="mbuild-card__state" data-mc-state data-state-code="ready"${contractActive ? ' data-build-state="ready"' : ''}></span>
             </span>
           </button>`).join('');
         const nodes = Array.from(gridEl.querySelectorAll('[data-mbuild-type]'));

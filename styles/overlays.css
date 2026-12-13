@@ -1192,7 +1192,12 @@
 @media (max-width: 960px), (max-height: 620px) {
   .hd-ui .overlay { padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(8px + var(--safe-left)); }
   .hd-ui .overlay__head { padding: 12px 14px 10px; }
-  .hd-ui .overlay__body { padding: 12px 14px; gap: 8px; }
+  .hd-ui .overlay__body { padding: 12px 14px 16px; gap: 8px; }
+  .hd-ui .overlay__foot {
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--hairline-strong);
+    box-shadow: 0 -8px 16px rgba(12, 12, 13, 0.85);
+  }
   .hd-ui .overlay__foot { padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px)); }
   .hd-ui .overlay__title { font-size: 20px; }
   .hd-ui .overlay__panel { max-height: 94vh; max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom)); }
@@ -1231,7 +1236,7 @@
   .hd-ui .tut-chapter-btn {
     flex: 0 0 auto;
     width: auto;
-    min-height: 40px;
+    min-height: 44px;
     scroll-snap-align: start;
     grid-template-columns: auto auto auto auto;
     padding: 6px 9px;
@@ -1275,26 +1280,33 @@
 }
 
 @media (max-width: 640px) {
+  .hd-ui .overlay__close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .hd-ui .overlay__foot {
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
   .hd-ui .overlay__foot-inner {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
+    gap: 6px;
   }
   .hd-ui .overlay__foot-left,
   .hd-ui .overlay__foot-right {
     width: 100%;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 8px;
   }
+  .hd-ui .overlay__foot-left .btn,
   .hd-ui .overlay__foot-right .btn {
     flex: 1 1 0;
     min-width: 0;
   }
   .hd-ui .overlay__foot-hint {
-    flex: 1 0 100%;
-    order: 3;
-    text-align: center;
-    white-space: normal;
+    display: none;
   }
   .hd-ui .result-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hd-ui .result-actions {
@@ -1322,12 +1334,12 @@
   .hd-ui .help-tabs::-webkit-scrollbar { display: none; }
   .hd-ui .help-tab {
     flex: 0 0 auto;
-    min-height: 40px;
+    min-height: 44px;
     white-space: nowrap;
   }
   .hd-ui .help-chapters-btn {
     justify-content: center;
-    min-height: 40px;
+    min-height: 44px;
   }
   .hd-ui .tut-reader__foot {
     display: grid;

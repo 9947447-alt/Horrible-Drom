@@ -213,9 +213,12 @@
     padding: 6px 8px;
   }
   .hd-ui .inspector__next,
-  .hd-ui .inspector__actions .btn__cost,
   .hd-ui .mini-chip { display: none; }
   .hd-ui .inspector__actions .btn { padding: 0 7px; }
+  .hd-ui:not(.hd-reduce-motion) .hud-banner,
+  .hd-ui:not(.hd-reduce-motion) .inspector {
+    animation-name: hd-pop-in;
+  }
 
   .hd-ui .hud-mobile-hint { display: flex; bottom: 120px; }
   .hd-ui .hd-toasts { bottom: 126px; width: calc(100vw - 20px); }
@@ -332,8 +335,8 @@
   .hd-ui .menu-top { gap: 8px; }
   .hd-ui .menu-topnav { gap: 4px; flex-wrap: nowrap; }
   .hd-ui .menu-topnav .btn {
-    min-height: 40px;
-    min-width: 40px;
+    min-height: 44px;
+    min-width: 44px;
     padding: 0 10px;
   }
   .hd-ui .menu-main {
@@ -413,8 +416,8 @@
   .hd-ui .room-heading .kicker { display: none; }
   .hd-ui .room-title { font-size: 18px; }
   .hd-ui .room-diff__label { display: inline; }
-  .hd-ui .room-top .btn { min-height: 38px; }
-  .hd-ui .room-top .room-diff .btn { min-height: 30px; min-width: 0; padding: 0 10px; flex: none; }
+  .hd-ui .room-top .btn { min-height: 44px; min-width: 44px; }
+  .hd-ui .room-top .room-diff .btn { min-height: 44px; min-width: 44px; padding: 0 10px; flex: none; }
   .hd-ui .room-grid {
     flex: 1 1 0;
     min-height: 0;
@@ -429,12 +432,21 @@
     margin-top: 2px;
     padding: 4px 4px 8px;
   }
-  .hd-ui .room-card { height: auto; min-height: 116px; padding: 10px 10px 10px 12px; gap: 5px; }
+  .hd-ui .room-card { height: auto; min-height: 124px; padding: 10px 10px 12px 12px; gap: 6px; }
   .hd-ui .room-card__head { align-items: center; gap: 6px; }
   .hd-ui .room-card__num { font-size: 18px; }
   .hd-ui .room-card__name { font-size: 13px; }
   .hd-ui .room-card__sub { display: block; font-size: 12px; }
-  .hd-ui .room-card__feature { display: block; font-size: 12px; }
+  .hd-ui .room-card__feature {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 1.35;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
   .hd-ui .room-card__desc,
   .hd-ui .room-card__tags,
   .hd-ui .room-card__specs { display: none; }
@@ -471,10 +483,10 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 4px;
+    gap: 2px 4px;
     height: auto;
     min-height: 0;
-    padding: calc(6px + var(--safe-top)) calc(8px + var(--safe-right)) 6px calc(8px + var(--safe-left));
+    padding: calc(4px + var(--safe-top)) calc(8px + var(--safe-right)) 4px calc(8px + var(--safe-left));
     background:
       linear-gradient(180deg, rgba(12, 12, 13, 0.96) 0%, rgba(12, 12, 13, 0.88) 78%, rgba(12, 12, 13, 0) 100%);
   }
@@ -519,10 +531,10 @@
   .hd-ui .hud-btns [data-act="hud.settings"] { order: 5; }
   .hd-ui .hud-btns [data-act="hud.pause"] { order: 6; }
   .hd-ui .hud-top .iconbtn {
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
-    min-height: 36px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
   .hd-ui .hud-nightmares {
     order: 7;
@@ -566,9 +578,10 @@
   .hd-ui .hud-home-btn {
     order: 8;
     flex: 0 0 auto;
-    height: 38px;
-    min-height: 38px;
-    padding: 0 7px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 8px;
     font-size: 12px;
   }
   .hd-ui .hud-drawers {
@@ -578,15 +591,15 @@
     gap: 4px;
   }
   .hd-ui .hud-drawers .iconbtn {
-    width: 36px;
-    height: 38px;
-    min-width: 36px;
-    min-height: 38px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   /* 左上小地图右侧：准备阶段条与求援快报 */
   .hd-ui .hud-prep {
-    top: calc(92px + var(--safe-top));
+    top: calc(100px + var(--safe-top));
     left: calc(98px + var(--safe-left));
     right: calc(8px + var(--safe-right));
     transform: none;
@@ -601,19 +614,19 @@
   .hd-ui .hud-radio-strip {
     left: calc(98px + var(--safe-left));
     right: calc(8px + var(--safe-right));
-    top: calc(92px + var(--safe-top));
+    top: calc(100px + var(--safe-top));
   }
 
   /* 抽屉与底部触屏组件 */
   .hd-ui .hud-left,
   .hd-ui .hud-right {
-    top: calc(92px + var(--safe-top));
+    top: calc(100px + var(--safe-top));
     bottom: calc(74px + var(--safe-bottom));
     width: min(304px, calc(100vw - 24px));
     max-width: min(304px, calc(100vw - 24px));
   }
   .hd-ui .hud-left .btn,
-  .hd-ui .hud-right .btn { min-height: 40px; }
+  .hd-ui .hud-right .btn { min-height: 44px; }
 
   .hd-ui .hud-mobile-hint { display: none !important; }
   .hd-ui .dock { display: none !important; }
@@ -627,7 +640,7 @@
   }
   .hd-ui .hud-banner__hint { display: none; }
   .hd-ui .hud-banner__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
-  .hd-ui .hud-banner .btn { min-height: 36px; }
+  .hd-ui .hud-banner .btn { min-height: 44px; }
 
   .hd-ui .inspector {
     position: fixed;
@@ -651,13 +664,26 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
-  .hd-ui .inspector__actions .btn { min-height: 44px; justify-content: center; }
+  .hd-ui .inspector__actions .btn {
+    min-height: 44px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  .hd-ui .inspector__actions .btn__cost {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
   .hd-ui .inspector__close {
     position: absolute;
     top: 8px;
     right: 8px;
-    min-width: 38px;
-    min-height: 38px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .hd-ui .hud-corridor {
@@ -704,10 +730,10 @@
 
 @media (hover: none), (pointer: coarse) {
   .hd-ui .btn { min-height: 44px; }
-  .hd-ui .btn--sm { min-height: 40px; }
-  .hd-ui .btn--xs { min-height: 36px; }
-  .hd-ui .iconbtn { width: 40px; height: 40px; }
-  .hd-ui .hud-top .iconbtn { width: 36px; height: 36px; }
+  .hd-ui .btn--sm { min-height: 44px; }
+  .hd-ui .btn--xs { min-height: 44px; }
+  .hd-ui .iconbtn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .hd-ui .hud-top .iconbtn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
   .hd-ui .build-card { min-height: 64px; }
   .hd-ui .menu-hints,
   .hd-ui .pause-hints,

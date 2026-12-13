@@ -3,14 +3,20 @@
   "acknowledgedSkips": [],
   "allowedChangeTypes": [],
   "allowedPaths": [
-    "src/ui/",
-    "styles/",
-    "tests/",
+    "src/ui/dock.js",
+    "styles/hud.css",
+    "styles/responsive.css",
+    "styles/overlays.css",
+    "tests/mobile-ui-regression.test.js",
     "docs/PROJECT_STATE.md",
+    "docs/PR_CHECKLIST.md",
+    "docs/online/",
+    "docs/tutorial/",
     ".agent-guardrails/"
   ],
   "assumptions": [],
   "autoFilledFields": [
+    "evidence paths",
     "security requirements",
     "dependency requirements",
     "performance requirements",
@@ -20,7 +26,7 @@
   "continuityRequirements": [
     "Mention reuse targets and any deliberate continuity break in evidence."
   ],
-  "createdAt": "1797131403547",
+  "createdAt": "1797135796521",
   "dependencyRequirements": [
     "Mention new or upgraded packages, lockfile changes, and dependency impact explicitly."
   ],
@@ -34,15 +40,22 @@
   "expectedPublicSurfaceChanges": [],
   "expectedTestTargets": [],
   "intendedFiles": [
-    "src/ui/kit.js",
     "src/ui/dock.js",
-    "src/ui/inspector.js",
-    "src/ui/hud.js",
     "styles/hud.css",
     "styles/responsive.css",
-    "tests/build-menu-contract.test.js",
+    "styles/overlays.css",
+    "tests/mobile-ui-regression.test.js",
     "docs/PROJECT_STATE.md",
-    ".agent-guardrails/evidence/current-task.md"
+    "docs/PR_CHECKLIST.md",
+    "docs/online/ONLINE_ARCH.md",
+    "docs/tutorial/AUDIT.md",
+    "docs/tutorial/BUILD_MENU_SPEC.md",
+    "docs/tutorial/PHASE1-PROMPT.md",
+    "docs/tutorial/PHASE2-PROMPT.md",
+    "docs/tutorial/PHASE7-PROMPT.md",
+    "docs/tutorial/PHASE8-PROMPT.md",
+    ".agent-guardrails/evidence/current-task.md",
+    ".agent-guardrails/task-contract.json"
   ],
   "intendedSymbols": [],
   "nfrRequirements": [],
@@ -69,6 +82,7 @@
   "session": {
     "archaeologyNotes": [],
     "autoFilledFields": [
+      "evidence paths",
       "security requirements",
       "dependency requirements",
       "performance requirements",
@@ -77,7 +91,7 @@
     ],
     "changedFiles": [],
     "contractSource": "preset-defaults",
-    "createdAt": "1797131403547",
+    "createdAt": "1797135796521",
     "evidencePathSuggested": ".agent-guardrails/evidence/current-task.md",
     "finishCheckHints": [
       "Report the commands you actually ran: npm run check:all",
@@ -113,12 +127,12 @@
     },
     "riskSignals": [],
     "selectedFiles": [],
-    "sessionId": "rust-plan-60493-1797131403547",
-    "taskRequest": "Phase 7 建造菜单翻新（中改+保留抽屉）：统一6分类与信息层级、放置预览、拆除返还、移动端半开/全开两档与唯一元素标识契约",
+    "sessionId": "rust-plan-77730-1797135796521",
+    "taskRequest": "Phase 8 移动端 bug 收集与修复、Phase 7 遗留非重大项清理及全流程真机验收",
     "version": 1
   },
   "smallestViableChange": "",
-  "task": "Phase 7 建造菜单翻新（中改+保留抽屉）：统一6分类与信息层级、放置预览、拆除返还、移动端半开/全开两档与唯一元素标识契约",
+  "task": "Phase 8 移动端 bug 收集与修复、Phase 7 遗留非重大项清理及全流程真机验收",
   "understandingRequirements": [
     "Explain the main tradeoffs so future maintainers can follow the change."
   ],

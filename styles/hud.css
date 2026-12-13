@@ -659,12 +659,26 @@
   flex: none;
 }
 
+.hd-ui .hud-corridor__board:disabled,
+.hd-ui .hud-corridor__board.is-disabled {
+  border-color: var(--hairline-strong);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: none;
+  opacity: 0.92;
+}
+
+.hd-ui .hud-corridor__board:disabled .ico,
+.hd-ui .hud-corridor__board.is-disabled .ico {
+  color: var(--text);
+}
+
 /* ── 左右侧栏（左栏避让左上角 Canvas 小地图） ───────────────── */
 
 .hd-ui .hud-left,
 .hd-ui .hud-right {
   position: absolute;
-  bottom: 154px;
+  bottom: 168px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1495,7 +1509,7 @@
   left: 50%;
   bottom: 10px;
   transform: translateX(-50%);
-  width: min(1160px, calc(100vw - 500px));
+  width: min(1160px, calc(100vw - 440px));
   height: 154px;
   display: flex;
   flex-direction: column;
@@ -1643,9 +1657,9 @@
 
 .hd-ui .build-card {
   position: relative;
-  flex: 1 0 126px;
-  min-width: 122px;
-  max-width: 184px;
+  flex: 1 0 154px;
+  min-width: 150px;
+  max-width: 196px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1692,7 +1706,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 0 6px;
+  padding: 0 5px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-pill);
   font-family: var(--font-mono);
@@ -1729,7 +1743,7 @@
 
 .hd-ui .build-card__name {
   flex: 1;
-  min-width: 0;
+  min-width: 3.5em;
   font-size: 13px;
   font-weight: 800;
   line-height: 1.25;
@@ -1756,10 +1770,19 @@
   min-width: 0;
 }
 
+.hd-ui .build-card__staterow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
 .hd-ui .build-card__cost {
   display: flex;
   align-items: center;
   min-height: 16px;
+  min-width: 0;
 }
 
 .hd-ui .build-card__cost .costs { gap: 5px; }
@@ -1773,17 +1796,16 @@
   align-items: center;
   align-self: flex-start;
   max-width: 100%;
-  padding: 0 6px;
+  padding: 1px 6px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-pill);
   background: var(--surface-raised);
   font-size: 12px;
-  line-height: 1.35;
+  line-height: 1.25;
   font-weight: 600;
   color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .hd-ui .build-card__state.is-ready,
@@ -1816,12 +1838,12 @@
 
 /* 建造抽屉实时放置预览栏 */
 .hd-ui .dock__preview {
-  flex: 0 0 218px;
+  flex: 0 0 242px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   padding: 2px 4px 2px 10px;
   border-left: 1px solid var(--hairline);
   overflow: hidden;
@@ -1870,21 +1892,31 @@
 .hd-ui .dock__preview-stats {
   font-family: var(--font-mono);
   font-size: 12px;
+  line-height: 1.3;
   color: var(--text);
-  white-space: nowrap;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .hd-ui .dock__preview-react {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
   font-size: 12px;
+  line-height: 1.3;
   color: var(--aqua);
-  white-space: nowrap;
+  white-space: normal;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.hd-ui .dock__preview-react span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .hd-ui .dock__preview-react.is-match {
@@ -2425,6 +2457,8 @@
 .hd-ui .mbuild-sheet.is-half {
   max-height: min(30vh, 252px);
   max-height: min(30dvh, 252px);
+  gap: 4px;
+  padding: 5px 10px 8px;
 }
 
 .hd-ui .mbuild-sheet.is-full {
@@ -2433,9 +2467,23 @@
 }
 
 .hd-ui .mbuild-sheet__head {
+  flex: none;
   position: relative;
-  padding-top: 8px;
+  padding-top: 6px;
   touch-action: none;
+}
+
+.hd-ui .mbuild-sheet.is-half .mbuild-sheet__head {
+  padding-top: 5px;
+}
+
+.hd-ui .mbuild-sheet .mobile-sheet__titles small {
+  display: none;
+}
+
+.hd-ui .mbuild-sheet.is-full .mobile-sheet__titles small {
+  display: block;
+  -webkit-line-clamp: 1;
 }
 
 .hd-ui .mbuild-sheet__handle {
@@ -2460,7 +2508,12 @@
 .hd-ui .mbuild-snap-btn {
   min-width: 44px;
   min-height: 44px;
-  padding: 0 10px;
+  padding: 0 8px;
+}
+
+.hd-ui .mbuild-sheet.is-half .mobile-sheet__ico {
+  width: 28px;
+  height: 28px;
 }
 
 .hd-ui .mbuild-cont.is-on {
@@ -2471,6 +2524,7 @@
 }
 
 .hd-ui .mbuild-preview {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -2478,6 +2532,19 @@
   border: 1px solid var(--hairline);
   border-radius: var(--radius-tile);
   background: var(--ink-900);
+}
+
+.hd-ui .mbuild-sheet.is-half .mbuild-preview {
+  padding: 3px 8px;
+  gap: 2px;
+}
+
+.hd-ui .mbuild-sheet.is-half .mbuild-preview__hint {
+  display: none;
+}
+
+.hd-ui .mbuild-sheet.is-half .mbuild-preview__row:has(+ .mbuild-preview__chips) {
+  display: none;
 }
 
 .hd-ui .mbuild-preview__row {
@@ -2523,6 +2590,16 @@
   gap: 5px;
 }
 
+.hd-ui .mbuild-sheet.is-half .mbuild-preview__chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.hd-ui .mbuild-sheet.is-half .mbuild-preview__chips::-webkit-scrollbar {
+  display: none;
+}
+
 .hd-ui .mbuild-rxn__label {
   display: inline-flex;
   align-items: center;
@@ -2545,17 +2622,22 @@
   color: var(--paper-hi);
 }
 
-.hd-ui .mbuild-rxn__chip small { color: var(--rxn-accent, var(--lamp)); }
+.hd-ui .mbuild-rxn__chip small {
+  font-size: 12px;
+  color: var(--rxn-accent, var(--lamp));
+}
 
 .hd-ui .mbuild-tabs {
+  flex: none;
+  min-height: 44px;
   display: flex;
   align-items: stretch;
-  gap: 6px;
+  gap: 5px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-snap-type: inline proximity;
   scrollbar-width: none;
-  padding-bottom: 2px;
+  padding-bottom: 0;
 }
 
 .hd-ui .mbuild-tabs::-webkit-scrollbar {
@@ -2564,15 +2646,15 @@
 
 .hd-ui .mbuild-tab {
   position: relative;
-  flex: 1 0 58px;
-  min-width: 58px;
+  flex: 1 0 53px;
+  min-width: 53px;
   min-height: 44px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 4px 6px;
+  padding: 3px 2px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-tile);
   background: var(--surface-raised);
@@ -2610,6 +2692,7 @@
 .hd-ui .mbuild-tab__label { line-height: 1.1; }
 
 .hd-ui .mbuild-stages {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -2668,9 +2751,16 @@
 .hd-ui .mbuild-stage-pill.is-poor { opacity: 0.52; }
 
 .hd-ui .mbuild-grid {
+  flex: none;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
+}
+
+.hd-ui .mbuild-sheet.is-half .mbuild-card {
+  min-height: 76px;
+  padding: 5px 8px;
+  gap: 2px;
 }
 
 .hd-ui .mbuild-card {
