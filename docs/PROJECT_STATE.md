@@ -3,7 +3,7 @@
 ## 项目
 
 - 《熄灯之后：反应 / Horrible Dorm: Reaction》：零依赖浏览器端化学幻想宿舍生存塔防。
-- 本地版本：v6.1.0，原生 JS ES Modules，零第三方依赖。
+- 本地版本：v7.0.0，原生 JS ES Modules，零第三方依赖。
 - 仓库：~/Developer/Horrible-Drom-v3-p2；教程开发在独立 Worktree ~/Developer/Horrible-Drom-tutorial（feat/tutorial 分支）。
 
 ## 门禁
