@@ -543,7 +543,7 @@ export function createMockActions(state) {
       this._record('startBuild', [type, buildOptions]);
       const opts = buildOptions || {};
       let cost = null;
-      if (type === 'acid' || type === 'oxid' || type === 'chelate') {
+      if (type === 'acid' || type === 'oxid' || type === 'chelate' || type === 'alkali') {
         cost = { dream: 35, reagent: 0 };
       } else {
         const def = getBuildDef(type);
@@ -602,14 +602,15 @@ export function createMockActions(state) {
     evolveSelected() {
       this._record('evolveSelected');
       const b = state.buildings.find((entry) => entry.id === state.ui.selectedBuildingId);
-      if (!b || (b.type !== 'acid' && b.type !== 'oxid' && b.type !== 'chelate') || b.level < 3) {
+      if (!b || (b.type !== 'acid' && b.type !== 'oxid' && b.type !== 'chelate' && b.type !== 'alkali') || b.level < 3) {
         return { ok: false, error: '只有 III 级系列主炮可以研究' };
       }
       b.stage = Math.min(6, b.stage + 1);
       b.level = 1;
       if (b.type === 'acid') state.acidUnlocked = Math.max(state.acidUnlocked || 1, b.stage);
       else if (b.type === 'oxid') state.oxidUnlocked = Math.max(state.oxidUnlocked || 1, b.stage);
-      else state.chelateUnlocked = Math.max(state.chelateUnlocked || 1, b.stage);
+      else if (b.type === 'chelate') state.chelateUnlocked = Math.max(state.chelateUnlocked || 1, b.stage);
+      else state.alkaliUnlocked = Math.max(state.alkaliUnlocked || 1, b.stage);
       return { ok: true };
     },
     upgradeBed() {

@@ -92,6 +92,15 @@ export const REACTIONS = [
     effect: { pulseIntervalMult: 0.8, pulseRangeBonus: 1.2 },
     icon: 'target',
   },
+  {
+    id: 'water_detonation',
+    name: '遇水爆燃',
+    desc: '碱金属炮与中和池相邻：水源充沛，水爆伤害提高 22% 且爆炸半径扩大 0.4 格。',
+    requires: ['alkali', 'neutralizer'],
+    accent: '#72d8ff',
+    effect: { damageBonus: 0.22, aoeBonus: 0.4 },
+    icon: 'burst',
+  },
 ];
 
 export const REACTION_LOOKUP = Object.fromEntries(REACTIONS.map((r) => [r.id, r]));

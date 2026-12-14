@@ -118,6 +118,7 @@ export function initRoommateRoom(state, roommate, roomId) {
   roommate.acidUnlocked = Math.max(1, Math.floor(Number(roommate.acidUnlocked) || 1));
   roommate.oxidUnlocked = Math.max(1, Math.floor(Number(roommate.oxidUnlocked) || 1));
   roommate.chelateUnlocked = Math.max(1, Math.floor(Number(roommate.chelateUnlocked) || 1));
+  roommate.alkaliUnlocked = Math.max(1, Math.floor(Number(roommate.alkaliUnlocked) || 1));
   if (!Number.isFinite(roommate.showerReadyAt)) roommate.showerReadyAt = 0;
   if (!Number.isFinite(roommate.dream)) roommate.dream = CONFIG.startingDream;
   if (!Number.isFinite(roommate.reagent)) roommate.reagent = CONFIG.startingReagent;
@@ -195,6 +196,8 @@ function reactionAffinity(tile, buildings, type) {
     if (type === 'acid' && (b.type === 'catalyst' || b.type === 'cryo_turret' || b.type === 'prism_relay' || b.type === 'accelerator')) score += 4;
     if (type === 'oxid' && (b.type === 'catalyst' || b.type === 'prism_relay' || b.type === 'accelerator')) score += 5;
     if (type === 'chelate' && (b.type === 'accelerator' || b.type === 'condenser' || b.type === 'prism_relay')) score += 5;
+    if (type === 'alkali' && (b.type === 'neutralizer' || b.type === 'prism_relay' || b.type === 'accelerator')) score += 6;
+    if (type === 'neutralizer' && b.type === 'alkali') score += 5;
     if (type === 'cryo_turret' && (b.type === 'acid' || b.type === 'prism_relay' || b.type === 'accelerator')) score += 4;
     if (type === 'tesla_coil' && (b.type === 'dream_mine' || b.type === 'prism_relay' || b.type === 'accelerator')) score += 5;
     if (type === 'dream_mine' && b.type === 'tesla_coil') score += 6;
@@ -465,6 +468,13 @@ function pickCounterTowerType(state, roommate, towers) {
   const hasAcid = towers.some((t) => t.type === 'acid');
   const countOf = (type) => towers.filter((t) => t.type === type).length;
 
+  if (
+    (def?.id === 'formaldehyde' || def?.id === 'mercury')
+    && countOf('alkali') < 1
+    && towers.length >= 1
+  ) {
+    return 'alkali';
+  }
   if ((weak.has('electric') || (hasMine && countOf('tesla_coil') === 0)) && !resist.has('electric')) {
     if (countOf('tesla_coil') < 2) return 'tesla_coil';
   }
@@ -477,7 +487,7 @@ function pickCounterTowerType(state, roommate, towers) {
   if (countOf('chelate') === 0 && towers.length >= 2) {
     return 'chelate';
   }
-  const candidates = ['acid', 'oxid', 'chelate', 'cryo_turret', 'tesla_coil'];
+  const candidates = ['acid', 'oxid', 'chelate', 'alkali', 'cryo_turret', 'tesla_coil'];
   candidates.sort((a, b) => countOf(a) - countOf(b));
   return candidates[0];
 }
@@ -890,6 +900,7 @@ function tickRoommateCombat(state, roommate, rs, allTargets, dt) {
     aromatic: reactionIds.has('aromatic_resonance'),
     cryoBrittle: reactionIds.has('cryo_brittle'),
     piezoMining: reactionIds.has('piezo_mining'),
+    waterDetonation: reactionIds.has('water_detonation'),
   }, {
     now: state.now,
     overclockUntil: rs.overclockUntil || 0,

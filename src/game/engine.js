@@ -5,7 +5,7 @@ import { getInternals } from './internals.js';
 import { pruneFx, pushEvent } from './fx.js';
 import { getIncomeRates, getPlayerBlindBoxInfo, tickDoorRegen, tickEconomy } from './economy.js';
 import { getVentThreatReduction, tickDevices } from './devices.js';
-import { isTowerType, tickTowers } from './combat.js';
+import { isTowerType, tickPendingBombs, tickTowers } from './combat.js';
 import { tickBlindBoxes } from './blindbox.js';
 import {
   applyPressureLevels,
@@ -117,6 +117,7 @@ function tick(state, dt) {
   tickMinions(state, dt);
   tickTowers(state, dt);
   tickRoommates(state, dt);
+  tickPendingBombs(state);
   tickBlindBoxes(state);
   tickSocial(state, dt);
 
@@ -158,6 +159,7 @@ export function getPreviewStats(state) {
     activeNightmares: state.activeNightmares.filter((nightmare) => nightmare.state !== 'dead').length,
     buildCount: state.buildings.length,
     acidUnlocked: state.acidUnlocked,
+    alkaliUnlocked: state.alkaliUnlocked,
     availableAcidStages: getAvailableAcidStages(state),
     buildLimits,
     blindBoxCost: blindBoxInfo.cost,

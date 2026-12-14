@@ -13,6 +13,7 @@ import {
   ACID_DEF,
   OXID_DEF,
   CHELATE_DEF,
+  ALKALI_DEF,
   SPECIAL_TOWERS,
   DEVICES,
   SPECIAL_FACILITIES,
@@ -84,6 +85,7 @@ function buildingTypeName(type) {
   if (type === 'acid') return ACID_DEF.name;
   if (type === 'oxid') return OXID_DEF.name;
   if (type === 'chelate') return CHELATE_DEF.name;
+  if (type === 'alkali') return ALKALI_DEF.name;
   if (type === 'door') return '气密门';
   const def = getBuildDef(type);
   return def ? def.name : String(type || '');

@@ -294,7 +294,7 @@ test('走廊手动拖图后恢复自动跟随时相机平缓回位，且触控�
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const controllerSrc = readFileSync(path.join(root, 'src/app/controller.js'), 'utf8');
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '7.0.0');
+  assert.equal(pkg.version, '7.1.0');
   assert.match(controllerSrc, /GHOST_CLICK_WINDOW_MS/);
   assert.match(controllerSrc, /lostpointercapture/);
   assert.match(controllerSrc, /maxDisp/);

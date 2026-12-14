@@ -325,6 +325,9 @@ export function buildingStatParts(building) {
       `范围 ${fmtNum(stats.range, 1)}`,
       `类型 ${type.name}`,
     ];
+    if (building.type === 'alkali' && stats.aoe > 0) {
+      parts.push(`爆径 ${fmtNum(stats.aoe, 1)} 格`);
+    }
     if (stats.mechanic) parts.push(stats.mechanic);
     return parts;
   }

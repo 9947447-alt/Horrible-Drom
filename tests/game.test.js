@@ -282,7 +282,7 @@ test('只有 accelerator/atm/dream_mine 设数量上限，其余常规建筑不�
   }
 
   const limits = {};
-  for (const type of ['acid', 'oxid', 'chelate', 'cryo_turret', 'tesla_coil', 'analyzer', 'condenser', 'vent', 'catalyst', 'neutralizer']) {
+  for (const type of ['acid', 'oxid', 'chelate', 'alkali', 'cryo_turret', 'tesla_coil', 'analyzer', 'condenser', 'vent', 'catalyst', 'neutralizer']) {
     limits[type] = getBuildLimit(state, type);
   }
   for (const [type, limit] of Object.entries(limits)) {

@@ -147,7 +147,7 @@ function maybeUpgradeTowers(state, strategy) {
   if (strategy !== 'acid') {
     const allowedSpecials = new Set(
       strategy === 'mixed'
-        ? ['cryo_turret', 'tesla_coil', 'oxid', 'chelate']
+        ? ['cryo_turret', 'tesla_coil', 'oxid', 'chelate', 'alkali']
         : [strategy],
     );
     const specials = state.buildings
@@ -155,7 +155,10 @@ function maybeUpgradeTowers(state, strategy) {
       .sort((a, b) => b.level - a.level);
     for (const s of specials) {
       const cost = getUpgradeCost(s);
-      if (cost && canAfford(state, cost)) return upgradeBuilding(state, s.id);
+      if (cost) {
+        if (s.type === 'alkali' && cost.kind === 'evolve' && canAfford(state, cost)) return evolveAcid(state, s.id);
+        if (cost.kind === 'level' && canAfford(state, cost)) return upgradeBuilding(state, s.id);
+      }
     }
   }
   const econDevices = state.buildings.filter((b) => b.type === 'dream_mine' && b.level < 10);
@@ -237,7 +240,7 @@ function act(state, strategy) {
 
   // 1.5) 开局保底第 1 座真炮台 + 早期床 Lv.1->2 跃迁
   const combatTowers = state.buildings.filter((b) => (
-    ['acid', 'oxid', 'chelate', 'cryo_turret', 'tesla_coil', 'aqua_regia_cannon', 'unstable_nitro_flask'].includes(b.type)
+    ['acid', 'oxid', 'chelate', 'alkali', 'cryo_turret', 'tesla_coil', 'aqua_regia_cannon', 'unstable_nitro_flask'].includes(b.type)
   ));
   if (combatTowers.length === 0) {
     const stage = highestAcid(state);
@@ -350,21 +353,31 @@ function act(state, strategy) {
     }
   }
 
-  // 5) 特化与主炮补充（混合构建急冻/电弧/氧化/络合）
+  // 5) 特化与主炮补充（混合构建急冻/电弧/氧化/络合/碱金属）
   if (strategy !== 'acid') {
+    const hasSummoner = (state.activeNightmares || []).some((n) => n && (n.type === 'formaldehyde' || n.type === 'mercury'));
     const specialPlan = strategy === 'mixed'
-      ? [
-        { type: 'cryo_turret', limit: 1 },
-        { type: 'tesla_coil', limit: 1 },
-        { type: 'oxid', limit: 1 },
-        { type: 'chelate', limit: 1 },
-      ]
+      ? (hasSummoner
+        ? [
+          { type: 'alkali', limit: 1 },
+          { type: 'cryo_turret', limit: 1 },
+          { type: 'tesla_coil', limit: 1 },
+          { type: 'oxid', limit: 1 },
+          { type: 'chelate', limit: 1 },
+        ]
+        : [
+          { type: 'cryo_turret', limit: 1 },
+          { type: 'tesla_coil', limit: 1 },
+          { type: 'oxid', limit: 1 },
+          { type: 'chelate', limit: 1 },
+          { type: 'alkali', limit: 1 },
+        ])
       : [{ type: strategy, limit: 3 }];
     for (const plan of specialPlan) {
       if (count(state, plan.type) >= plan.limit) continue;
       const cost = getBuildCost(plan.type);
       if (canAfford(state, cost)) {
-        const range = (plan.type === 'oxid' || plan.type === 'chelate')
+        const range = (plan.type === 'oxid' || plan.type === 'chelate' || plan.type === 'alkali')
           ? 3.8
           : (getSpecialStats(plan.type, 1).range || 3);
         const tile = pickTile(state, plan.type, { maxDoor: range - 0.1 });

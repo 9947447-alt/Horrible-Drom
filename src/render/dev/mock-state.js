@@ -211,6 +211,7 @@ export function createMockState(opts = {}) {
     acidUnlocked: 6,
     oxidUnlocked: 6,
     chelateUnlocked: 6,
+    alkaliUnlocked: 6,
     buildings,
     reactions: makeReactions(buildings),
     activeNightmares,

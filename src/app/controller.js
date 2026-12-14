@@ -108,6 +108,7 @@ function makeMetaState(screen, difficulty, settings, records, preview, tutorial 
     acidUnlocked: 1,
     oxidUnlocked: 1,
     chelateUnlocked: 1,
+    alkaliUnlocked: 1,
     buildings: [],
     reactions: [],
     activeNightmares: [],

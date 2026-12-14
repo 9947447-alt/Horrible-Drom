@@ -332,6 +332,38 @@ export function createFxSystem() {
             if (v?.n?.id) pulseBoss(v.n.id, 0.28);
           }
         }
+      } else if (kind === 'bomb_blast') {
+        const blastR = Math.max(24 * s, (item.radius || 1.8) * (view.tilePx || 48));
+        if (!reduced) addShake(2.4);
+        spawnRing(pos.x, pos.y, {
+          startR: 6 * s,
+          maxR: blastR,
+          color: item.color || '#ffd15c',
+          width: 2.8 * s,
+          life: 0.42,
+        });
+        spawnRing(pos.x, pos.y, {
+          startR: 4 * s,
+          maxR: blastR * 0.72,
+          color: '#72d8ff',
+          width: 2.0 * s,
+          life: 0.30,
+        });
+        spawnBurst(pos.x, pos.y, {
+          count: reduced ? 6 : 18,
+          color: item.color || '#ffd15c',
+          speed: 145 * s,
+          size: 2.7 * s,
+          life: 0.42,
+          shape: 'streak',
+        });
+        spawnBurst(pos.x, pos.y, {
+          count: reduced ? 3 : 8,
+          color: '#8ee6ff',
+          speed: 95 * s,
+          size: 2.2 * s,
+          life: 0.32,
+        });
       } else if (kind === 'reaction') {
         if (!reduced) addShake(0.6);
         spawnRing(pos.x, pos.y, {
@@ -634,6 +666,101 @@ export function createFxSystem() {
     }
   }
 
+  function drawAlkaliBombs(ctx, env, view, s, reduced) {
+    const bombs = Array.isArray(env?.state?.bombs) ? env.state.bombs : [];
+    if (!bombs.length) return;
+    const simNow = env?.simNow ?? env?.now ?? env?.state?.now ?? 0;
+    const tilePx = view.tilePx || 48;
+
+    for (const bomb of bombs) {
+      if (!bomb || !bomb.fromWorld || !bomb.toWorld) continue;
+      const createdAt = Number(bomb.createdAt) || 0;
+      const sprayAt = Number(bomb.sprayAt) || (createdAt + 0.25);
+      const detonateAt = Number(bomb.detonateAt) || (createdAt + 0.5);
+      if (simNow > detonateAt + 0.05) continue;
+
+      const from = worldToScreen(view, bomb.fromWorld.x, bomb.fromWorld.y);
+      const to = worldToScreen(view, bomb.toWorld.x, bomb.toWorld.y);
+      const radiusPx = Math.max(18 * s, (bomb.radius || 1.6) * tilePx);
+      const accent = bomb.accent || '#ffd15c';
+      const totalDur = Math.max(0.1, detonateAt - createdAt);
+      const throwDur = Math.max(0.05, sprayAt - createdAt);
+
+      ctx.save();
+      if (simNow < sprayAt) {
+        // 0 ~ 0.25s 投掷期：抛物线飞行金属块 + 落点淡色警戒范围圈
+        const t = clamp((simNow - createdAt) / throwDur, 0, 1);
+        const arcLift = reduced ? 0 : Math.sin(t * Math.PI) * 26 * s;
+        const bx = lerp(from.x, to.x, t);
+        const by = lerp(from.y, to.y, t) - arcLift;
+
+        ctx.strokeStyle = rgba(accent, 0.36);
+        ctx.lineWidth = 1.4 * s;
+        ctx.setLineDash([5 * s, 4 * s]);
+        ctx.beginPath();
+        ctx.arc(to.x, to.y, radiusPx, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        drawGlow(ctx, accent, bx, by, 14 * s, 0.42);
+        ctx.fillStyle = accent;
+        ctx.strokeStyle = '#12151d';
+        ctx.lineWidth = Math.max(1.1, 1.3 * s);
+        ctx.beginPath();
+        ctx.arc(bx, by, 5.2 * s, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        dot(ctx, bx - 1.4 * s, by - 1.4 * s, 1.6 * s, '#ffffff');
+      } else {
+        // 0.25 ~ 0.50s 喷水蓄爆期：高压水柱浇向落点 + 快速收缩引爆圈 + 闪烁沸腾
+        const k = clamp((simNow - sprayAt) / Math.max(0.05, detonateAt - sprayAt), 0, 1);
+        const pulse = reduced ? 1 : (0.75 + 0.25 * Math.sin(k * Math.PI * 6));
+
+        ctx.fillStyle = rgba(accent, 0.08 + k * 0.14);
+        ctx.strokeStyle = rgba(accent, 0.65 + k * 0.3);
+        ctx.lineWidth = (1.6 + k * 1.4) * s;
+        ctx.beginPath();
+        ctx.arc(to.x, to.y, radiusPx, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+
+        // 收缩引爆环
+        ctx.strokeStyle = rgba('#8ee6ff', 0.85);
+        ctx.lineWidth = 1.8 * s;
+        ctx.beginPath();
+        ctx.arc(to.x, to.y, Math.max(4 * s, radiusPx * (1 - k * 0.82)), 0, TAU);
+        ctx.stroke();
+
+        // 从炮台口喷射向落点的水蓝色高压水柱
+        ctx.strokeStyle = rgba('#72d8ff', 0.88);
+        ctx.lineWidth = (2.8 - k * 0.8) * s;
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(235,252,255,0.75)';
+        ctx.lineWidth = 1.1 * s;
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+
+        // 落地沸腾金属弹
+        drawGlow(ctx, accent, to.x, to.y, (16 + k * 10) * s, 0.55 * pulse);
+        ctx.fillStyle = k > 0.7 ? '#ffffff' : accent;
+        ctx.strokeStyle = '#12151d';
+        ctx.lineWidth = 1.4 * s;
+        ctx.beginPath();
+        ctx.arc(to.x, to.y, (5.5 + k * 2) * s, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        dot(ctx, to.x + 4 * s, to.y - 3 * s, 2.1 * s, '#8ee6ff');
+      }
+      ctx.restore();
+    }
+  }
+
   // ---------------- 世界空间绘制 ----------------
 
   function drawWorld(ctx, env) {
@@ -671,6 +798,9 @@ export function createFxSystem() {
       dot(ctx, p.size * 0.25, -p.size * 0.2, p.size * 0.26, '#ffffff');
       ctx.restore();
     }
+
+    // 2.5 碱金属炸弹：投掷抛物线 -> 自动喷水 -> 0.5s 延迟引爆演出（严格只读 state.bombs）
+    drawAlkaliBombs(ctx, env, view, s, reduced);
 
     // 3. 化学爆发冲击环
     ctx.save();

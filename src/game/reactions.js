@@ -17,6 +17,7 @@ const PAIR_RULES = [
   { id: 'piezo_mining', a: 'tesla_coil', b: 'dream_mine' },
   { id: 'electrolytic_armor', a: 'repair_bot', b: 'thorns_grid' },
   { id: 'overclock_lens', a: 'prism_relay', b: 'emp_beacon' },
+  { id: 'water_detonation', a: 'alkali', b: 'neutralizer' },
 ];
 
 function pairKey(pair) {

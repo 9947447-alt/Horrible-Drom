@@ -268,7 +268,7 @@ test('v4.0 更聪明的 5 名 AI 室友：抢占互异房间（留 6 空房）�
     if (rm.doorLevel >= 2) doorUpgraded += 1;
     totalBuildings += rm.buildings.length;
     if (rm.buildings.some((b) => b.type === 'dream_mine')) hasMine = true;
-    if (rm.buildings.some((b) => ['acid', 'oxid', 'chelate', 'cryo_turret', 'tesla_coil'].includes(b.type))) {
+    if (rm.buildings.some((b) => ['acid', 'oxid', 'chelate', 'alkali', 'cryo_turret', 'tesla_coil'].includes(b.type))) {
       hasTower = true;
     }
   }

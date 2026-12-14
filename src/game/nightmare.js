@@ -31,6 +31,7 @@ const TOWER_TYPES = new Set([
   'acid',
   'oxid',
   'chelate',
+  'alkali',
   'cryo_turret',
   'tesla_coil',
   'aqua_regia_cannon',
@@ -40,7 +41,7 @@ const TOWER_TYPES = new Set([
 // 内容里没有给出的小怪基础数值，在这里做最小补充（不修改 content）。
 const MINION_BASE = {
   droplet: { hp: 52, damage: 5, interval: 1.35 },
-  specimen: { hp: 84, damage: 7.5, interval: 1.75 },
+  specimen: { hp: 84, damage: 6.0, interval: 1.75 },
 };
 
 function isTowerBuilding(building) {
@@ -962,7 +963,7 @@ export function spawnMinion(state, kind, targetRoomId, options = {}) {
     ? Math.max(40, Math.round(parent.maxHp * (kind === 'droplet' ? 0.035 : 0.055) * bonus))
     : Math.round(base.hp * scale * bonus);
   const damage = parent
-    ? Math.max(3, Math.round(parent.damage * (kind === 'droplet' ? 0.28 : 0.38) * bonus * 10) / 10)
+    ? Math.max(3, Math.round(parent.damage * (kind === 'droplet' ? 0.28 : 0.28) * bonus * 10) / 10)
     : Math.round(base.damage * scale * bonus * 10) / 10;
   const minion = {
     id: nextMinionId(state),

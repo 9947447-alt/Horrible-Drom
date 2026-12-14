@@ -17,6 +17,7 @@ function createInternals(state) {
     buildingSeq: Math.max(1, buildingCount),
     nightmareSeq: 0,
     minionSeq: 0,
+    bombSeq: 0,
     eventSeq: 0,
     fxSeq: 0,
     // v2.1 室友求援：下一次求援的 nightElapsed 阈值 / 请求与遗物 id 序号
@@ -25,6 +26,7 @@ function createInternals(state) {
     relicSeq: 0,
     // 逐实体内部计时
     towers: new Map(), // buildingId -> { cooldown, shots, burstTimer, hitCount, speedDebuffUntil, speedDebuffPct }
+    pendingBombs: [], // 碱金属炮投掷后待 0.5s 引爆的炸弹队列
     deviceTimers: new Map(), // buildingId -> cooldown
     monsters: new Map(), // nightmareId -> 见 monsterState()
     minionStates: new Map(),
@@ -102,6 +104,12 @@ export function nextMinionId(state) {
   const internals = getInternals(state);
   internals.minionSeq += 1;
   return `m-${internals.minionSeq}`;
+}
+
+export function nextBombId(state) {
+  const internals = getInternals(state);
+  internals.bombSeq += 1;
+  return `bomb-${internals.bombSeq}`;
 }
 
 export function nextEventId(state) {

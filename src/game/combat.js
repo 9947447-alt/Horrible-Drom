@@ -1,7 +1,7 @@
 // 炮台战斗：射程、攻速、范围/连锁、反应链增伤、过热、取款机/索氏提取、特殊炮台机制。
 
-import { getBuildingStats, getDeviceStats, getSpecialFacilityStats } from '../content/index.js';
-import { getInternals, monsterState, random, towerState } from './internals.js';
+import { CONFIG, FLOORPLAN, getBuildingStats, getDeviceStats, getSpecialFacilityStats } from '../content/index.js';
+import { getInternals, monsterState, nextBombId, random, towerState } from './internals.js';
 import {
   getTargetWorldPos,
   inDoorRangeForRoom,
@@ -17,6 +17,7 @@ const TOWER_TYPES = new Set([
   'acid',
   'oxid',
   'chelate',
+  'alkali',
   'cryo_turret',
   'tesla_coil',
   'aqua_regia_cannon',
@@ -94,6 +95,7 @@ export function computeTowerContextsForRoom(roomId, buildings, reactionFlags = {
   const accelerators = buildings.filter((b) => b.type === 'accelerator' && !(b.disabledUntil > now));
   const catalysts = buildings.filter((b) => b.type === 'catalyst' && !(b.disabledUntil > now));
   const condensers = buildings.filter((b) => b.type === 'condenser' && !(b.disabledUntil > now));
+  const neutralizers = buildings.filter((b) => b.type === 'neutralizer' && !(b.disabledUntil > now));
   const relays = buildings.filter((b) => b.type === 'prism_relay' && !(b.disabledUntil > now));
   const kekules = buildings.filter((b) => b.type === 'kekule_prism' && !(b.disabledUntil > now));
   const leakyThermos = buildings.filter((b) => b.type === 'leaky_thermos');
@@ -108,6 +110,7 @@ export function computeTowerContextsForRoom(roomId, buildings, reactionFlags = {
   const aromatic = Boolean(reactionFlags.aromatic);
   const cryoBrittle = Boolean(reactionFlags.cryoBrittle);
   const piezoMining = Boolean(reactionFlags.piezoMining);
+  const waterDetonation = Boolean(reactionFlags.waterDetonation);
   const roomOverclock = (extra.overclockUntil || 0) > now;
 
   for (const building of buildings) {
@@ -255,6 +258,20 @@ export function computeTowerContextsForRoom(roomId, buildings, reactionFlags = {
       }
     }
 
+    // 遇水爆燃：碱金属炮与中和池相邻，伤害 +22%，爆炸范围 +0.4 格
+    if (building.type === 'alkali' && waterDetonation) {
+      for (const neutralizer of neutralizers) {
+        const nStats = getDeviceStats('neutralizer', neutralizer.level);
+        const distance = Math.hypot(
+          building.tile.x - neutralizer.tile.x,
+          building.tile.y - neutralizer.tile.y,
+        );
+        if (distance > Math.max(1.42, nStats.range) + 1e-9) continue;
+        context.damageMult += 0.22 * kekuleBoost;
+        context.aoe += 0.4;
+      }
+    }
+
     context.effectiveRange = (Number(stats.range) || 0) + context.rangeBonus;
     if (roomId) {
       context.inRange =
@@ -276,6 +293,7 @@ export function getTowerContexts(state) {
     aromatic: hasReaction(state, 'aromatic_resonance'),
     cryoBrittle: hasReaction(state, 'cryo_brittle'),
     piezoMining: hasReaction(state, 'piezo_mining'),
+    waterDetonation: hasReaction(state, 'water_detonation'),
   }, {
     now: state.now,
     overclockUntil: internals.player.overclockUntil || 0,
@@ -403,9 +421,196 @@ export function applyAcidHitEffects(state, building, context, nightmare, dealt) 
   }
 }
 
+function launchAlkaliBomb(state, building, context, primary, options = {}) {
+  const {
+    damageScale = 1,
+    flatBonus = 0,
+    silent = false,
+    suppressEvents = false,
+    atmOptions = {},
+    roomId = state.player?.roomId,
+  } = options;
+  const sourceStats = context.stats;
+  const effects = sourceStats.effects || {};
+  const damageType = sourceStats.damageType || 'heat';
+  const amount = sourceStats.damage * context.damageMult * damageScale + flatBonus;
+
+  const fromWorld = roomId && building?.tile
+    ? localToWorld(roomId, building.tile)
+    : getTargetWorldPos(primary.ref);
+  const basePos = getTargetWorldPos(primary.ref);
+  let tx = basePos.x;
+  let ty = basePos.y;
+  if (
+    primary.kind === 'nightmare'
+    && primary.ref.state !== 'attack'
+    && primary.ref.facing
+    && (primary.ref.moveSpeed || 0) > 0
+  ) {
+    const lead = Math.min(1.0, (primary.ref.moveSpeed || 0) * 0.22);
+    const fx = Number(primary.ref.facing.x) || 0;
+    const fy = Number(primary.ref.facing.y) || 0;
+    const fLen = Math.hypot(fx, fy);
+    if (fLen > 1e-6) {
+      tx += (fx / fLen) * lead;
+      ty += (fy / fLen) * lead;
+    }
+  }
+  const toWorld = {
+    x: Math.max(0.5, Math.min((FLOORPLAN.width || 68) - 0.5, tx)),
+    y: Math.max(0.5, Math.min((FLOORPLAN.height || 46) - 0.5, ty)),
+  };
+
+  const delay = effects.bombDelay ?? 0.5;
+  const sprayOffset = effects.sprayAt ?? 0.25;
+  const sprayAt = state.now + sprayOffset;
+  const detonateAt = state.now + delay;
+  const radius = Math.max(1.2, context.aoe || sourceStats.aoe || 1.6);
+  const accent = sourceStats.accent || '#ffd15c';
+  const stage = building.stage || 1;
+  const id = nextBombId(state);
+
+  if (!Array.isArray(state.bombs)) state.bombs = [];
+  state.bombs.push({
+    id,
+    roomId,
+    tile: building?.tile ? { x: building.tile.x, y: building.tile.y } : null,
+    fromWorld: { x: fromWorld.x, y: fromWorld.y },
+    toWorld,
+    radius,
+    stage,
+    accent,
+    damageType,
+    createdAt: state.now,
+    sprayAt,
+    detonateAt,
+  });
+
+  const internals = getInternals(state);
+  internals.pendingBombs.push({
+    id,
+    building,
+    roomId,
+    toWorld,
+    radius,
+    amount,
+    damageType,
+    minionMult: effects.minionMult || 2.0,
+    splashRatio: effects.splashRatio ?? 1.0,
+    burnPct: effects.burn || 0,
+    sunderPct: effects.sunder || 0,
+    extraElectricDamage: context.electric ? context.extraElectricDamage * damageScale : 0,
+    stunChance: context.stunChance || 0,
+    silent,
+    suppressEvents,
+    atmOptions,
+    detonateAt,
+    accent,
+    stage,
+  });
+}
+
+export function tickPendingBombs(state) {
+  if (!state) return;
+  const internals = getInternals(state);
+  if (!Array.isArray(internals.pendingBombs) || internals.pendingBombs.length === 0) return;
+
+  const ready = [];
+  const remaining = [];
+  for (const bomb of internals.pendingBombs) {
+    if (state.now >= bomb.detonateAt) ready.push(bomb);
+    else remaining.push(bomb);
+  }
+  if (ready.length === 0) return;
+  internals.pendingBombs = remaining;
+
+  const hitRadius = CONFIG.boarding?.nightmareCollisionRadius ?? 0.5;
+  const readyIds = new Set(ready.map((b) => b.id));
+  if (Array.isArray(state.bombs) && state.bombs.length > 0) {
+    state.bombs = state.bombs.filter((b) => b && !readyIds.has(b.id));
+  }
+
+  for (const bomb of ready) {
+    const reach = bomb.radius + hitRadius + 1e-9;
+    let totalDealt = 0;
+
+    for (const nightmare of state.activeNightmares || []) {
+      if (!nightmare || nightmare.state === 'dead') continue;
+      const stealthed = nightmare.statuses && nightmare.statuses.stealthUntil > state.now;
+      if (stealthed && !(nightmare.revealUntil > state.now)) continue;
+      const pos = getTargetWorldPos(nightmare);
+      if (Math.hypot(pos.x - bomb.toWorld.x, pos.y - bomb.toWorld.y) > reach) continue;
+
+      const dealt = hitTarget(
+        state,
+        { kind: 'nightmare', ref: nightmare },
+        bomb.amount * bomb.splashRatio,
+        bomb.damageType,
+        bomb.building,
+        bomb.silent,
+        bomb.atmOptions,
+      );
+      totalDealt += dealt;
+      if (nightmare.state !== 'dead') {
+        if (bomb.burnPct > 0) applyBurnToNightmare(state, nightmare, dealt, bomb.burnPct);
+        if (bomb.sunderPct > 0) {
+          const ns = monsterState(state, nightmare.id);
+          ns.sunderUntil = Math.max(ns.sunderUntil || 0, state.now + 4);
+          ns.sunderPct = Math.max(ns.sunderPct || 0, bomb.sunderPct);
+        }
+        if (bomb.extraElectricDamage > 0) {
+          hitTarget(state, { kind: 'nightmare', ref: nightmare }, bomb.extraElectricDamage, 'electric', bomb.building, true, bomb.atmOptions);
+        }
+        if (bomb.stunChance > 0 && random(state) < bomb.stunChance) {
+          nightmare.statuses.stunUntil = Math.max(nightmare.statuses.stunUntil || 0, state.now + 0.8);
+        }
+      }
+    }
+
+    for (const minion of state.minions || []) {
+      if (!minion || !minion.alive) continue;
+      const pos = getTargetWorldPos(minion);
+      if (Math.hypot(pos.x - bomb.toWorld.x, pos.y - bomb.toWorld.y) > reach) continue;
+
+      const dealt = hitTarget(
+        state,
+        { kind: 'minion', ref: minion },
+        bomb.amount * bomb.splashRatio * bomb.minionMult,
+        bomb.damageType,
+        bomb.building,
+        bomb.silent,
+        bomb.atmOptions,
+      );
+      totalDealt += dealt;
+    }
+
+    pushFx(state, {
+      kind: 'bomb_blast',
+      space: 'world',
+      x: bomb.toWorld.x,
+      y: bomb.toWorld.y,
+      radius: bomb.radius,
+      color: bomb.accent,
+      text: '',
+      ttl: 0.45,
+    });
+
+    if (!bomb.suppressEvents && totalDealt > 0) {
+      if (state.now - internals.lastGhostHitEventAt >= 0.6) {
+        internals.lastGhostHitEventAt = state.now;
+        pushEvent(state, `碱金属炸弹水爆命中目标，造成 ${Math.round(totalDealt)} 点范围伤害。`, 'ghost_hit');
+      }
+    }
+  }
+}
+
 export function fireTowerShot(state, building, context, tower, targets, options = {}) {
   const primary = targets[0];
   if (!primary) return;
+  if (building.type === 'alkali') {
+    launchAlkaliBomb(state, building, context, primary, options);
+    return;
+  }
   const {
     damageScale = 1,
     flatBonus = 0,

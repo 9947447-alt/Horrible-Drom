@@ -12,7 +12,7 @@ export {
 } from './floorplan.js';
 export {
   DAMAGE_TYPES, ACID_STAGES, ACID_LOOKUP, ACID_DEF,
-  OXID_STAGES, CHELATE_STAGES, OXID_DEF, CHELATE_DEF,
+  OXID_STAGES, CHELATE_STAGES, ALKALI_STAGES, OXID_DEF, CHELATE_DEF, ALKALI_DEF,
   TOWER_SERIES, SERIES_TOWER_TYPES, TOWER_SERIES_LOOKUP,
   isSeriesTowerType, getSeriesMeta, getSeriesStages, getSeriesStage,
   getSeriesBuildCost, getSeriesStats, getSeriesUpgradeCost,

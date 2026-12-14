@@ -318,6 +318,7 @@ export function evolveAcid(state, id) {
     acidUnlocked: state.acidUnlocked,
     oxidUnlocked: state.oxidUnlocked,
     chelateUnlocked: state.chelateUnlocked,
+    alkaliUnlocked: state.alkaliUnlocked,
     seriesUnlocked: unlocked,
   };
 }

@@ -153,7 +153,7 @@ function countPlayerEconomyDevices(state) {
 }
 
 function isTurretBuildType(type) {
-  return type === 'acid' || type === 'oxid' || type === 'chelate' || type === 'cryo_turret' || type === 'tesla_coil';
+  return type === 'acid' || type === 'oxid' || type === 'chelate' || type === 'alkali' || type === 'cryo_turret' || type === 'tesla_coil';
 }
 
 function isEndedState(state) {

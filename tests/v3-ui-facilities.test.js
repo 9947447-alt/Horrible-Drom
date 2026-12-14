@@ -97,8 +97,9 @@ test('建造抽屉目录与费用严格从 src/content/towers.js 读取，无硬
   state.acidUnlocked = 4;
   state.oxidUnlocked = 4;
   state.chelateUnlocked = 4;
+  state.alkaliUnlocked = 4;
 
-  // 三大炮台系列各阶段名称、费用与阶段解析一致
+  // 四大炮台系列各阶段名称、费用与阶段解析一致
   for (const series of TOWER_SERIES) {
     const item = towers.find((entry) => entry.type === series.type);
     assert.ok(item, `建造目录缺少系列炮台 ${series.type}`);

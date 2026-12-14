@@ -487,6 +487,7 @@ function previewHtml(item, state, selectedStage, tile = null) {
     const acidLv = getSeriesUnlocked(state, 'acid');
     const oxidLv = getSeriesUnlocked(state, 'oxid');
     const chelateLv = getSeriesUnlocked(state, 'chelate');
+    const alkaliLv = getSeriesUnlocked(state, 'alkali');
     const count = ((state && state.buildings) || []).length;
     const reactions = ((state && state.reactions) || []).length;
     return `
@@ -494,7 +495,7 @@ function previewHtml(item, state, selectedStage, tile = null) {
         <span class="dock__preview-kicker">放置预览 · 实验台</span>
         <span class="dock__preview-badge">反应 ${reactions}/${REACTIONS.length}</span>
       </div>
-      <p class="dock__preview-stats">酸 ${roman(acidLv)} / 氧 ${roman(oxidLv)} / 络 ${roman(chelateLv)} · 已部署 ${count} 座</p>
+      <p class="dock__preview-stats">酸 ${roman(acidLv)} / 氧 ${roman(oxidLv)} / 络 ${roman(chelateLv)} / 碱 ${roman(alkaliLv)} · 已部署 ${count} 座</p>
       <p class="dock__preview-react">点卡进入放置 · 悬停空格查看射程与反应链</p>`;
   }
   const { info, range, matchingReactions, potentialReactions, tile: activeTile } = preview;
@@ -570,8 +571,8 @@ export function createDock({ onBuild, onCancel, onBuildBlocked, notify, getState
   let state = null;
   let popOpen = false;
   let popSeries = 'acid';
-  const selectedStageBySeries = { acid: null, oxid: null, chelate: null };
-  const lastShownStageBySeries = { acid: 1, oxid: 1, chelate: 1 };
+  const selectedStageBySeries = { acid: null, oxid: null, chelate: null, alkali: null };
+  const lastShownStageBySeries = { acid: 1, oxid: 1, chelate: 1, alkali: 1 };
   let hoveredType = null;
   let builtCategory = '';
   let lastPopStructKey = '';
@@ -672,6 +673,7 @@ export function createDock({ onBuild, onCancel, onBuildBlocked, notify, getState
       getSeriesUnlocked(s, 'acid'),
       getSeriesUnlocked(s, 'oxid'),
       getSeriesUnlocked(s, 'chelate'),
+      getSeriesUnlocked(s, 'alkali'),
       ((s && s.buildings) || []).length,
       ((s && s.reactions) || []).length,
       item ? countBuildings(s, item.type) : 0,
@@ -1050,9 +1052,11 @@ export function createDock({ onBuild, onCancel, onBuildBlocked, notify, getState
       selectedStageBySeries.acid = null;
       selectedStageBySeries.oxid = null;
       selectedStageBySeries.chelate = null;
+      selectedStageBySeries.alkali = null;
       lastShownStageBySeries.acid = 1;
       lastShownStageBySeries.oxid = 1;
       lastShownStageBySeries.chelate = 1;
+      lastShownStageBySeries.alkali = 1;
       popSeries = 'acid';
       if (popOpen) closePopover();
       if (category !== 'tower') setCategory('tower');
@@ -1167,7 +1171,7 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
   let sheetSnap = 'half';
   let activeSub = 'tower';
   let activeSeries = 'acid';
-  const selectedStageBySeries = { acid: null, oxid: null, chelate: null };
+  const selectedStageBySeries = { acid: null, oxid: null, chelate: null, alkali: null };
   let armOpen = false;
   let state = null;
   let lastRunKey = '';
@@ -1595,6 +1599,7 @@ export function createMobileBuildSheet({ onBuild, onBuildAt, onToggleContinuous,
       selectedStageBySeries.acid = null;
       selectedStageBySeries.oxid = null;
       selectedStageBySeries.chelate = null;
+      selectedStageBySeries.alkali = null;
       armOpen = false;
       setSnap('half');
     }

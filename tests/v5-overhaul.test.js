@@ -404,9 +404,12 @@ test('v5.0 盲盒可开出特殊设施/常规装置/即时奖励，含动态倍�
       if (spawned.type === 'chelate') {
         assert.ok(sim.chelateUnlocked >= (spawned.stage || 1), '盲盒开出络合炮台应同步更新 chelateUnlocked');
       }
+      if (spawned.type === 'alkali') {
+        assert.ok(sim.alkaliUnlocked >= (spawned.stage || 1), '盲盒开出碱金属炮台应同步更新 alkaliUnlocked');
+      }
     }
   }
-  for (const expectedTower of ['acid', 'oxid', 'chelate', 'cryo_turret', 'tesla_coil']) {
+  for (const expectedTower of ['acid', 'oxid', 'chelate', 'alkali', 'cryo_turret', 'tesla_coil']) {
     assert.equal(boxTowerTypes.has(expectedTower), true, `盲盒全池应能开出 ${expectedTower}`);
   }
 

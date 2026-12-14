@@ -646,6 +646,9 @@ function drawBuilding(ctx, b, env, room, opts = {}) {
     case 'chelate':
       drawChelateTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, opts.ownerDead);
       break;
+    case 'alkali':
+      drawAlkaliTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, opts.ownerDead);
+      break;
     case 'cryo_turret':
       drawCryoTopDown(ctx, b, env, room, p, s, seed, now, reduced, opts.ownerDead);
       break;
@@ -925,6 +928,59 @@ function drawChelateTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent,
     dot(ctx, len, sign * 1.8 * s, 1.5 * s, accent);
   }
   dot(ctx, len + 2 * s, 0, 2.0 * s, '#ffffff');
+  ctx.restore();
+}
+
+function drawAlkaliTopDown(ctx, b, env, room, p, s, seed, now, reduced, accent, ownerDead = false) {
+  const stage = clamp(b.stage || 1, 1, 6);
+  const stats = safeStats(b);
+  const view = getView(env);
+  const aim = resolveAimAngle(env, view, room, b, p, stats?.range || 4.0, ownerDead);
+
+  drawGlow(ctx, accent, p.x, p.y, (14 + stage * 1.0) * s, reduced ? 0.28 : 0.36);
+  // 厚实圆角底座 + 侧置水蓝色喷水贮水罐
+  sketchCircle(ctx, p.x, p.y, (10.2 + stage * 0.45) * s, {
+    fill: rgba(darken(accent, 0.62), 0.9),
+    color: accent,
+    lineWidth: Math.max(1.2, 1.5 * s),
+    seed,
+    amp: 0.5,
+    now,
+    reducedMotion: reduced,
+  });
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(aim);
+  // 侧置喷水罐与细管
+  sketchRect(ctx, -6.5 * s, 5.2 * s, 9.5 * s, 4.2 * s, {
+    fill: '#1b3b4e',
+    color: '#72d8ff',
+    lineWidth: 1.1 * s,
+    reducedMotion: true,
+  });
+  sketchLine(ctx, 3 * s, 7.2 * s, 12.5 * s, 2.6 * s, {
+    color: '#72d8ff',
+    lineWidth: 1.2 * s,
+    reducedMotion: true,
+  });
+  // 短粗投掷炮筒
+  const barrelLen = (12.5 + stage * 0.9) * s;
+  const barrelW = (6.4 + (stage >= 4 ? 1.2 : 0)) * s;
+  sketchRect(ctx, 0.5 * s, -barrelW * 0.5, barrelLen, barrelW, {
+    fill: '#262b36',
+    color: '#f3e7cf',
+    lineWidth: Math.max(1.1, 1.35 * s),
+    reducedMotion: true,
+  });
+  // 弹舱内部发光碱金属块
+  sketchCircle(ctx, 1.5 * s, 0, 3.6 * s, {
+    fill: accent,
+    color: '#141820',
+    lineWidth: 1 * s,
+    reducedMotion: true,
+  });
+  dot(ctx, barrelLen + 1.2 * s, 0, Math.max(1.8, 2.3 * s), '#72d8ff');
   ctx.restore();
 }
 

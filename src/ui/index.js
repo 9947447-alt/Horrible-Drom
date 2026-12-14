@@ -91,7 +91,7 @@ function criticalKey(state) {
     uiState.continuousBuild ? 1 : 0,
     uiState.inputMode || '',
     uiState.selectedBuildingId || '',
-    state.acidUnlocked, state.oxidUnlocked, state.chelateUnlocked, state.difficulty, state.roomId,
+    state.acidUnlocked, state.oxidUnlocked, state.chelateUnlocked, state.alkaliUnlocked, state.difficulty, state.roomId,
     state.result ? `${state.result.outcome || ''}${state.result.grade || ''}` : '',
   ].join('|');
 }
