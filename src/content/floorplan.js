@@ -1,4 +1,6 @@
-// v4.0 68×46 四翼多环连通楼层平面图：将 12 间大宿舍、四翼环廊、维修暗道、中庭柱廊与中央楼梯间统一到一张 2D 网格。
+// 84×58 多环复杂连通楼层平面图：
+// 20 间大宿舍（外环分散 + 中庭岛室 + 包夹夹道嵌套 + 真门中门嵌套）、
+// 中央楼梯出生点、东西南北 4 处梦魇回血点与多环走廊统一到一张 2D 网格。
 // 整数格 (gx, gy) 的格中心即世界坐标 { x: gx, y: gy }；零 DOM、零随机依赖。
 
 import { ROOMS, ROOM_LOOKUP, getRoom } from './rooms.js';
@@ -8,6 +10,7 @@ export const TILE_TYPES = Object.freeze({
   WALL: 'wall',
   CORRIDOR: 'corridor',
   STAIRS: 'stairs',
+  HEAL_NODE: 'heal_node',
   DOOR: 'door',
   FLOOR: 'floor',
   BED: 'bed',
@@ -15,81 +18,90 @@ export const TILE_TYPES = Object.freeze({
   PARTITION: 'partition',
 });
 
-const FLOOR_WIDTH = 68;
-const FLOOR_HEIGHT = 46;
+const FLOOR_WIDTH = 84;
+const FLOOR_HEIGHT = 58;
+
+const HEAL_NODES = [
+  { id: 'north', direction: '北', name: '北回血点', x: 40, y: 1, w: 4, h: 3, spawn: { x: 42, y: 2 } },
+  { id: 'south', direction: '南', name: '南回血点', x: 40, y: 54, w: 4, h: 3, spawn: { x: 42, y: 55 } },
+  { id: 'west', direction: '西', name: '西回血点', x: 1, y: 27, w: 3, h: 4, spawn: { x: 2, y: 28 } },
+  { id: 'east', direction: '东', name: '东回血点', x: 80, y: 27, w: 3, h: 4, spawn: { x: 81, y: 28 } },
+];
 
 const CORRIDOR_RECTS = [
   // 北主环廊与南主环廊
-  { x: 2, y: 11, w: 64, h: 2 },
-  { x: 2, y: 33, w: 64, h: 2 },
-  // 最西外环廊 & 中西纵脊
-  { x: 2, y: 11, w: 2, h: 24 },
-  { x: 17, y: 11, w: 2, h: 24 },
-  // 中轴南北脊廊
-  { x: 33, y: 11, w: 2, h: 9 },
-  { x: 33, y: 26, w: 2, h: 9 },
-  // 中东纵脊 & 最东外环廊
-  { x: 49, y: 11, w: 2, h: 24 },
-  { x: 64, y: 11, w: 2, h: 24 },
-  // 中庭南北环桥
-  { x: 17, y: 18, w: 34, h: 2 },
-  { x: 17, y: 26, w: 34, h: 2 },
-  // 中庭东西侧翼通道（绕楼梯间）
-  { x: 24, y: 20, w: 6, h: 6 },
-  { x: 38, y: 20, w: 6, h: 6 },
-  { x: 30, y: 20, w: 8, h: 1 },
-  { x: 30, y: 25, w: 8, h: 1 },
-  // 东西翼检修暗道（穿过 308/309 与 310/311 之间）
-  { x: 2, y: 22, w: 22, h: 2 },
-  { x: 44, y: 22, w: 22, h: 2 },
+  { x: 4, y: 10, w: 76, h: 2 },
+  { x: 4, y: 46, w: 76, h: 2 },
+  // 中央上横廊与中央下横廊
+  { x: 4, y: 25, w: 76, h: 2 },
+  { x: 4, y: 31, w: 76, h: 2 },
+  // 西外环纵廊、中西纵脊、中东纵脊、东外环纵廊
+  { x: 4, y: 10, w: 2, h: 38 },
+  { x: 24, y: 10, w: 2, h: 38 },
+  { x: 58, y: 10, w: 2, h: 38 },
+  { x: 78, y: 10, w: 2, h: 38 },
+  // 中轴南北脊廊（直通南北回血点与中央大厅）
+  { x: 41, y: 4, w: 2, h: 23 },
+  { x: 41, y: 31, w: 2, h: 23 },
+  // 中庭东西侧翼大厅（绕楼梯间）
+  { x: 31, y: 27, w: 7, h: 4 },
+  { x: 46, y: 27, w: 7, h: 4 },
+  // 东西中轴横贯走廊（直通东西回血点）
+  { x: 4, y: 28, w: 27, h: 2 },
+  { x: 53, y: 28, w: 27, h: 2 },
+  // 嵌套型 A（包夹夹道）公共玄关走廊：313/314 与 315/316
+  { x: 60, y: 18, w: 4, h: 2 },
+  { x: 20, y: 38, w: 4, h: 2 },
 ];
 
 const PILLARS = [
-  { x: 27, y: 20 },
-  { x: 40, y: 20 },
-  { x: 27, y: 25 },
-  { x: 40, y: 25 },
+  { x: 34, y: 27 },
+  { x: 49, y: 27 },
+  { x: 34, y: 30 },
+  { x: 49, y: 30 },
 ];
 
 const UTILITY_SHAFTS = [
-  { x: 20, y: 14, w: 12, h: 3, label: '北西管井 / 冷媒泵组', kind: 'chillers' },
-  { x: 36, y: 14, w: 12, h: 3, label: '北东排风 / 化学滤芯井', kind: 'vents' },
-  { x: 20, y: 29, w: 12, h: 3, label: '南西蓄水 / 应急水箱', kind: 'tanks' },
-  { x: 36, y: 29, w: 12, h: 3, label: '南东配电 / 高压母线', kind: 'power' },
+  { x: 18, y: 3, w: 6, h: 5, label: '北西冷媒井', kind: 'chillers' },
+  { x: 60, y: 3, w: 6, h: 5, label: '北东排风井', kind: 'vents' },
+  { x: 18, y: 50, w: 6, h: 5, label: '南西蓄水井', kind: 'tanks' },
+  { x: 60, y: 50, w: 6, h: 5, label: '南东母线井', kind: 'power' },
 ];
 
 const CORRIDOR_LIGHTS = [
-  { x: 8, y: 11.5, seed: 11 },
-  { x: 23, y: 11.5, seed: 17 },
-  { x: 39, y: 11.5, seed: 23 },
-  { x: 56, y: 11.5, seed: 29 },
-  { x: 8, y: 33.5, seed: 37 },
-  { x: 23, y: 33.5, seed: 41 },
-  { x: 39, y: 33.5, seed: 43 },
-  { x: 56, y: 33.5, seed: 47 },
-  { x: 17.5, y: 17, seed: 53 },
-  { x: 17.5, y: 28, seed: 59 },
-  { x: 49.5, y: 17, seed: 61 },
-  { x: 49.5, y: 28, seed: 67 },
-  { x: 2.5, y: 22.5, seed: 71 },
-  { x: 64.5, y: 22.5, seed: 73 },
-  { x: 26.5, y: 22.5, seed: 79 },
-  { x: 40.5, y: 22.5, seed: 83 },
+  { x: 12, y: 10.5, seed: 11 },
+  { x: 29, y: 10.5, seed: 17 },
+  { x: 54, y: 10.5, seed: 23 },
+  { x: 71, y: 10.5, seed: 29 },
+  { x: 12, y: 46.5, seed: 37 },
+  { x: 29, y: 46.5, seed: 41 },
+  { x: 54, y: 46.5, seed: 43 },
+  { x: 71, y: 46.5, seed: 47 },
+  { x: 24.5, y: 18, seed: 53 },
+  { x: 24.5, y: 39, seed: 59 },
+  { x: 58.5, y: 18, seed: 61 },
+  { x: 58.5, y: 39, seed: 67 },
+  { x: 41.5, y: 7, seed: 71 },
+  { x: 41.5, y: 50, seed: 73 },
+  { x: 14, y: 28.5, seed: 79 },
+  { x: 69, y: 28.5, seed: 83 },
+  { x: 35, y: 25.5, seed: 89 },
+  { x: 49, y: 31.5, seed: 97 },
 ];
 
 const CORRIDOR_LABELS = [
-  { text: '北翼走廊 · 西段', x: 10, y: 11.5 },
-  { text: '北翼走廊 · 中段', x: 33.5, y: 11.5 },
-  { text: '北翼走廊 · 东段', x: 56, y: 11.5 },
-  { text: '南翼走廊 · 西段', x: 10, y: 33.5 },
-  { text: '南翼走廊 · 中段', x: 33.5, y: 33.5 },
-  { text: '南翼走廊 · 东段', x: 56, y: 33.5 },
-  { text: '西外环廊', x: 2.5, y: 16 },
-  { text: '东外环廊', x: 64.5, y: 16 },
-  { text: '西检修道', x: 10.5, y: 22.5 },
-  { text: '东检修道', x: 56.5, y: 22.5 },
-  { text: '中庭北桥', x: 33.5, y: 18.5 },
-  { text: '中庭南桥', x: 33.5, y: 26.5 },
+  { text: '北翼主廊 · 西段', x: 14, y: 10.5 },
+  { text: '北翼主廊 · 东段', x: 69, y: 10.5 },
+  { text: '南翼主廊 · 西段', x: 14, y: 46.5 },
+  { text: '南翼主廊 · 东段', x: 69, y: 46.5 },
+  { text: '西中横廊', x: 15, y: 28.5 },
+  { text: '东中横廊', x: 68, y: 28.5 },
+  { text: '中庭上桥', x: 41.5, y: 25.5 },
+  { text: '中庭下桥', x: 41.5, y: 31.5 },
+  { text: '西外环廊', x: 4.5, y: 18 },
+  { text: '东外环廊', x: 78.5, y: 18 },
+  { text: '北回血通道', x: 41.5, y: 7 },
+  { text: '南回血通道', x: 41.5, y: 50 },
 ];
 
 function resolveRoom(roomOrId) {
@@ -193,6 +205,9 @@ function buildRoomMeta(room) {
     w: room.w,
     h: room.h,
     doorSide,
+    parentRoomId: room.parentRoomId || null,
+    childRoomId: room.childRoomId || null,
+    nestedKind: room.nestedKind || null,
     doorInsideLocal,
     doorInsideWorld: toWorld(doorInsideLocal),
     doorWallLocal,
@@ -213,16 +228,19 @@ function buildFloorplan() {
     Array.from({ length: FLOOR_WIDTH }, (__, x) => makeTile(x, y, TILE_TYPES.WALL, null)),
   );
 
-  // 1. 四翼主环廊、检修暗道、中庭通道与楼梯间
+  // 1. 主环廊、夹道、中央大厅支柱、楼梯间与东西南北 4 处梦魇回血点
   for (const r of CORRIDOR_RECTS) {
     fillRect(grid, r.x, r.y, r.x + r.w - 1, r.y + r.h - 1, TILE_TYPES.CORRIDOR);
   }
   for (const pillar of PILLARS) {
     grid[pillar.y][pillar.x] = makeTile(pillar.x, pillar.y, TILE_TYPES.WALL, null);
   }
-  fillRect(grid, 30, 21, 37, 24, TILE_TYPES.STAIRS);
+  fillRect(grid, 38, 27, 45, 30, TILE_TYPES.STAIRS);
+  for (const node of HEAL_NODES) {
+    fillRect(grid, node.x, node.y, node.x + node.w - 1, node.y + node.h - 1, TILE_TYPES.HEAL_NODE);
+  }
 
-  // 2. 写入 12 间宿舍与各自四向房门
+  // 2. 写入 20 间宿舍与各自四向房门（cutouts 跳过不覆盖，确保嵌套内室与公共夹道保持完整）
   const rooms = {};
   for (const room of ROOMS) {
     const meta = buildRoomMeta(room);
@@ -234,12 +252,12 @@ function buildFloorplan() {
 
     for (let ly = 0; ly < room.h; ly += 1) {
       for (let lx = 0; lx < room.w; lx += 1) {
+        const key = `${lx},${ly}`;
+        if (cutoutSet.has(key)) continue;
+
         const wx = meta.origin.x + lx;
         const wy = meta.origin.y + ly;
-        const key = `${lx},${ly}`;
-        if (cutoutSet.has(key)) {
-          grid[wy][wx] = makeTile(wx, wy, TILE_TYPES.WALL, null);
-        } else if (partitionSet.has(key)) {
+        if (partitionSet.has(key)) {
           grid[wy][wx] = makeTile(wx, wy, TILE_TYPES.PARTITION, room.id);
         } else if (blockedSet.has(key)) {
           grid[wy][wx] = makeTile(wx, wy, TILE_TYPES.OBSTACLE, room.id);
@@ -270,28 +288,50 @@ function buildFloorplan() {
     utilityShafts: UTILITY_SHAFTS,
     corridorLights: CORRIDOR_LIGHTS,
     corridorLabels: CORRIDOR_LABELS,
+    healNodes: HEAL_NODES,
     stairs: {
-      x: 30,
-      y: 21,
+      x: 38,
+      y: 27,
       w: 8,
       h: 4,
-      spawn: { x: 34, y: 22 },
+      spawn: { x: 42, y: 28 },
     },
-    playerSpawn: { x: 34, y: 19 },
+    playerSpawn: { x: 42, y: 25 },
     roommateSpawns: [
-      { x: 26, y: 18 },
-      { x: 30, y: 18 },
-      { x: 37, y: 18 },
-      { x: 41, y: 18 },
-      { x: 26, y: 27 },
-      { x: 30, y: 27 },
-      { x: 37, y: 27 },
-      { x: 41, y: 27 },
+      { x: 33, y: 25 },
+      { x: 37, y: 25 },
+      { x: 46, y: 25 },
+      { x: 50, y: 25 },
+      { x: 33, y: 32 },
+      { x: 37, y: 32 },
+      { x: 46, y: 32 },
+      { x: 50, y: 32 },
     ],
   };
 }
 
 export const FLOORPLAN = buildFloorplan();
+
+/**
+ * 选取距离给定世界坐标最近的东西南北回血点。
+ */
+export function getNearestHealNode(worldPos) {
+  const nodes = FLOORPLAN.healNodes || [];
+  if (!nodes.length) return { id: 'stairs', name: '楼梯间', spawn: { ...FLOORPLAN.stairs.spawn } };
+  if (!worldPos || !Number.isFinite(worldPos.x) || !Number.isFinite(worldPos.y)) {
+    return nodes[0];
+  }
+  let best = nodes[0];
+  let bestDist = Infinity;
+  for (const node of nodes) {
+    const d = Math.hypot(worldPos.x - node.spawn.x, worldPos.y - node.spawn.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = node;
+    }
+  }
+  return best;
+}
 
 /**
  * 房间局部坐标 -> 楼层大地图世界坐标。

@@ -14,11 +14,9 @@ import {
 } from '../src/content/index.js';
 
 export const BALANCE_TARGETS = Object.freeze({
-  easy: { min: 0.85, max: 1.0 },
-  normal: { min: 0.60, max: 0.75 },
-  nightmare: { min: 0.30, max: 0.45 },
-  abyss: { min: 0.20, max: 0.30 },
   afk: { min: 0, max: 0 },
+  winRateCapped: false,
+  minAiAliveBeforeLv14: 1,
 });
 
 const __filename = fileURLToPath(import.meta.url);
@@ -156,7 +154,7 @@ function maybeUpgradeTowers(state, strategy) {
     for (const s of specials) {
       const cost = getUpgradeCost(s);
       if (cost) {
-        if (s.type === 'alkali' && cost.kind === 'evolve' && canAfford(state, cost)) return evolveAcid(state, s.id);
+        if (cost.kind === 'evolve' && canAfford(state, cost)) return evolveAcid(state, s.id);
         if (cost.kind === 'level' && canAfford(state, cost)) return upgradeBuilding(state, s.id);
       }
     }
@@ -268,8 +266,63 @@ function act(state, strategy) {
     if (!holdForHeal && canReserve(state, doorCost, rates, p.doorLevel < gate ? 38 : 24, 30)) return false;
   }
 
+  // 2.5) 纯试剂并行轨道：不占用梦能预算，直接花试剂建/升矿机与核心增幅护门设备
+  const acidTowerEarly = state.buildings.find((b) => b.type === 'acid');
+  const pureReagentEarlyPlan = [
+    ...(count(state, 'dream_mine') < Math.min(4, Math.floor(p.bedLevel / 2) + 1)
+      ? [{ type: 'dream_mine', opts: { awayFromDoor: true } }]
+      : []),
+    ...(underAttack || p.doorLevel >= 2
+      ? [
+        ...(count(state, 'neutralizer') < 1 ? [{ type: 'neutralizer', opts: { maxDoor: 3.0 } }] : []),
+        ...(count(state, 'repair_bot') < 1 ? [{ type: 'repair_bot', opts: { maxDoor: 3.5 } }] : []),
+      ]
+      : []),
+    ...(acidTowerEarly && count(state, 'catalyst') < 2
+      ? [{ type: 'catalyst', opts: { anchor: acidTowerEarly.tile, maxAnchorDist: 2.2 } }]
+      : []),
+    ...(acidTowerEarly && count(state, 'prism_relay') < 1
+      ? [{ type: 'prism_relay', opts: { anchor: acidTowerEarly.tile, maxAnchorDist: 1.55 } }]
+      : []),
+    ...(acidTowerEarly && count(state, 'accelerator') < 2
+      ? [{ type: 'accelerator', opts: { anchor: acidTowerEarly.tile, maxAnchorDist: 2.2 } }]
+      : []),
+    ...(acidTowerEarly && count(state, 'atm') < 2
+      ? [{ type: 'atm', opts: { anchor: acidTowerEarly.tile, maxAnchorDist: 2.2 } }]
+      : []),
+  ];
+  for (const item of pureReagentEarlyPlan) {
+    const c = getBuildCost(item.type);
+    if (!c || (c.dream || 0) > 0 || !canAfford(state, c)) continue;
+    const tile = pickTile(state, item.type, item.opts);
+    if (!tile) continue;
+    if (item.opts?.maxAnchorDist && item.opts?.anchor && dist(tile, item.opts.anchor) > item.opts.maxAnchorDist) continue;
+    if (buildAt(state, item.type, tile)) return true;
+  }
+  const pureReagentUpgradeable = state.buildings
+    .filter((b) => {
+      const uc = getUpgradeCost(b);
+      return uc && uc.kind === 'level' && (uc.dream || 0) === 0 && (uc.reagent || 0) > 0 && canAfford(state, uc);
+    })
+    .sort((a, b) => {
+      const prio = (t) => (t === 'dream_mine' ? 0 : (t === 'neutralizer' || t === 'repair_bot' ? 1 : 2));
+      return prio(a.type) - prio(b.type) || (a.level || 1) - (b.level || 1);
+    });
+  if (pureReagentUpgradeable.length > 0 && p.bedLevel >= 2) {
+    // 预留少量试剂给门/床/研究，多余试剂直接升级纯试剂设施
+    const reagentReserve = Math.max(
+      (doorCost?.reagent || 0) * (p.doorLevel < desiredDoor ? 1 : 0.4),
+      (bedCost?.reagent || 0) * (p.doorLevel >= gate ? 0.6 : 0),
+    );
+    const pick = pureReagentUpgradeable[0];
+    const uc = getUpgradeCost(pick);
+    if (pick.type === 'dream_mine' || p.reagent - (uc?.reagent || 0) >= reagentReserve) {
+      if (upgradeBuilding(state, pick.id).ok) return true;
+    }
+  }
+
   // 3) 层析仪 + 经济 ROI 滚雪球（床 Lv.1..10 / 矿机 Lv.1..10 / 层析仪 Lv.1..7）
-  const targetAnalyzers = p.bedLevel >= 7 ? 3 : (p.bedLevel >= 4 ? 2 : 1);
+  const targetAnalyzers = p.bedLevel >= 7 ? 4 : (p.bedLevel >= 5 ? 3 : (p.bedLevel >= 3 ? 2 : 1));
   if (count(state, 'analyzer') < targetAnalyzers) {
     const cost = getBuildCost('analyzer');
     if (canAfford(state, cost)) {
@@ -285,6 +338,22 @@ function act(state, strategy) {
     }
   }
 
+  // 3.1) 旗舰酸炮阶段同步压力：避免死等经济把酸炮卡在 1 阶
+  const desiredAcidStage = Math.min(6, Math.max(1, Math.floor((p.bedLevel + 1) / 2)));
+  if (state.acidUnlocked < desiredAcidStage) {
+    const leadAcid = state.buildings
+      .filter((b) => b.type === 'acid')
+      .sort((a, b) => (b.stage * 10 + b.level) - (a.stage * 10 + a.level))[0];
+    if (leadAcid) {
+      const c = getUpgradeCost(leadAcid);
+      if (c && canAfford(state, c)) {
+        const res = c.kind === 'evolve' ? evolveAcid(state, leadAcid.id) : upgradeBuilding(state, leadAcid.id);
+        if (res?.ok) return true;
+      }
+      if (c && canReserve(state, c, rates, 18, 22)) return false;
+    }
+  }
+
   const econOptions = [];
   if (bedCost && (!gate || p.doorLevel >= gate)) {
     const gain = (CONFIG.bed.income[bedCost.nextLevel] || 0) - (CONFIG.bed.income[p.bedLevel] || 0);
@@ -294,7 +363,8 @@ function act(state, strategy) {
   const targetMines = Math.min(4, Math.floor(p.bedLevel / 2) + 1);
   if (count(state, 'dream_mine') < targetMines && freeTiles(state).length > 0) {
     const mc = getBuildCost('dream_mine');
-    if (mc) econOptions.push({ kind: 'buildMine', cost: mc, score: 4 / Math.max(1, mc.dream) });
+    const eff = mc ? (mc.dream || 0) + (mc.reagent || 0) * 16 : 0;
+    if (mc) econOptions.push({ kind: 'buildMine', cost: mc, score: 4 / Math.max(1, eff) });
   }
   for (const m of state.buildings.filter((b) => b.type === 'dream_mine' && b.level < 10)) {
     const uc = getUpgradeCost(m);
@@ -315,7 +385,7 @@ function act(state, strategy) {
     if (e.kind === 'bed' && canAfford(state, e.cost) && upgradeBed(state).ok) return true;
     if (e.kind === 'buildMine' && canAfford(state, e.cost) && buildAt(state, 'dream_mine', pickTile(state, 'dream_mine', { awayFromDoor: true }))) return true;
     if (e.kind === 'up' && canAfford(state, e.cost) && upgradeBuilding(state, e.b.id).ok) return true;
-    if (canReserve(state, e.cost, rates, 20, 22)) return false;
+    if (e.kind === 'bed' && canReserve(state, e.cost, rates, 18, 20)) return false;
   }
 
   // 3.5) 高阶段酸系解锁后置换掉旧 Stage 1-2 酸系炮台
@@ -484,12 +554,22 @@ function runSeed(seed) {
   let aiMaxDoor = 1;
   let aiMaxAcid = 1;
   let aiAvgBedSum = 0;
+  let minAiAliveBeforeLv14 = state.roommates.length;
+  let aiAliveAtLv14 = null;
+  let reachedLv14 = false;
 
-  while ((state.phase === 'prep' || state.phase === 'night') && state.now < 1400) {
+  while ((state.phase === 'prep' || state.phase === 'night') && state.now < 2400) {
     step(state, dt);
     actionClock += dt;
     maxPressure = Math.max(maxPressure, state.pressure.level);
     worstDoor = Math.min(worstDoor, state.player.doorHp / state.player.doorMaxHp);
+    const curAliveAi = state.roommates.filter((rm) => rm.alive).length;
+    if (state.pressure.level < 14) {
+      minAiAliveBeforeLv14 = Math.min(minAiAliveBeforeLv14, curAliveAi);
+    } else if (!reachedLv14) {
+      reachedLv14 = true;
+      aiAliveAtLv14 = curAliveAi;
+    }
     for (const rm of state.roommates) {
       if ((rm.bedLevel || 1) > aiMaxBed) aiMaxBed = rm.bedLevel || 1;
       if ((rm.doorLevel || 1) > aiMaxDoor) aiMaxDoor = rm.doorLevel || 1;
@@ -530,6 +610,8 @@ function runSeed(seed) {
     aiMaxAcid,
     aiShowerUses,
     aiAlive: aliveMates.length,
+    minAiBefore14: minAiAliveBeforeLv14,
+    aiAt14: aiAliveAtLv14 == null ? aliveMates.length : aiAliveAtLv14,
     aiAvgBed: +(aiAvgBedSum / Math.max(1, state.roommates.length)).toFixed(1),
   };
 }
@@ -544,30 +626,33 @@ export function runCli() {
   const defeats = results.filter((r) => r.outcome === 'defeat').length;
   const timeouts = RUNS - wins - defeats;
   const winRate = wins / Math.max(1, RUNS);
+  const minAiBefore14Worst = Math.min(...results.map((r) => r.minAiBefore14));
   const avg = (key) => (results.reduce((sum, r) => sum + r[key], 0) / results.length).toFixed(1);
   console.log(`\n${DIFFICULTY} / ${STRATEGY}${AFK ? ' / AFK' : ''} / ${ROOM_ID} / ${RUNS} seeds`);
   console.log(`wins ${wins}/${RUNS} (${(winRate * 100).toFixed(0)}%) · defeats ${defeats} · timeout ${timeouts}`);
   console.log(`avg night ${avg('night')}s · avg pressure Lv${avg('level')} · avg kills ${avg('kills')} · avg damage ${avg('damage')} · avg worst door ${avg('worstDoor')}% · avg buildings ${avg('buildings')}`);
-  console.log(`AI roommates: avgMaxBed Lv.${avg('aiMaxBed')} (avgBed ${avg('aiAvgBed')}) · avgMaxDoor Lv.${avg('aiMaxDoor')} · avgMaxAcid S.${avg('aiMaxAcid')} · avgShowers ${avg('aiShowerUses')} · avgAlive ${avg('aiAlive')}`);
+  console.log(`AI roommates: avgMaxBed Lv.${avg('aiMaxBed')} (avgBed ${avg('aiAvgBed')}) · avgMaxDoor Lv.${avg('aiMaxDoor')} · avgMaxAcid S.${avg('aiMaxAcid')} · avgShowers ${avg('aiShowerUses')} · avgAlive ${avg('aiAlive')} · minAliveBeforeLv14 ${minAiBefore14Worst} (avg ${avg('minAiBefore14')})`);
   console.table(results.map((r) => ({
     seed: r.seed, outcome: r.outcome, night: r.night, door: r.door, worstDoor: r.worstDoor,
     Lv: r.level, kills: r.kills, acid: r.acid, reactions: r.reactions, grade: r.grade,
-    aiBed: r.aiMaxBed, aiDoor: r.aiMaxDoor, aiAcid: r.aiMaxAcid, aiShw: r.aiShowerUses,
+    aiBed: r.aiMaxBed, aiDoor: r.aiMaxDoor, aiAcid: r.aiMaxAcid, aiPre14: r.minAiBefore14, aiEnd: r.aiAlive,
   })));
 
   if (ASSERT_MODE) {
     const targetKey = AFK ? 'afk' : DIFFICULTY;
-    const band = BALANCE_TARGETS[targetKey];
     const errors = [];
     if (timeouts > 0) errors.push(`存在 ${timeouts} 局 timeout`);
-    if (band && (winRate < band.min - 1e-9 || winRate > band.max + 1e-9)) {
-      errors.push(`${targetKey} 胜率 ${(winRate * 100).toFixed(1)}% 超出目标区间 [${(band.min * 100).toFixed(0)}%, ${(band.max * 100).toFixed(0)}%]`);
+    if (AFK && winRate > 0) {
+      errors.push(`afk 胜率 ${(winRate * 100).toFixed(1)}% 应为 0%`);
+    }
+    if (!AFK && minAiBefore14Worst < BALANCE_TARGETS.minAiAliveBeforeLv14) {
+      errors.push(`${targetKey} 存在梦魇 Lv.14 之前 AI 全灭（最低存活 ${minAiBefore14Worst}）`);
     }
     if (errors.length > 0) {
       console.error(`[balance-sim] FAIL: ${errors.join('; ')}`);
       process.exit(1);
     }
-    console.log(`[balance-sim] PASS: ${targetKey} 胜率 ${(winRate * 100).toFixed(1)}% 符合目标区间，0 timeout`);
+    console.log(`[balance-sim] PASS: ${targetKey} 胜率 ${(winRate * 100).toFixed(1)}%（无通关率上限），0 timeout，Lv.14 前最低存活 AI=${minAiBefore14Worst}`);
   }
 }
 

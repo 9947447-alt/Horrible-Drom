@@ -19,6 +19,7 @@ import {
   localToWorld,
 } from './geometry.js';
 import { applyDamageToMinion, applyDamageToNightmare } from './damage.js';
+import { formatYieldAmount } from './economy.js';
 import { pushEvent, pushFx } from './fx.js';
 import { hasReaction } from './reactions.js';
 
@@ -108,6 +109,7 @@ export function tickRoomDevices(state, roomId, buildings, options = {}, dt = 0) 
   const overclock = reactionIds.has('overclock_lens');
   const timers = options.deviceTimers || getInternals(state).deviceTimers;
   const silent = Boolean(options.silent);
+  const damageScale = Number.isFinite(Number(options.damageScale)) ? Math.max(0, Number(options.damageScale)) : 1;
   const healDoor = typeof options.healDoor === 'function' ? options.healDoor : () => {};
   const getDoorMaxHp = typeof options.getDoorMaxHp === 'function' ? options.getDoorMaxHp : () => 0;
   const getBedLevel = typeof options.getBedLevel === 'function' ? options.getBedLevel : () => 1;
@@ -127,7 +129,7 @@ export function tickRoomDevices(state, roomId, buildings, options = {}, dt = 0) 
     switch (building.type) {
       case 'condenser': {
         if (!inRadius(building, stats.range, point)) break;
-        const damage = (stats.coldDps || 0) * dt;
+        const damage = (stats.coldDps || 0) * damageScale * dt;
         if (damage <= 0) break;
         for (const nightmare of state.activeNightmares) {
           if (nightmare.state !== 'attack' || nightmare.targetRoomId !== roomId) continue;
@@ -141,7 +143,7 @@ export function tickRoomDevices(state, roomId, buildings, options = {}, dt = 0) 
         for (const nightmare of state.activeNightmares) {
           if (nightmare.state !== 'attack' || nightmare.targetRoomId !== roomId) continue;
           nightmare.revealUntil = Math.max(nightmare.revealUntil || 0, state.now + 2.5);
-          const damage = (stats.windDps || 0) * dt;
+          const damage = (stats.windDps || 0) * damageScale * dt;
           if (damage > 0) applyDamageToNightmare(state, nightmare, damage, 'wind', { silent: true });
         }
         break;
@@ -201,7 +203,7 @@ export function tickRoomDevices(state, roomId, buildings, options = {}, dt = 0) 
         }
         timers.set(building.id, interval);
         for (const n of hitNightmares) {
-          applyDamageToNightmare(state, n, stats.pulseDamage || 45, 'electric', { silent });
+          applyDamageToNightmare(state, n, (stats.pulseDamage || 45) * damageScale, 'electric', { silent });
           if (n.state !== 'dead') {
             n.statuses.stunUntil = Math.max(n.statuses.stunUntil || 0, state.now + (stats.stunDuration || 1.0));
             n.revealUntil = Math.max(n.revealUntil || 0, state.now + 3);
@@ -210,7 +212,7 @@ export function tickRoomDevices(state, roomId, buildings, options = {}, dt = 0) 
           }
         }
         for (const m of hitMinions) {
-          applyDamageToMinion(state, m, (stats.pulseDamage || 45) * 1.2, { silent });
+          applyDamageToMinion(state, m, (stats.pulseDamage || 45) * 1.2 * damageScale, { silent });
         }
         if (!silent) {
           const wp = localToWorld(roomId, building.tile);
@@ -233,7 +235,16 @@ export function tickRoomDevices(state, roomId, buildings, options = {}, dt = 0) 
           onDreamGain(pulseDream);
           if (!silent) {
             pushEvent(state, `核磁共振反应釜凝结脉冲：+${pulseDream} 梦能！`, 'coin');
-            pushFx(state, { kind: 'text', space: 'tile', x: building.tile.x, y: building.tile.y, text: `+${pulseDream}`, color: '#ffd86b', ttl: 1.2 });
+            pushFx(state, {
+              kind: 'yield',
+              resource: 'dream',
+              space: 'tile',
+              x: building.tile.x,
+              y: building.tile.y - 0.25,
+              text: formatYieldAmount(pulseDream) || `+${pulseDream}`,
+              color: '#ffd86b',
+              ttl: 1.25,
+            });
           }
         }
         break;
@@ -251,7 +262,7 @@ export function tickRoomDevices(state, roomId, buildings, options = {}, dt = 0) 
             inRange.push(n);
             const ns = monsterState(state, n.id);
             if ((stats.coldDps || 0) > 0) {
-              applyDamageToNightmare(state, n, stats.coldDps * dt, 'cold', { silent: true });
+              applyDamageToNightmare(state, n, stats.coldDps * damageScale * dt, 'cold', { silent: true });
             }
             if (n.state !== 'dead' && n.maxHp > 0 && n.hp / n.maxHp <= (stats.brittleHpPct || 0.22)) {
               ns.brittleUntil = state.now + 1.5;
@@ -273,7 +284,7 @@ export function tickRoomDevices(state, roomId, buildings, options = {}, dt = 0) 
         timers.set(building.id, pInt);
         for (const n of inRange) {
           if (n.state === 'dead') continue;
-          applyDamageToNightmare(state, n, (stats.coldDps || 25) * 1.5, 'cold', { silent });
+          applyDamageToNightmare(state, n, (stats.coldDps || 25) * 1.5 * damageScale, 'cold', { silent });
           if (n.state !== 'dead') {
             n.statuses.stunUntil = Math.max(n.statuses.stunUntil || 0, state.now + (stats.freezeDuration || 1.8));
             n.revealUntil = Math.max(n.revealUntil || 0, state.now + 3);

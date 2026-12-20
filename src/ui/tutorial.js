@@ -613,8 +613,8 @@ export function resolveGuideHighlightTarget(step, state, context = {}) {
     }
 
     case 'guide.p3.dreamEconomy': {
-      if (buildModeType === 'dream_mine') {
-        return resolveCanvas('canvas:build-tile', '点击房间内空闲地板放置梦晶矿机');
+      if (buildModeType === 'analyzer' || buildModeType === 'dream_mine') {
+        return resolveCanvas('canvas:build-tile', '点击房间内空闲地板放置产能设施');
       }
       if (isMobileUi && !mobileSheetOpen) {
         const openBtn = queryAnyVisible(root, '[data-ref="mobileBuildBtn"]');
@@ -638,8 +638,8 @@ export function resolveGuideHighlightTarget(step, state, context = {}) {
       return pickBestVisibleBuildNode(
         root,
         [
-          { selector: '[data-build-item="dream_mine"] [data-build-cost]', subHint: '查看梦晶矿机梦能成本，点击卡片选中放置' },
-          { selector: '[data-build-item="dream_mine"]', subHint: '点击选中梦晶矿机并放到房间空格' },
+          { selector: '[data-build-item="analyzer"] [data-build-cost]', subHint: '查看层析仪梦能成本，点击卡片选中放置以产出试剂' },
+          { selector: '[data-build-item="analyzer"]', subHint: '点击选中层析仪并放到房间空格' },
         ],
         logger,
       );

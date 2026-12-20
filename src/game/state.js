@@ -32,10 +32,10 @@ export const DEFAULT_SETTINGS = {
 };
 
 const TRAIT_ORDER = ['economist', 'gunner', 'turtle', 'chemist', 'lucky'];
-const SPREAD_SPAWN_INDICES = [0, 3, 4, 7, 1];
+const SPREAD_SPAWN_INDICES = [0, 3, 4, 7, 1, 6, 2, 5];
 
-function pickFiveRoommates(seed) {
-  const count = CONFIG.roommates.count || 5;
+function pickRoommatesRoster(seed) {
+  const count = CONFIG.roommates.count || 7;
   const rng = createRng(normalizeSeed(`${seed}:roommates:roster`));
   const selected = [];
   const usedNames = new Set();
@@ -47,25 +47,38 @@ function pickFiveRoommates(seed) {
     );
     const fallback = ROOMMATE_NAMES.filter((entry) => !usedNames.has(entry.name));
     const list = pool.length ? pool : fallback;
-    const entry = list[Math.floor(rng() * list.length) % list.length] || ROOMMATE_NAMES[i];
+    const entry = list[Math.floor(rng() * list.length) % list.length] || ROOMMATE_NAMES[i % ROOMMATE_NAMES.length];
     usedNames.add(entry.name);
     selected.push(entry);
   }
   return selected;
 }
 
+function shuffleWithRng(list, rng) {
+  const arr = list.slice();
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1)) % (i + 1);
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
 function buildRoommates(playerRoomId, autoBed, dailyEffects, seed, rooms) {
   const otherRooms = ROOMS.filter((room) => room.id !== playerRoomId);
+  const roomPickRng = createRng(normalizeSeed(`${seed}:roommates:auto-rooms`));
+  const randomRooms = shuffleWithRng(otherRooms, roomPickRng);
   const initialDoorMaxHp = Math.max(
     1,
     Math.round((CONFIG.door.hp[1] || CONFIG.roommates.baseDoorHp) * (dailyEffects?.doorHpMult || 1)),
   );
-  const roster = pickFiveRoommates(seed);
+  const roster = pickRoommatesRoster(seed);
   return roster.map((entry, index) => {
     const id = `r-${index + 1}`;
     const spawnIdx = SPREAD_SPAWN_INDICES[index % SPREAD_SPAWN_INDICES.length];
-    const spawn = FLOORPLAN.roommateSpawns[spawnIdx] || FLOORPLAN.roommateSpawns[index] || FLOORPLAN.playerSpawn;
-    const room = autoBed ? (otherRooms[index] || ROOMS[index] || ROOMS[0]) : null;
+    const spawn = FLOORPLAN.roommateSpawns[spawnIdx] || FLOORPLAN.roommateSpawns[index % FLOORPLAN.roommateSpawns.length] || FLOORPLAN.playerSpawn;
+    const room = autoBed ? (randomRooms[index] || ROOMS[index % ROOMS.length]) : null;
     const meta = room ? getRoomFloorMeta(room.id) : null;
     const roomStarter = room && rooms?.[room.id]?.starter ? rooms[room.id].starter : null;
     if (roomStarter) roomStarter.revealed = Boolean(autoBed);
@@ -228,6 +241,11 @@ export function createRun({
       width: FLOORPLAN.width,
       height: FLOORPLAN.height,
       stairsSpawn: { ...FLOORPLAN.stairs.spawn },
+      healNodes: (FLOORPLAN.healNodes || []).map((node) => ({
+        id: node.id,
+        name: node.name,
+        spawn: { ...node.spawn },
+      })),
     },
     rooms,
     player: {

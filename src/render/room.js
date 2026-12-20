@@ -440,12 +440,76 @@ function drawObstacleProp(ctx, gx, gy, tilePx, room, propIndex) {
   });
 }
 
+function drawHealNodesStatic(ctx, floorplan, tilePx) {
+  const nodes = floorplan?.healNodes || [];
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i];
+    const x = node.x * tilePx;
+    const y = node.y * tilePx;
+    const w = node.w * tilePx;
+    const h = node.h * tilePx;
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    const r = Math.min(w, h) * 0.38;
+
+    ctx.fillStyle = '#150c10';
+    ctx.fillRect(x, y, w, h);
+
+    lightPool(ctx, cx, cy, Math.max(w, h) * 0.55, Math.max(w, h) * 0.55, '#c83446', 0.22);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(235, 92, 98, 0.52)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    sketchCircle(ctx, cx, cy, r, {
+      fill: 'rgba(130, 26, 38, 0.28)',
+      color: 'rgba(255, 118, 124, 0.72)',
+      lineWidth: 1.4,
+      seed: 610 + i * 29,
+      doublePass: true,
+    });
+    sketchCircle(ctx, cx, cy, r * 0.52, {
+      fill: 'rgba(190, 44, 60, 0.25)',
+      color: 'rgba(255, 168, 168, 0.55)',
+      lineWidth: 1.0,
+      seed: 640 + i * 29,
+      doublePass: false,
+    });
+    // 十字回血标纹
+    sketchLine(ctx, cx - r * 0.34, cy, cx + r * 0.34, cy, {
+      color: 'rgba(255, 185, 185, 0.78)',
+      lineWidth: 1.6,
+      amp: 0.4,
+      doublePass: false,
+    });
+    sketchLine(ctx, cx, cy - r * 0.34, cx, cy + r * 0.34, {
+      color: 'rgba(255, 185, 185, 0.78)',
+      lineWidth: 1.6,
+      amp: 0.4,
+      doublePass: false,
+    });
+
+    drawText(ctx, node.name || `${node.direction || ''}回血点`, cx, y + h - 9, {
+      size: 9.5,
+      weight: 700,
+      color: 'rgba(255, 188, 188, 0.78)',
+      stroke: 'rgba(10, 6, 8, 0.85)',
+      strokeWidth: 2.2,
+    });
+  }
+}
+
 function drawRoomStatic(ctx, room, meta, tilePx) {
   const theme = getRoomTheme(room);
   const { origin, w, h, doorInsideWorld, doorWallWorld } = meta;
   const cutoutSet = new Set((room.cutouts || []).map((p) => `${p.x},${p.y}`));
   const partitionSet = new Set((room.partitions || []).map((p) => `${p.x},${p.y}`));
   const blockedSet = new Set((room.blocked || []).map((p) => `${p.x},${p.y}`));
+  const noBuildSet = new Set((room.noBuild || []).map((p) => `${p.x},${p.y}`));
 
   let obstacleIdx = 0;
 
@@ -494,6 +558,20 @@ function drawRoomStatic(ctx, room, meta, tilePx) {
       } else if (blockedSet.has(key)) {
         drawObstacleProp(ctx, gx, gy, tilePx, room, obstacleIdx);
         obstacleIdx += 1;
+      } else if (noBuildSet.has(key)) {
+        // 门中门内室玄关：允许通行但不可放置炮台阻挡内门
+        ctx.save();
+        ctx.strokeStyle = rgba(theme.accent, 0.36);
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(x + 4, y + 4, tilePx - 8, tilePx - 8);
+        ctx.setLineDash([]);
+        ctx.restore();
+        drawText(ctx, '内门道', x + tilePx * 0.5, y + tilePx * 0.5, {
+          size: 8,
+          weight: 600,
+          color: rgba(theme.accent, 0.52),
+        });
       } else if (hash01(gx, gy, 109) > 0.89) {
         stainShape(ctx, x + tilePx * 0.5, y + tilePx * 0.5, tilePx * 0.22, theme.floor.stain, 0.45, gx * 13 + gy);
       }
@@ -657,8 +735,9 @@ export function buildStaticFloorplanCanvas(floorplan = FLOORPLAN, { tilePx = STA
   }
   drawCorridorMarkings(ctx, floorplan, safeTilePx);
 
-  // 3. 中央楼梯间
+  // 3. 中央楼梯间与东西南北 4 处梦魇回血点
   drawStairwell(ctx, floorplan, safeTilePx);
+  drawHealNodesStatic(ctx, floorplan, safeTilePx);
 
   // 4. 全部宿舍静态地板、隔断、家具、门框与房号
   for (const room of ROOMS) {
@@ -673,8 +752,8 @@ export function buildStaticFloorplanCanvas(floorplan = FLOORPLAN, { tilePx = STA
   drawUtilityShafts(ctx, floorplan, safeTilePx);
 
   // 7. 少量静态走廊墨点污渍（点缀于走廊表面）
-  inkSplat(ctx, 19.4 * safeTilePx, 11.8 * safeTilePx, 10, '#09090a', 0.35, 31);
-  inkSplat(ctx, 46.6 * safeTilePx, 33.8 * safeTilePx, 11, '#09090a', 0.35, 47);
+  inkSplat(ctx, 24.5 * safeTilePx, 10.5 * safeTilePx, 10, '#09090a', 0.35, 31);
+  inkSplat(ctx, 58.5 * safeTilePx, 46.5 * safeTilePx, 11, '#09090a', 0.35, 47);
 
   return {
     canvas,
@@ -1204,6 +1283,29 @@ function drawCorridorAndStairsDynamic(ctx, view, state, now, reducedMotion) {
       drawGlow(ctx, INK.coral, stCenter.x + 7 * s, stCenter.y, 9 * s, 0.28 * wake * blink);
       dot(ctx, stCenter.x - 7 * s, stCenter.y, 2.1 * s, rgba(INK.coral, 0.85 * wake));
       dot(ctx, stCenter.x + 7 * s, stCenter.y, 2.1 * s, rgba(INK.coral, 0.85 * wake));
+    }
+  }
+
+  // 3. 东西南北 4 处梦魇回血点动态赤红脉动光晕
+  const healNodes = FLOORPLAN.healNodes || [];
+  const retreatingNightmares = (state?.activeNightmares || []).filter((n) => n && n.state === 'retreat' && n.pos);
+  for (let i = 0; i < healNodes.length; i += 1) {
+    const node = healNodes[i];
+    const center = worldToScreen(view, node.x + node.w * 0.5 - 0.5, node.y + node.h * 0.5 - 0.5);
+    const activeHere = retreatingNightmares.some(
+      (n) => Math.hypot(n.pos.x - node.spawn.x, n.pos.y - node.spawn.y) <= 4.5,
+    );
+    const pulseWave = reducedMotion ? 0.72 : (0.58 + 0.42 * Math.sin(now * (activeHere ? 4.2 : 1.6) + i * 1.3));
+    const glowR = tilePx * (activeHere ? 2.1 : 1.35);
+    drawGlow(ctx, '#ff4d5a', center.x, center.y, glowR, (activeHere ? 0.34 : 0.14) * pulseWave);
+    if (activeHere && !reducedMotion) {
+      ctx.save();
+      ctx.strokeStyle = rgba('#ff7580', 0.55 * pulseWave);
+      ctx.lineWidth = 1.6 * s;
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, (16 + pulseWave * 14) * s, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
   }
 }

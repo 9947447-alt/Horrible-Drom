@@ -409,7 +409,8 @@ test('Phase 3 9 步任务链数据定义：id 唯一、全部数值从 src/conte
   const catalyticRxn = REACTIONS.find((r) => r.id === 'catalytic_oxidation');
 
   assert.equal(getGuidedStep('guide.p3.boarding').inject.boardingDuration, CONFIG.boarding.duration);
-  assert.equal(getGuidedStep('guide.p3.dreamEconomy').inject.dreamMineCostDream, dreamMineDef.buildCost.dream);
+  assert.equal(getGuidedStep('guide.p3.dreamEconomy').inject.analyzerCostDream, analyzerDef.buildCost.dream);
+  assert.equal(getGuidedStep('guide.p3.dreamEconomy').inject.dreamMineCostReagent, dreamMineDef.buildCost.reagent);
   assert.equal(getGuidedStep('guide.p3.dreamEconomy').inject.dreamMineIncomeLv1, dreamMineLv1.dreamPerSec);
   assert.equal(getGuidedStep('guide.p3.firstTurret').inject.silicaRange, ACID_STAGES[0].baseRange);
   assert.equal(getGuidedStep('guide.p3.firstTurret').inject.weaknessMult, WEAKNESS_MULT);
@@ -660,15 +661,15 @@ test('UI 高亮与气泡：9 步目标在桌面与移动抽屉中可唯一解析
     assert.equal(host.querySelectorAll('[data-build-dock]').length, 1);
     assert.equal(host.querySelectorAll('[data-build-preview]').length, 1);
 
-    // 第 2 步先引导切 economy，点击 economy 标签后指向唯一 dream_mine
+    // 第 2 步先引导切 economy，点击 economy 标签后指向唯一 analyzer
     const step2Tab = resolveGuideHighlightTarget(getGuidedStep('guide.p3.dreamEconomy'), state, { root: host });
     assert.equal(step2Tab.selector, '[data-build-tab="economy"]');
     const ecoTabBtn = host.querySelector('[data-build-tab="economy"]');
     ecoTabBtn.dispatchClick(ecoTabBtn);
     const step2Target = resolveGuideHighlightTarget(getGuidedStep('guide.p3.dreamEconomy'), state, { root: host });
     assert.equal(step2Target.fallbackUsed, false);
-    assert.match(step2Target.selector, /data-build-item="dream_mine"/);
-    assert.equal(host.querySelectorAll('[data-build-item="dream_mine"]').length, 1);
+    assert.match(step2Target.selector, /data-build-item="analyzer"/);
+    assert.equal(host.querySelectorAll('[data-build-item="analyzer"]').length, 1);
 
     // 第 3 步切到 tower 后检查硅酸炮台
     const towerTabBtn = host.querySelector('[data-build-tab="tower"]');
@@ -686,7 +687,7 @@ test('UI 高亮与气泡：9 步目标在桌面与移动抽屉中可唯一解析
     assert.equal(step5Target.selector, '[data-ref="doorUpBtn"]');
 
     // 第 6 步有试剂且进入预览时定位 [data-build-preview]
-    state.player.reagent = 10;
+    state.player.reagent = Math.max(10, getDeviceDef('catalyst').buildCost.reagent);
     state.ui.buildMode = { type: 'catalyst' };
     hud.update(state);
     const step6Target = resolveGuideHighlightTarget(getGuidedStep('guide.p3.reactionChain'), state, { root: host });
@@ -723,14 +724,14 @@ test('UI 高亮与气泡：9 步目标在桌面与移动抽屉中可唯一解析
     mEcoTab.dispatchClick(mEcoTab);
     const mobileHalfTarget = resolveGuideHighlightTarget(getGuidedStep('guide.p3.dreamEconomy'), state, { root: host });
     assert.equal(mobileHalfTarget.fallbackUsed, false);
-    assert.match(mobileHalfTarget.selector, /dream_mine/);
+    assert.match(mobileHalfTarget.selector, /analyzer/);
 
     const snapBtn = mobileSheet.querySelector('[data-ms-snap]');
     snapBtn.dispatchClick(snapBtn);
     assert.equal(mobileSheet.dataset.sheetSnap, 'full');
     const mobileFullTarget = resolveGuideHighlightTarget(getGuidedStep('guide.p3.dreamEconomy'), state, { root: host });
     assert.equal(mobileFullTarget.fallbackUsed, false);
-    assert.match(mobileFullTarget.selector, /dream_mine/);
+    assert.match(mobileFullTarget.selector, /analyzer/);
     state.ui.inputMode = 'pointer';
 
     // 2b) 保留 dock/mobile 导出的引用

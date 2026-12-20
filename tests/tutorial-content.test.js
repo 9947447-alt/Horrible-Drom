@@ -275,7 +275,8 @@ test('步骤与全部 12 章核心注入数值与 src/content 导出严格一致
   assert.equal(ch9.paragraphs[0].inject.skillLevels, CONFIG.pressure.skillsAt.join(' / '));
   assert.equal(ch9.paragraphs[1].inject.burnHealReductionPct, Math.round(CONFIG.nightmare.burnHealReduction * 100));
   assert.equal(ch9.paragraphs[2].inject.frenzyXpStep, CONFIG.nightmare.frenzyXpStep);
-  assert.equal(ch9.paragraphs[2].inject.targetSwitchInterval, CONFIG.nightmare.targetSwitchInterval);
+  assert.equal(ch9.paragraphs[2].inject.switchMin, CONFIG.nightmare.targetSwitchIntervalMin);
+  assert.equal(ch9.paragraphs[2].inject.switchMax, CONFIG.nightmare.targetSwitchIntervalMax);
 
   const ch10 = getTutorialChapter('ch10-roommates');
   assert.equal(ch10.paragraphs[0].inject.rosterCount, ROOMMATE_NAMES.length);
@@ -293,7 +294,7 @@ test('步骤与全部 12 章核心注入数值与 src/content 导出严格一致
   assert.ok(nmDiffPara && nmDiffPara.text.includes(String(DIFFICULTIES.nightmare.secondaryAt)));
   assert.ok(abyssDiffPara && abyssDiffPara.text.includes(String(DIFFICULTIES.abyss.secondaryAt)));
   assert.equal(abyssDiffPara.inject.xpMult, DIFFICULTIES.abyss.xpMult);
-  assert.ok(abyssDiffPara.text.includes('4 分 10 秒'), '深渊次魇时间应严格以 config.js 的 250 秒（4 分 10 秒）为准');
+  assert.ok(abyssDiffPara.text.includes('4 分钟'), '深渊次魇时间应严格以 config.js 的 240 秒（4 分钟）为准');
 
   const ch12 = getTutorialChapter('ch12-playbook');
   assert.equal(ch12.paragraphs[0].inject.boardingDuration, CONFIG.boarding.duration);
@@ -315,8 +316,9 @@ test('设备、反应链、炮台、梦魇、舍友流派与难度条目与源�
     const para = deviceParas.find((p) => p.refId === def.type);
     assert.equal(para.inject.name, def.name);
     assert.equal(para.inject.maxLevel, def.maxLevel);
-    assert.equal(para.inject.costDream, def.buildCost.dream);
-    assert.equal(para.inject.costReagent, def.buildCost.reagent);
+    assert.ok(typeof para.inject.costText === 'string' && para.inject.costText.length > 0);
+    if (def.buildCost.dream > 0) assert.ok(para.inject.costText.includes(String(def.buildCost.dream)));
+    if (def.buildCost.reagent > 0) assert.ok(para.inject.costText.includes(String(def.buildCost.reagent)));
   }
 
   // 第 7 章：10 条反应链严格一一对应

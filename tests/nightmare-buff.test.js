@@ -223,9 +223,11 @@ test('Lv.6+ 压力经验差值严格递增且中后期强度保持可对抗曲�
   const lv14Interval = Math.max(0.42, baseInterval * Math.max(0.68, 1 - (14 - 5) * 0.035));
   const lv14NormalDps = (baseDamage * dmgScale[14] * DIFFICULTIES.normal.dmgMult) / lv14Interval;
   const maxDoorHp = CONFIG.door.hp[CONFIG.door.maxLevel];
+  const maxDoorCombatRegen = CONFIG.door.regenCombatByLevel[CONFIG.door.maxLevel];
+  // 方案 B 满级门战时自动回血已提升至 20%/s，Lv.14 普通梦魇需高于门自愈才能破门且净削血可控（<= 30%/s）
   assert.ok(
-    lv14NormalDps / maxDoorHp <= 0.08,
-    `普通难度 Lv.14 基础 DPS 占满级门血比例过高：${((lv14NormalDps / maxDoorHp) * 100).toFixed(2)}%/s`,
+    lv14NormalDps / maxDoorHp > maxDoorCombatRegen && lv14NormalDps / maxDoorHp - maxDoorCombatRegen <= 0.30,
+    `普通难度 Lv.14 基础 DPS 占满级门血比例异常：${((lv14NormalDps / maxDoorHp) * 100).toFixed(2)}%/s（满级自愈 ${(maxDoorCombatRegen * 100).toFixed(1)}%/s）`,
   );
 });
 
@@ -307,4 +309,130 @@ test('三大炮台系列独立解锁进阶且实战机制（氧化破盾斩杀/�
   const retreatDealt = applyDamageToNightmare(state, nm, 1000, 'heat', { silent: true, ignoreRetreatDR: true });
   const normalRetreatDealt = applyDamageToNightmare(state, nm, 1000, 'heat', { silent: true });
   assert.ok(retreatDealt > normalRetreatDealt, '氧化 6 阶 ignoreRetreatDR 应对回巢梦魇造成更高伤害');
+});
+
+test('持续灼烧/毒雾 DoT 门伤不额外刷压力经验，仅普攻正常累计磨门经验', () => {
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 951, autoBed: true });
+  state.pressure.level = 3;
+  state.pressure.xp = CONFIG.nightmare.pressureXpForLevel[3];
+  advance(state, state.spawnAt + 0.5 - state.now, 0.1);
+
+  const nm = state.activeNightmares[0];
+  assert.ok(nm);
+  nm.type = 'phosphorus';
+  nm.state = 'attack';
+  nm.targetRoomId = 'room-301';
+  nm.pos = { ...getRoomFloorMeta('room-301').doorOutsideWorld };
+  nm.attackTimer = 999; // 暂停普攻，仅测 DoT 伤害
+
+  state.player.doorMaxHp = 10000;
+  state.player.doorHp = 10000;
+  const ns = monsterState(state, nm.id);
+  ns.nextSwitchAt = state.now + 999;
+  ns.nextRetreatAt = state.now + 999;
+  ns.dots = [{ kind: 'burn', roomId: 'room-301', dps: 500, until: state.now + 5 }];
+
+  const xpBefore = state.pressure.xp;
+  advance(state, 2, 0.1);
+  const dotDamageDealt = 10000 - state.player.doorHp;
+  assert.ok(dotDamageDealt > 300, 'DoT 应真实削减气密门血量');
+
+  // DoT 期间经验增量应仅包含自然时间增长（xpPerSecond * 2），不含磨门经验
+  const expectedTimeOnlyXp = CONFIG.nightmare.xpPerSecond * 2;
+  assert.ok(
+    Math.abs((state.pressure.xp - xpBefore) - expectedTimeOnlyXp) < 1,
+    `DoT 门伤不应额外增加压力经验（实际增量 ${(state.pressure.xp - xpBefore).toFixed(2)}，纯时间应为 ${expectedTimeOnlyXp.toFixed(2)}）`,
+  );
+
+  // 恢复一次普攻，应正常计入磨门经验
+  ns.dots = [];
+  const xpBeforeAtk = state.pressure.xp;
+  nm.attackTimer = 0.05;
+  advance(state, 0.2, 0.1);
+  const expectedMinDoorXp = (nm.damage / state.player.doorMaxHp) * CONFIG.nightmare.xpPerFullDoor * 0.5;
+  assert.ok(
+    state.pressure.xp - xpBeforeAtk > CONFIG.nightmare.xpPerSecond * 0.2 + expectedMinDoorXp,
+    '普攻应正常产生磨门压力经验',
+  );
+});
+
+test('淘汰经验上限、淘汰长冷却与 Lv7->Lv9 经验跨度防雪崩守卫', () => {
+  assert.ok(CONFIG.nightmare.xpPerElimination <= 80, '单次淘汰经验不应过高以防连环跳级');
+  assert.ok(CONFIG.roommates.eliminationCooldown >= 70, '连续淘汰冷却应至少 70 秒');
+  const lv7To9Span = CONFIG.nightmare.pressureXpForLevel[9] - CONFIG.nightmare.pressureXpForLevel[7];
+  assert.ok(lv7To9Span >= 750, `Lv7->Lv9 经验跨度 (${lv7To9Span}) 过小容易被连推跳过中盘`);
+
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 952, autoBed: true });
+  state.player.doorMaxHp = 1e9;
+  state.player.doorHp = 1e9;
+  advance(state, state.spawnAt + 0.5 - state.now, 0.1);
+  state.nightElapsed = Math.max(state.nightElapsed, CONFIG.roommates.firstEliminationMinTime + 5);
+
+  const [rm1, rm2] = state.roommates;
+  rm1.doorHp = 0;
+  advance(state, 0.1, 0.1);
+  assert.equal(rm1.alive, false, '首名破门舍友应正常淘汰');
+
+  // 冷却期内（<72s）第二名门血归零的舍友应受冷却锁保护保留 1 血
+  advance(state, 50, 0.5);
+  const xpBeforeSecondTry = state.pressure.xp;
+  rm2.doorHp = 0;
+  advance(state, 0.1, 0.1);
+  assert.equal(rm2.alive, true, '淘汰冷却期内不应连续淘汰第二名舍友');
+  assert.ok(rm2.doorHp >= 1, '被冷却保护的舍友门血应保留至少 1 点');
+  assert.ok(
+    state.pressure.xp - xpBeforeSecondTry < CONFIG.nightmare.xpPerElimination * 0.5,
+    '未触发淘汰时不应发放淘汰经验',
+  );
+});
+
+test('高压期 AI 舍友受攻提前升门且淘汰后梦魇按权重重选目标而非必锁玩家', () => {
+  // 1. 高压期（Lv.6+）受攻门血 ~50% 时，有资源的舍友应立刻升门而非死等 <38%
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 953, autoBed: true });
+  state.player.doorMaxHp = 1e9;
+  state.player.doorHp = 1e9;
+  advance(state, state.spawnAt + 0.5 - state.now, 0.1);
+  state.pressure.level = 6;
+  state.pressure.xp = CONFIG.nightmare.pressureXpForLevel[6];
+
+  const rm = state.roommates[0];
+  rm.bedLevel = 4;
+  rm.doorLevel = 4;
+  rm.maxDoorHp = CONFIG.door.hp[4];
+  rm.doorHp = Math.round(rm.maxDoorHp * 0.50);
+  rm.dream = 1e5;
+  rm.reagent = 1e4;
+  rm.showerReadyAt = state.now + 999;
+
+  const nm = state.activeNightmares[0];
+  nm.state = 'attack';
+  nm.targetRoomId = rm.roomId;
+  nm.attackTimer = 999;
+  monsterState(state, nm.id).nextSwitchAt = state.now + 999;
+
+  advance(state, 2.0, 0.1);
+  assert.ok(rm.doorLevel >= 5, `Lv.6 受攻 50% 血时舍友应提前升门保命（当前门级 Lv.${rm.doorLevel}）`);
+
+  // 2. 多组 seed 下舍友被淘汰时，梦魇重选目标应分散到其他存活舍友与玩家房间
+  const nextTargets = new Set();
+  for (let i = 0; i < 16; i += 1) {
+    const run = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 2000 + i * 37, autoBed: true });
+    run.player.doorMaxHp = 1e9;
+    run.player.doorHp = 1e9;
+    advance(run, run.spawnAt + 0.5 - run.now, 0.1);
+    run.nightElapsed = Math.max(run.nightElapsed, CONFIG.roommates.firstEliminationMinTime + 5);
+    const victim = run.roommates[0];
+    const hunter = run.activeNightmares[0];
+    hunter.targetRoomId = victim.roomId;
+    hunter.state = 'attack';
+    victim.doorHp = 0;
+    advance(run, 0.1, 0.1);
+    assert.equal(victim.alive, false);
+    assert.notEqual(hunter.targetRoomId, victim.roomId);
+    if (hunter.targetRoomId) nextTargets.add(hunter.targetRoomId);
+  }
+  assert.ok(
+    nextTargets.size >= 3,
+    `淘汰舍友后梦魇应按权重重选多种存活目标而非 100% 强制锁玩家（实际命中 ${nextTargets.size} 间）`,
+  );
 });

@@ -52,8 +52,10 @@ function createInternals(state) {
     lastEliminationAt: -1e9,
     lastCoinEventAt: -1e9,
     lastGhostHitEventAt: -1e9,
-    // 取款机每秒结算窗口
+    // 取款机每秒结算窗口与产能浮动数值累积器
     atm: new Map(),
+    yieldTimers: new Map(),
+    yieldAccum: new Map(),
     // 当前激活的反应链 pair key 集合
     activePairs: new Set(),
     reactionIds: new Set(),
@@ -152,6 +154,7 @@ export function monsterState(state, nightmareId) {
       nextRetreatAt: 0,
       retreatsUsed: 0,
       retreatPhase: null,
+      retreatNode: null,
       retreatMoveElapsed: 0,
       retreatRecoverElapsed: 0,
       brittleUntil: 0,

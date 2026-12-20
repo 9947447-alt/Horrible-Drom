@@ -132,9 +132,12 @@ function applyBoxOutcomeForPlayer(state, box, outcome, rngFn) {
   if (index < 0) return;
 
   if (outcome.kind === 'building') {
-    const face = getBuildCost(outcome.type, { stage: outcome.stage || 1 }) || { dream: 80 };
+    const face = getBuildCost(outcome.type, { stage: outcome.stage || 1 }) || { dream: 80, reagent: 0 };
     const paid = box.paidDream || CONFIG.blindBox.baseCost;
     const isSpec = isSpecialFacilityType(outcome.type);
+    const pureReagentInvested = !isSpec && !(face.dream > 0) && (face.reagent > 0)
+      ? Math.min(face.reagent, Math.max(2, Math.round(paid / 40)))
+      : 0;
     const spawned = {
       id: box.id,
       type: outcome.type,
@@ -147,7 +150,12 @@ function applyBoxOutcomeForPlayer(state, box, outcome, rngFn) {
       starter: false,
       fromBlindBox: true,
       blindBoxPaidDream: paid,
-      invested: isSpec ? { dream: 0, reagent: 0 } : { dream: Math.min(face.dream || paid, paid), reagent: 0 },
+      invested: isSpec
+        ? { dream: 0, reagent: 0 }
+        : {
+          dream: face.dream > 0 ? Math.min(face.dream, paid) : 0,
+          reagent: pureReagentInvested,
+        },
     };
     if (isSeriesTowerType(outcome.type)) {
       spawned.stage = outcome.stage || 1;

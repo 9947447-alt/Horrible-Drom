@@ -252,20 +252,37 @@ export function sellBuilding(state, id) {
   }
   const special = isSpecialFacilityType(building.type) ? getSpecialFacilityDef(building.type) : null;
   const extraTag = special && special.rarity === 'N' ? '（清理废品）' : '';
+  const refundText = refund.dream > 0 && refund.reagent > 0
+    ? `返还梦能 ${refund.dream} · 试剂 ${refund.reagent}`
+    : (refund.reagent > 0 ? `返还试剂 ${refund.reagent}` : `返还梦能 ${refund.dream}`);
   pushEvent(
     state,
-    `拆除 ${getBuildingLabel(building)}${extraTag}，返还梦能 ${refund.dream}${refund.reagent ? ` · 试剂 ${refund.reagent}` : ''}。`,
+    `拆除 ${getBuildingLabel(building)}${extraTag}，${refundText}。`,
     'sell',
   );
-  pushFx(state, {
-    kind: 'text',
-    space: 'tile',
-    x: building.tile.x,
-    y: building.tile.y,
-    text: `+${refund.dream}`,
-    color: '#ffc75a',
-    ttl: 1,
-  });
+  if (refund.dream > 0) {
+    pushFx(state, {
+      kind: 'yield',
+      resource: 'dream',
+      space: 'tile',
+      x: building.tile.x,
+      y: building.tile.y - 0.2,
+      text: `+${refund.dream}`,
+      color: '#ffc75a',
+      ttl: 1,
+    });
+  } else if (refund.reagent > 0) {
+    pushFx(state, {
+      kind: 'yield',
+      resource: 'reagent',
+      space: 'tile',
+      x: building.tile.x,
+      y: building.tile.y - 0.2,
+      text: `+${refund.reagent}`,
+      color: '#63f2cf',
+      ttl: 1,
+    });
+  }
   recomputeReactions(state);
   return { ok: true, id: building.id, refund };
 }

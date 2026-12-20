@@ -18,7 +18,7 @@ import { clamp, damp } from './util.js';
 export const TILE = Object.freeze({
   PX: 48,
   SIZE: 48,
-  MIN_ZOOM: 0.22,
+  MIN_ZOOM: 0.14,
   MAX_ZOOM: 2.4,
 });
 

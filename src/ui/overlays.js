@@ -3,7 +3,7 @@
 
 import {
   CONFIG, DIFFICULTIES, NIGHTMARES, REACTIONS, TOWER_SERIES, ACID_STAGES, SPECIAL_TOWERS, DEVICES,
-  SPECIAL_FACILITIES, BLIND_BOX_DEF,
+  SPECIAL_FACILITIES, BLIND_BOX_DEF, ROOMS,
   ACHIEVEMENTS, ACHIEVEMENT_LOOKUP, DAILY_LOOKUP, getDailyPlan,
   getRoom, getDeviceStats, getSpecialFacilityStats, roman,
 } from '../content/index.js';
@@ -80,7 +80,6 @@ function renderDifficulty(ctx) {
       <span class="diff-card__stats">
         ${difficultyStats(def).map((row) => `<span class="diff-stat"><span>${esc(row.k)}</span><b>${esc(row.v)}</b></span>`).join('')}
       </span>
-      <span class="diff-card__target">目标通关率 <b>${esc(def.targetWin || '—')}</b></span>
     </button>`).join('');
 
   const body = `
@@ -298,7 +297,7 @@ function buildCatalogPanel() {
   return `
     <section class="codex-section">
       <h3 class="codex-section__title">${icon('blind_box', '', 16)} 未知试剂盲盒（快捷键 B）</h3>
-      <p class="codex-section__note">消耗 80×2^(床级-1) 梦能（12 秒冷却），全物品池随机开出 SSR/SR/R/N 特殊设施、随床位缩放的常规炮台/设备，或即时梦能/试剂/门维修/超频补给。</p>
+      <p class="codex-section__note">消耗 ${CONFIG.blindBox.baseCost}×2^(床级-1) 梦能（${CONFIG.blindBox.cooldown} 秒冷却），全物品池随机开出 SSR/SR/R/N 特殊设施、随床位缩放的常规炮台/设备，或即时梦能/试剂/门维修/超频补给。</p>
       <ul class="catalog-list">
         <li class="catalog-row" style="--catalog-accent:${esc(BLIND_BOX_DEF.accent)}">
           <span class="catalog-row__icon">${icon('blind_box', '', 17)}</span>
@@ -371,10 +370,10 @@ function operationsPanel(ctx) {
         <ul class="ops-list ops-list--rules">
           <li><span>目标</span><b>击退本局全部梦魇（无天亮倒计时）</b></li>
           <li><span>失败</span><b>气密门被破后在房内被梦魇撞上，或走廊滞留遇魇</b></li>
-          <li><span>抢房</span><b>5 名 AI 舍友同场竞速，留有 6 间空房；起始设施进房揭晓</b></li>
-          <li><span>资源</span><b>上床后冷凝床 2 倍递增产梦能，层析仪产试剂，可开盲盒抽奖</b></li>
-          <li><span>成长</span><b>梦魇无限次数残血回楼梯间回血（灼烧可降 40% 治疗）</b></li>
-          <li><span>噩梦</span><b>第 5 分 20 秒追加第二只梦魇，深渊提前至 4 分 10 秒</b></li>
+          <li><span>抢房</span><b>${CONFIG.roommates.count} 名 AI 舍友纯随机进房，共 ${ROOMS.length} 间（含中岛与嵌套套间）；起始设施进房揭晓</b></li>
+          <li><span>资源</span><b>床产梦能、层析仪产试剂；矿机与所有增幅/辅助设备均纯试剂建造升级</b></li>
+          <li><span>成长</span><b>梦魇残血会无限次退回东西南北回血点回血（灼烧可降 40% 治疗）</b></li>
+          <li><span>噩梦</span><b>第 ${fmtSpan(DIFFICULTIES.nightmare.secondaryAt)} 追加第二只梦魇，深渊提前至 ${fmtSpan(DIFFICULTIES.abyss.secondaryAt)}</b></li>
         </ul>
       </section>
       <section class="ops-card">
@@ -383,7 +382,7 @@ function operationsPanel(ctx) {
           <li><span>床门</span><b>床共 10 级、门共 12 级；升床前门需达到 2/4/5/7/8/10/11 级</b></li>
           <li><span>酸系</span><b>塔到 III 级后“研究”可解锁下一阶段并提升全局阶段</b></li>
           <li><span>盲盒</span><b>按 B 或切换盲盒页签，可开出特殊设施、高阶炮台与补给</b></li>
-          <li><span>门体</span><b>气密门可自动缓慢回血；中和池/R 维修/Q 喷淋可应急保门</b></li>
+          <li><span>门体</span><b>气密门按等级每秒自动回血（战时 2%–20%）；中和池/R 维修/Q 喷淋可应急保门</b></li>
         </ul>
         <div class="ops-card__actions">
           ${btn({ label: '阅读 12 章图鉴教程', iconName: 'mortarboard', cls: 'btn btn--primary btn--sm', extra: 'data-help-open-chapters="1"' })}
@@ -633,7 +632,7 @@ function renderAbout(ctx) {
       </section>
       <section class="about-card">
         <h3>${icon('users', '', 16)} 制作</h3>
-        <p>个人原创项目 · v7.1</p>
+        <p>个人原创项目 · v8.0</p>
         <p>玩法骨架致敬经典“守门发育”类型，名称、美术、文案、数值与系统均为原创实现。</p>
       </section>
     </div>`;
@@ -901,18 +900,18 @@ function renderResult(ctx) {
 const TUTORIAL_STEPS = [
   {
     icon: 'target', title: '未知抢房',
-    body: '熄灯前 30 秒与 5 名 AI 舍友同场抢房（留有 6 间空宿舍），用 WASD 或点击地面冲进空房，靠近床按 E 上床锁门。',
+    body: `熄灯前 30 秒与 ${CONFIG.roommates.count} 名 AI 舍友在 ${ROOMS.length} 间宿舍同场抢房（含中岛与嵌套房），用 WASD 或点击地面冲进空房，靠近床按 E 上床锁门。`,
     note: '进房前完全看不到内部起始设施，上床瞬间随机揭晓（含 12 种稀有特殊设施）；抽到 N 级废品可直接拆除。',
   },
   {
     icon: 'dream', title: '倍增发育',
-    body: '冷凝床 Lv.1–10 产梦能与升级均 2 倍递进，气密门 Lv.1–12 具备自动缓慢回血；按 B 或用「盲盒」页签可全池抽奖。',
-    note: '床升级前气密门需先达 2 / 4 / 5 / 7 / 8 / 10 / 11 级；盲盒冷却 12 秒且随床位翻倍定价。',
+    body: '冷凝床 Lv.1–10 产梦能，层析仪产试剂，矿机与各类增幅辅助均纯试剂建造升级；气密门 Lv.1–12 按等级每秒自动高额回血。',
+    note: '床升级前气密门需先达 2 / 4 / 5 / 7 / 8 / 10 / 11 级；按 B 或用「盲盒」页签可全池抽奖。',
   },
   {
     icon: 'grid', title: '实验台建塔',
     body: '用底部建造抽屉（1–0 / B）选择装置并点击房间空格放置。选中已建装置可查看稀有度、升级、研究或拆除。',
-    note: '每个房间均有缺角与内隔断，提前规划好炮台与设备位置。',
+    note: '每个房间均有缺角、内隔断或嵌套通道，提前规划好炮台与设备位置。',
   },
   {
     icon: 'spark', title: '邻接反应链',
@@ -921,7 +920,7 @@ const TUTORIAL_STEPS = [
   },
   {
     icon: 'door', title: '防线与回血猎杀',
-    body: '梦魇残血会无限次退回楼梯间回血，可用灼烧（-40% 治疗）或在撤退途中拦截击杀！R 修门、Q 喷淋、H 回房。',
+    body: '梦魇残血会无限次退回东西南北回血点回血，可用灼烧（-40% 治疗）或在撤退途中拦截击杀！R 修门、Q 喷淋、H 回房。',
     note: '按 Space 暂停，Esc 取消建造或关闭面板；本手册可在右上角随时重看。',
   },
 ];
@@ -929,23 +928,23 @@ const TUTORIAL_STEPS = [
 const TUTORIAL_STEPS_MOBILE = [
   {
     icon: 'target', title: '未知抢房',
-    body: '熄灯前 30 秒与 5 名 AI 舍友同场抢房（留有 6 间空宿舍），用左下虚拟摇杆或点地面冲进空房，靠近床点「上床」锁门。',
+    body: `熄灯前 30 秒与 ${CONFIG.roommates.count} 名 AI 舍友在 ${ROOMS.length} 间宿舍抢房（含中岛与嵌套房），用左下虚拟摇杆或点地面冲进空房，靠近床点「上床」锁门。`,
     note: '进房前完全看不到内部起始设施，上床瞬间随机揭晓（含 12 种稀有特殊设施）；抽到 N 级废品可直接拆除。',
   },
   {
     icon: 'dream', title: '倍增发育',
-    body: '冷凝床 Lv.1–10 产梦能与升级均 2 倍递进，气密门 Lv.1–12 具备自动缓慢回血；点底栏「盲盒」可全池抽奖。',
-    note: '床升级前气密门需先达 2 / 4 / 5 / 7 / 8 / 10 / 11 级；盲盒冷却 12 秒且随床位翻倍定价。',
+    body: '冷凝床产梦能、层析仪产试剂，矿机与辅助设施纯试剂建造升级；气密门 Lv.1–12 战时亦可按等级自动高额回血。',
+    note: '床升级前气密门需先达 2 / 4 / 5 / 7 / 8 / 10 / 11 级；点底栏「盲盒」可全池抽奖。',
   },
   {
     icon: 'grid', title: '点格直建',
     body: '直接点房间空格即可弹出 6 类建造面板，也可点底栏「建造」选购；点击已建装置可看稀有度、升级、研究或拆除。',
-    note: '每个房间均有缺角与内隔断，选空格时面板上方会自动提示邻格可触发的反应链。',
+    note: '每个房间均有缺角、内隔断或嵌套通道，选空格时面板上方会自动提示邻格可触发的反应链。',
   },
   TUTORIAL_STEPS[3],
   {
     icon: 'door', title: '防线与回血猎杀',
-    body: '梦魇残血会无限次退回楼梯间回血，可用灼烧（-40% 治疗）或在撤退途中拦截击杀！点床或门即可升级、维修与喷淋。',
+    body: '梦魇残血会无限次退回东西南北回血点回血，可用灼烧（-40% 治疗）或在撤退途中拦截击杀！点床或门即可升级、维修与喷淋。',
     note: '点左上小地图可展开整层雷达，点顶部梦魇条可看技能弱点；右上随时暂停或重看本手册。',
   },
 ];

@@ -5,8 +5,9 @@ import {
   isBuildableTile, getAcidStage, getAcidStats, getAcidUpgradeCost,
   getSeriesStats, getSeriesUpgradeCost,
   getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost,
-  getBuildingLabel, DIFFICULTIES, CONFIG,
+  getBuildingLabel, DIFFICULTIES, CONFIG, getDeviceDef, getDoorUpgradeCost,
 } from '../src/content/index.js';
+import { createRun, build, sellBuilding } from '../src/game/index.js';
 
 test('十二间宿舍尺寸与起始道具有效', () => {
   const ids = new Set();
@@ -23,7 +24,7 @@ test('十二间宿舍尺寸与起始道具有效', () => {
     for (let y = 0; y < room.h; y += 1) for (let x = 0; x < room.w; x += 1) if (isBuildableTile(room, { x, y })) free += 1;
     assert.ok(free >= 38, `${room.id} 至少 38 个可建格（实际 ${free}）`);
   }
-  assert.equal(ROOMS.length, 12);
+  assert.equal(ROOMS.length, 20);
 });
 
 test('酸系六阶段与 I–III 成长', () => {
@@ -149,4 +150,61 @@ test('v2.1 室友性格/每日挑战/成就数据完整', async () => {
   const effects = social.getDailyEffects(['thin_air', 'brittle']);
   assert.equal(effects.economyMult, 0.9);
   assert.equal(effects.doorHpMult, 0.85);
+});
+
+test('全纯试剂设备建造升级、门与炮台物价上调守卫', () => {
+  // 1. 除层析仪外，全部 11 种常规功能设备（矿机、取款机、增幅、辅助、护门）一律纯试剂建造与升级
+  const pureReagentDevices = DEVICES.filter((d) => d.type !== 'analyzer');
+  assert.equal(pureReagentDevices.length, 11);
+  for (const dev of pureReagentDevices) {
+    assert.equal(dev.buildCost.dream, 0, `${dev.type} 建造必须纯试剂（dream === 0）`);
+    assert.ok(dev.buildCost.reagent > 0, `${dev.type} 建造必须消耗试剂`);
+    for (let lv = 1; lv < dev.maxLevel; lv += 1) {
+      const up = getDeviceUpgradeCost(dev.type, lv);
+      assert.equal(up.dream, 0, `${dev.type} Lv.${lv}->${lv + 1} 升级必须纯试剂`);
+      assert.ok(up.reagent > 0, `${dev.type} Lv.${lv}->${lv + 1} 升级必须消耗试剂`);
+    }
+  }
+  const mineDef = getDeviceDef('dream_mine');
+  assert.equal(mineDef.buildCost.dream, 0);
+  assert.ok(mineDef.buildCost.reagent >= 10);
+
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 808, autoBed: true });
+  state.buildings = [];
+  state.player.dream = 0;
+  state.player.reagent = mineDef.buildCost.reagent;
+  const tile = { x: 4, y: 2 };
+  assert.equal(isBuildableTile(ROOMS.find((r) => r.id === 'room-301'), tile), true);
+
+  const res = build(state, 'dream_mine', {}, tile);
+  assert.equal(res.ok, true, `0 梦能下应可纯试剂建造梦晶矿机: ${res.error}`);
+  assert.equal(state.player.dream, 0);
+  assert.equal(state.player.reagent, 0);
+
+  const sold = sellBuilding(state, res.id);
+  assert.equal(sold.ok, true);
+  assert.equal(state.player.dream, 0);
+  assert.equal(state.player.reagent, Math.floor(mineDef.buildCost.reagent * CONFIG.sellRefund));
+
+  // 2. 气密门升级费用上调且严格递增（Lv.1->2 >= 110）
+  let prevDream = 0;
+  for (let lv = 1; lv < CONFIG.door.maxLevel; lv += 1) {
+    const cost = getDoorUpgradeCost(lv);
+    assert.ok(cost.dream > prevDream);
+    if (lv === 1) assert.ok(cost.dream >= 110, `门 Lv.1->2 价格应上调（实际 ${cost.dream}）`);
+    prevDream = cost.dream;
+  }
+
+  // 3. 炮台物价上调：1 阶 <= 起始梦能，高阶与特化炮台均上调且跨阶严格递增
+  for (const series of TOWER_SERIES) {
+    assert.ok(series.stages[0].buildCost.dream <= CONFIG.startingDream, `${series.label} 1 阶应开局可建`);
+    assert.ok(series.stages[5].buildCost.dream >= 20000, `${series.label} 6 阶造价应上调至 >= 20000`);
+    for (let i = 1; i < series.stages.length; i += 1) {
+      assert.ok(series.stages[i].buildCost.dream > series.stages[i - 1].buildCost.dream);
+    }
+  }
+  const cryo = SPECIAL_TOWERS.find((t) => t.type === 'cryo_turret');
+  const tesla = SPECIAL_TOWERS.find((t) => t.type === 'tesla_coil');
+  assert.ok(cryo.buildCost.dream >= 320);
+  assert.ok(tesla.buildCost.dream >= 360);
 });

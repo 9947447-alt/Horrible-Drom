@@ -328,6 +328,13 @@ function convertDamageToDream(state, sourceBuilding, dealt, atmOptions = {}) {
     } else {
       state.player.dream += gain;
       state.stats.dreamEarned += gain;
+      const accKey = `atm:${atm.id}`;
+      let acc = internals.yieldAccum.get(accKey);
+      if (!acc) {
+        acc = { amount: 0, flushAt: state.now + 0.35 };
+        internals.yieldAccum.set(accKey, acc);
+      }
+      acc.amount += gain;
       if (state.now - internals.lastCoinEventAt >= 3 && gain >= 1) {
         internals.lastCoinEventAt = state.now;
         pushEvent(state, `取款机结算 +${Math.round(gain)} 梦能。`, 'coin');
@@ -457,8 +464,8 @@ function launchAlkaliBomb(state, building, context, primary, options = {}) {
     }
   }
   const toWorld = {
-    x: Math.max(0.5, Math.min((FLOORPLAN.width || 68) - 0.5, tx)),
-    y: Math.max(0.5, Math.min((FLOORPLAN.height || 46) - 0.5, ty)),
+    x: Math.max(0.5, Math.min((FLOORPLAN.width || 84) - 0.5, tx)),
+    y: Math.max(0.5, Math.min((FLOORPLAN.height || 58) - 0.5, ty)),
   };
 
   const delay = effects.bombDelay ?? 0.5;

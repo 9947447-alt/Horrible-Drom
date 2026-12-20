@@ -221,16 +221,16 @@ async function runFullGuidedE2E(viewport) {
       assert.equal(await browser.evalJs(`document.querySelector('.mbuild-sheet').dataset.sheetSnap`), 'full');
       await assertGuideHealthy(browser, true, 'step2-full-economy');
       await browser.shot(path.join(shotDir, '03b-step2-full-drawer.png'));
-      // 切回半开点选矿机
+      // 切回半开点选层析仪
       await browser.clickSelector('.mbuild-sheet [data-ms-snap]');
       await sleepMs(180);
-      await browser.clickSelector('.mbuild-sheet [data-build-item="dream_mine"]');
+      await browser.clickSelector('.mbuild-sheet [data-build-item="analyzer"]');
     } else {
       await browser.clickSelector('.dock [data-build-tab="economy"]');
       await sleepMs(150);
       await assertGuideHealthy(browser, false, 'step2-economy');
       await browser.shot(path.join(shotDir, '03-step2-economy.png'));
-      await browser.clickSelector('.dock [data-build-item="dream_mine"]');
+      await browser.clickSelector('.dock [data-build-item="analyzer"]');
     }
     await sleepMs(150);
     const mineSpot = await browser.evalJs(`window.__tutE2E.freeTile()`);

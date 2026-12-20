@@ -4,7 +4,7 @@
 
 import {
   CONFIG, FLOORPLAN, REACTIONS, ROOMMATE_NAMES, ROOMMATE_TRAITS, DAILY_LOOKUP, ROOMS,
-  getDailyPlan, getBedUpgradeCost, getDoorUpgradeCost, getAcidStage, getBuildDef,
+  getDailyPlan, getBedUpgradeCost, getDoorUpgradeCost, getDoorRegenPct, getAcidStage, getBuildDef,
   getNightmare, getRoom, getSeriesStage, isNearRoomBed, isSeriesTowerType,
 } from '../content/index.js';
 import { icon, nightmarePortrait } from './icons.js';
@@ -1290,11 +1290,13 @@ export function createHud({ call, notify, openOverlay, togglePause, onBuildBlock
       setDisabled(refs.repairBtn, reason);
     }
     if (refs.doorNote) {
+      const combatPct = fmtNum(getDoorRegenPct(door.level, false) * 100, 1);
+      const idlePct = fmtNum(getDoorRegenPct(door.level, true) * 100, 1);
       const note = door.locked
         ? '臭气弥漫：门体与自动回血锁定'
         : (door.hp < door.maxHp
-          ? `维修需 ${door.repairCost} 梦能 · 自动回血 0.25%–0.65%/s`
-          : '密封完整 · 门体自动缓慢回血');
+          ? `维修需 ${door.repairCost} 梦能 · 自愈 ${combatPct}%/s（脱战 ${idlePct}%/s）`
+          : `密封完整 · 战时自愈 ${combatPct}%/s`);
       setText(refs.doorNote, note);
     }
 
@@ -1522,8 +1524,9 @@ export function createHud({ call, notify, openOverlay, togglePause, onBuildBlock
         lastRepCostHtml: '',
       };
     }
+    const quickCombatPct = fmtNum(getDoorRegenPct(door.level, false) * 100, 1);
     setText(quickSheetRefs.titleEl, `气密门 · Lv.${door.level} / ${door.maxLevel}`);
-    setText(quickSheetRefs.subEl, door.locked ? '臭气锁修中，暂无法升级/维修' : `耐久 ${fmtInt(door.hp)} / ${fmtInt(door.maxHp)} · 自动回血`);
+    setText(quickSheetRefs.subEl, door.locked ? '臭气锁修中，暂无法升级/维修' : `耐久 ${fmtInt(door.hp)} / ${fmtInt(door.maxHp)} · 自愈 ${quickCombatPct}%/s`);
     if (quickSheetRefs.hpBarEl) quickSheetRefs.hpBarEl.classList.toggle('is-low', door.pct <= 0.3);
     if (quickSheetRefs.hpFillEl) quickSheetRefs.hpFillEl.style.setProperty('--v', `${(door.pct * 100).toFixed(1)}%`);
     setText(quickSheetRefs.hpPctEl, `${Math.round(door.pct * 100)}%`);
@@ -1614,19 +1617,34 @@ export function createHud({ call, notify, openOverlay, togglePause, onBuildBlock
     sheet.hidden = false;
     const rooms = s.rooms || {};
     const nmList = (s.activeNightmares || []).filter((n) => n && n.state !== 'dead' && num(n.hp, 1) > 0 && n.pos);
-    const w = FLOORPLAN.width || 68;
-    const h = FLOORPLAN.height || 46;
-    if (lastRadarKey !== 'radar-v1' || !radarRefs) {
-      lastRadarKey = 'radar-v1';
+    const w = FLOORPLAN.width || 84;
+    const h = FLOORPLAN.height || 58;
+    if (lastRadarKey !== 'radar-v2' || !radarRefs) {
+      lastRadarKey = 'radar-v2';
       const roomRects = ROOMS.map((room) => {
-        const cx = room.origin.x + room.w * 0.5 - 0.5;
-        const cy = room.origin.y + room.h * 0.5 - 0.5;
+        const isOuterNested = room.nestedKind === 'alcove_outer' || room.nestedKind === 'door_outer';
+        const isInnerNested = room.nestedKind === 'alcove_inner' || room.nestedKind === 'door_inner';
+        const cx = isOuterNested && room.bed
+          ? room.origin.x + room.bed.x + room.bed.w * 0.5
+          : room.origin.x + room.w * 0.5 - 0.5;
+        const cy = isOuterNested && room.bed
+          ? room.origin.y + room.bed.y + room.bed.h * 0.5
+          : room.origin.y + room.h * 0.5 - 0.5;
+        const baseMask = isInnerNested
+          ? `<rect x="${room.origin.x - 0.5}" y="${room.origin.y - 0.5}" width="${room.w}" height="${room.h}" rx="0.5" fill="rgba(16,17,22,0.92)" />`
+          : '';
         return `
           <g class="radar-room" data-radar-world="${cx.toFixed(1)},${cy.toFixed(1)}">
+            ${baseMask}
             <rect data-radar-room-rect="${esc(room.id)}" x="${room.origin.x - 0.5}" y="${room.origin.y - 0.5}" width="${room.w}" height="${room.h}" rx="0.6" fill="rgba(169,169,175,0.12)" stroke="#6C6C73" stroke-width="0.45" />
-            <text x="${cx}" y="${cy + 0.7}" text-anchor="middle" font-size="2.3" fill="#E9E9EC" font-weight="700">${esc(room.number)}</text>
+            <text x="${cx}" y="${cy + 0.7}" text-anchor="middle" font-size="2.1" fill="#E9E9EC" font-weight="700">${esc(room.number)}</text>
           </g>`;
       }).join('');
+      const healNodesSvg = (FLOORPLAN.healNodes || []).map((node) => `
+        <g class="radar-room" data-radar-world="${node.x},${node.y}">
+          <circle cx="${node.x}" cy="${node.y}" r="1.5" fill="rgba(220,56,64,0.28)" stroke="#ff5a52" stroke-width="0.4" />
+          <path d="M${node.x - 0.7} ${node.y}h1.4M${node.x} ${node.y - 0.7}v1.4" stroke="#ffd4d0" stroke-width="0.38" />
+        </g>`).join('');
       const stairs = FLOORPLAN.stairs;
       const stairsSvg = stairs ? `
         <g class="radar-room" data-radar-world="${(stairs.x + stairs.w * 0.5).toFixed(1)},${(stairs.y + stairs.h * 0.5).toFixed(1)}">
@@ -1639,13 +1657,13 @@ export function createHud({ call, notify, openOverlay, togglePause, onBuildBlock
             <span class="mobile-sheet__ico">${icon('target', '', 17)}</span>
             <div class="mobile-sheet__titles">
               <b>楼层雷达 · 点击房间跳转视角</b>
-              <small>红点为活跃梦魇 · 金色为本房位置</small>
+              <small>红十字为四向回血点 · 红点为活跃梦魇 · 金色为本房</small>
             </div>
           </div>
           <button type="button" class="iconbtn mobile-sheet__close" data-act="hud.closeRadar" aria-label="关闭雷达">${icon('close', '', 18)}</button>
         </div>
         <div class="radar-svg-wrap">
-          <svg class="radar-svg" viewBox="-0.5 -0.5 ${w} ${h}" role="img" aria-label="楼层平面雷达">${stairsSvg}${roomRects}<g data-radar-dyn></g></svg>
+          <svg class="radar-svg" viewBox="-0.5 -0.5 ${w} ${h}" role="img" aria-label="楼层平面雷达">${stairsSvg}${healNodesSvg}${roomRects}<g data-radar-dyn></g></svg>
         </div>
         <div class="radar-foot">
           <button type="button" class="btn btn--primary btn--sm" data-act="hud.focusHome">${icon('home', 'btn__ico', 14)}<span class="btn__label">回到本房</span></button>

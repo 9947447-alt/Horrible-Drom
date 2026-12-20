@@ -12,7 +12,7 @@ import {
 import { getBuildingMuzzle } from './buildings.js';
 import { nightmareBodyCenter } from './nightmares.js';
 import {
-  CONFIG, getAcidStage, getBuildingStats, getDeviceStats, getNightmare, getRoom, getRoomFloorMeta, getSeriesStage, getTargetWorldPos, isPointInTowerRange, isSeriesTowerType, localToWorld,
+  CONFIG, getAcidStage, getBuildingStats, getDeviceStats, getNightmare, getRoom, getRoomFloorMeta, getRunDifficultyProfile, getSeriesStage, getTargetWorldPos, isPointInTowerRange, isSeriesTowerType, localToWorld,
 } from '../content/index.js';
 import { FX_STYLE, getNightmareLook } from './themes.js';
 
@@ -844,8 +844,181 @@ export function createFxSystem() {
     }
     ctx.restore();
 
-    // 5. 世界空间飘字（tile / world / door / boss）
+    // 5. 世界空间飘字（tile / world / door / boss）+ 视野内舍友产能浮动 [图标]+x
     drawStateFxBySpace(ctx, env, false, s, reduced);
+    drawVisibleRoommateYieldPops(ctx, env, view, s, reduced);
+  }
+
+  function formatCompactYield(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n >= 1000000) return `+${(n / 1000000).toFixed(1)}M`;
+    if (n >= 10000) return `+${(n / 1000).toFixed(1)}k`;
+    if (n >= 1000) return `+${(n / 1000).toFixed(2).replace(/\.?0+$/, '')}k`;
+    if (n >= 10) return `+${Math.round(n)}`;
+    if (Math.abs(n - Math.round(n)) < 0.05) return `+${Math.round(n)}`;
+    return `+${n.toFixed(1)}`;
+  }
+
+  // 手绘矢量资源小图标：梦能为金色星晶菱形，试剂为青绿色锥形烧瓶（零 Emoji、零文字后缀）
+  function drawResourceBadgeIcon(ctx, resource, cx, cy, r) {
+    const closePathSafe = () => {
+      if (typeof ctx.closePath === 'function') ctx.closePath();
+    };
+    const quadToSafe = (cpx, cpy, x, y) => {
+      if (typeof ctx.quadraticCurveTo === 'function') ctx.quadraticCurveTo(cpx, cpy, x, y);
+      else ctx.lineTo(x, y);
+    };
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (resource === 'reagent') {
+      // 锥形试剂烧瓶矢量图标
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.34, -r * 0.95);
+      ctx.lineTo(r * 0.34, -r * 0.95);
+      ctx.lineTo(r * 0.34, -r * 0.32);
+      ctx.lineTo(r * 0.92, r * 0.68);
+      quadToSafe(r * 0.96, r * 0.95, r * 0.62, r * 0.95);
+      ctx.lineTo(-r * 0.62, r * 0.95);
+      quadToSafe(-r * 0.96, r * 0.95, -r * 0.92, r * 0.68);
+      ctx.lineTo(-r * 0.34, -r * 0.32);
+      closePathSafe();
+      ctx.fillStyle = '#0f2222';
+      ctx.fill();
+      ctx.lineWidth = Math.max(1.0, r * 0.24);
+      ctx.strokeStyle = '#63f2cf';
+      ctx.stroke();
+
+      // 瓶内荧光试剂液面
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.56, r * 0.14);
+      ctx.lineTo(r * 0.56, r * 0.14);
+      ctx.lineTo(r * 0.78, r * 0.72);
+      ctx.lineTo(-r * 0.78, r * 0.72);
+      closePathSafe();
+      ctx.fillStyle = '#63f2cf';
+      ctx.fill();
+
+      // 瓶口高光
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.46, -r * 0.95);
+      ctx.lineTo(r * 0.46, -r * 0.95);
+      ctx.strokeStyle = '#dcfff6';
+      ctx.lineWidth = Math.max(1.0, r * 0.24);
+      ctx.stroke();
+    } else {
+      // 梦能金色菱晶矢量图标
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.02);
+      ctx.lineTo(r * 0.86, 0);
+      ctx.lineTo(0, r * 1.02);
+      ctx.lineTo(-r * 0.86, 0);
+      closePathSafe();
+      ctx.fillStyle = '#ffd86b';
+      ctx.fill();
+      ctx.lineWidth = Math.max(1.0, r * 0.24);
+      ctx.strokeStyle = '#141008';
+      ctx.stroke();
+
+      // 内部高光星芒
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.58);
+      ctx.lineTo(r * 0.36, 0);
+      ctx.lineTo(0, r * 0.58);
+      ctx.lineTo(-r * 0.36, 0);
+      closePathSafe();
+      ctx.fillStyle = '#fff6d6';
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawYieldBadge(ctx, x, y, resource, text, size, alpha) {
+    if (!text || alpha <= 0.02) return;
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.font = `800 ${size}px ${FONT_SANS}`;
+    const textW = ctx.measureText(text).width;
+    const iconR = clamp(size * 0.44, 4.2, 7.2);
+    const gap = Math.max(3, size * 0.24);
+    const totalW = iconR * 2 + gap + textW;
+    const padX = Math.max(5, size * 0.42);
+    const pillW = totalW + padX * 2;
+    const pillH = size * 1.48;
+    const accent = resource === 'reagent' ? '#63f2cf' : '#ffd86b';
+
+    roundRect(ctx, x - pillW * 0.5, y - pillH * 0.5, pillW, pillH, pillH * 0.5, 'rgba(10, 13, 18, 0.78)');
+    ctx.strokeStyle = rgba(accent, 0.58);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const leftX = x - totalW * 0.5;
+    drawResourceBadgeIcon(ctx, resource, leftX + iconR, y, iconR);
+    drawText(ctx, text, leftX + iconR * 2 + gap, y + 0.5, {
+      align: 'left',
+      size,
+      weight: 800,
+      color: accent,
+      stroke: 'rgba(8, 10, 16, 0.92)',
+      strokeWidth: Math.max(2, size * 0.2),
+    });
+    ctx.restore();
+  }
+
+  function drawVisibleRoommateYieldPops(ctx, env, view, s, reduced) {
+    const state = env?.state;
+    if (!state || state.screen !== 'game' || (state.phase !== 'prep' && state.phase !== 'night')) return;
+    const roommates = Array.isArray(state.roommates) ? state.roommates : [];
+    if (!roommates.length) return;
+    const vp = view?.viewportWorld;
+    const simNow = env?.simNow ?? env?.now ?? state.now ?? 0;
+    const diff = getRunDifficultyProfile(state);
+    const econMult = (diff.economyMult || 1) * (state.dailyEffects?.economyMult || 1) * (CONFIG.roommates.economyMult || 1);
+    const size = clamp(10.5 * s, 8.5, 13.5);
+    const cycle = 1.25;
+
+    const emitVisual = (wx, wy, resource, amount, phaseOffset) => {
+      if (!(amount > 0)) return;
+      if (vp && (wx < vp.minX - 1 || wx > vp.maxX + 1 || wy < vp.minY - 1 || wy > vp.maxY + 1)) return;
+      const t = ((simNow + phaseOffset) % cycle) / cycle;
+      const ageK = clamp(t, 0, 1);
+      const alpha = ageK < 0.14 ? ageK / 0.14 : (ageK > 0.68 ? 1 - (ageK - 0.68) / 0.32 : 1);
+      const rise = (reduced ? 6 : easeOutCubic(ageK) * 20) * s;
+      const screenPos = worldToScreen(view, wx, wy);
+      drawYieldBadge(ctx, screenPos.x, screenPos.y - rise, resource, formatCompactYield(amount), size, alpha * 0.92);
+    };
+
+    for (let rIdx = 0; rIdx < roommates.length; rIdx += 1) {
+      const rm = roommates[rIdx];
+      if (!rm || !rm.alive || !rm.inBed || !rm.roomId) continue;
+      const room = getRoom(rm.roomId);
+      const meta = getRoomFloorMeta(rm.roomId);
+      if (!room || !meta) continue;
+      if (vp) {
+        const minX = room.origin.x - 1;
+        const maxX = room.origin.x + room.w + 1;
+        const minY = room.origin.y - 1;
+        const maxY = room.origin.y + room.h + 1;
+        if (maxX < vp.minX || minX > vp.maxX || maxY < vp.minY || minY > vp.maxY) continue;
+      }
+
+      const bedRate = (CONFIG.bed.income[rm.bedLevel || 1] || 4) * econMult;
+      emitVisual(meta.bedCenterWorld.x, meta.bedWorldRect.y - 0.15, 'dream', bedRate * cycle, rIdx * 0.21);
+
+      for (let bIdx = 0; bIdx < (rm.buildings || []).length; bIdx += 1) {
+        const b = rm.buildings[bIdx];
+        if (!b || !b.tile || (b.disabledUntil || 0) > simNow) continue;
+        if (b.type === 'dream_mine') {
+          const wp = localToWorld(room, { x: b.tile.x, y: b.tile.y - 0.25 });
+          const rate = (getDeviceStats('dream_mine', b.level || 1).dreamPerSec || 0) * econMult;
+          emitVisual(wp.x, wp.y, 'dream', rate * cycle, rIdx * 0.21 + (bIdx + 1) * 0.19);
+        } else if (b.type === 'analyzer') {
+          const wp = localToWorld(room, { x: b.tile.x, y: b.tile.y - 0.25 });
+          const rate = (getDeviceStats('analyzer', b.level || 1).reagentPerSec || 0) * econMult;
+          emitVisual(wp.x, wp.y, 'reagent', rate * cycle, rIdx * 0.21 + (bIdx + 1) * 0.19);
+        }
+      }
+    }
   }
 
   // ---------------- 屏幕空间绘制 ----------------
@@ -905,11 +1078,21 @@ export function createFxSystem() {
       const pos = resolveItemScreenPos(env, item);
 
       ctx.save();
-      if (kind === 'damage') {
+      if (kind === 'yield') {
+        const pop = reduced ? 1 : easeOutBack(clamp(age / 0.14, 0, 1));
+        const rise = (reduced ? 7 : easeOutCubic(k) * 24) * (screenOnly ? 1 : s);
+        const alpha = k > 0.68 ? 1 - (k - 0.68) / 0.32 : Math.min(1, age / 0.1);
+        const size = clamp(11.5 * (screenOnly ? 1 : s), 9.5, 15);
+        ctx.translate(pos.x, pos.y - rise);
+        ctx.scale(pop, pop);
+        drawYieldBadge(ctx, 0, 0, item.resource || 'dream', text, size, alpha);
+      } else if (kind === 'damage') {
+        const numVal = Math.abs(Number(text.replace(/[^0-9.]/g, ''))) || 0;
+        const magnitudeBoost = numVal >= 100000 ? 1.38 : (numVal >= 10000 ? 1.24 : (numVal >= 1000 ? 1.12 : 1.0));
         const pop = reduced ? 1 : easeOutBack(clamp(age / 0.15, 0, 1));
         const rise = easeOutCubic(k) * FX_STYLE.damage.rise * (screenOnly ? 1 : s);
         const alpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
-        const size = clamp(14 * (screenOnly ? 1 : s), 11, 20);
+        const size = clamp(14 * magnitudeBoost * (screenOnly ? 1 : s), 11, 26);
         ctx.globalAlpha = clamp(alpha, 0, 1);
         ctx.translate(pos.x, pos.y - rise);
         ctx.scale(pop, pop);

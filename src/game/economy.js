@@ -7,8 +7,10 @@ import {
   getBlindBoxCost,
   getBuildingSellRefund,
   getDeviceStats,
+  getDoorRegenPct,
   getDoorRepairCost,
   getDoorUpgradeCost,
+  getRoom,
   getSpecialFacilityStats,
 } from '../content/index.js';
 import { getInternals, roommateState } from './internals.js';
@@ -195,6 +197,126 @@ export function getIncomeRates(state) {
   };
 }
 
+export function formatYieldAmount(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n >= 1000000) return `+${(n / 1000000).toFixed(1)}M`;
+  if (n >= 10000) return `+${(n / 1000).toFixed(1)}k`;
+  if (n >= 1000) return `+${(n / 1000).toFixed(2).replace(/\.?0+$/, '')}k`;
+  if (n >= 10) return `+${Math.round(n)}`;
+  if (Math.abs(n - Math.round(n)) < 0.05) return `+${Math.round(n)}`;
+  return `+${n.toFixed(1)}`;
+}
+
+function emitPlayerYieldPopups(state, dt) {
+  if (!state || !state.player || !state.player.inBed || !state.player.roomId) return;
+  const internals = getInternals(state);
+  const timers = internals.yieldTimers;
+  const accum = internals.yieldAccum;
+  const room = getRoom(state.player.roomId);
+  if (!room) return;
+
+  const difficulty = getRunDifficultyProfile(state);
+  const dailyEcon =
+    state.dailyEffects && Number.isFinite(Number(state.dailyEffects.economyMult))
+      ? Number(state.dailyEffects.economyMult)
+      : 1;
+  const econMult = (difficulty.economyMult || 1) * dailyEcon;
+  const dreamMult = getDreamMultiplier(state);
+  const now = state.now;
+  const buildings = state.buildings || [];
+
+  let nmrMult = 1;
+  const teslas = [];
+  for (const b of buildings) {
+    if (!b || b.disabledUntil > now) continue;
+    if (b.type === 'tesla_coil') teslas.push(b);
+    if (b.type === 'nmr_reactor') {
+      const st = getSpecialFacilityStats('nmr_reactor', b.level);
+      nmrMult += Math.max(0, (st?.incomeMult || 1) - 1);
+    }
+  }
+
+  const pushYield = (key, resource, x, y, ratePerSec, stagger = 0) => {
+    if (!(ratePerSec > 0)) return;
+    const prev = timers.has(key) ? timers.get(key) : (0.55 + (stagger % 5) * 0.14);
+    const next = prev - dt;
+    if (next > 0) {
+      timers.set(key, next);
+      return;
+    }
+    const interval = 1.05;
+    timers.set(key, interval);
+    const text = formatYieldAmount(ratePerSec * interval);
+    if (!text) return;
+    pushFx(state, {
+      kind: 'yield',
+      resource,
+      space: 'tile',
+      x,
+      y,
+      text,
+      color: resource === 'reagent' ? '#63f2cf' : '#ffd86b',
+      ttl: 1.0,
+    });
+  };
+
+  // 1. 冷凝床上方浮动产能数值（[梦能图标]+x）
+  const bedRate = (CONFIG.bed.income[state.player.bedLevel] || 0) * dreamMult * nmrMult * econMult;
+  const bedX = room.bed.x + (room.bed.w - 1) * 0.5;
+  const bedY = room.bed.y - 0.15;
+  pushYield('bed', 'dream', bedX, bedY, bedRate, 0);
+
+  // 2. 矿机、层析仪、取款机（累积结算）及产能特殊设施上方浮动 [图标]+x
+  const rawBed = CONFIG.bed.income[state.player.bedLevel] || 0;
+  for (let i = 0; i < buildings.length; i += 1) {
+    const b = buildings[i];
+    if (!b || !b.tile || b.disabledUntil > now) continue;
+    const px = b.tile.x;
+    const py = b.tile.y - 0.25;
+    if (b.type === 'dream_mine') {
+      let yieldRate = getDeviceStats('dream_mine', b.level).dreamPerSec || 0;
+      if (teslas.some((t) => isNear(state, b, t))) yieldRate *= 1.35;
+      pushYield(`mine:${b.id}`, 'dream', px, py, yieldRate * nmrMult * econMult, i + 1);
+    } else if (b.type === 'analyzer') {
+      const rate = (getDeviceStats('analyzer', b.level).reagentPerSec || 0) * econMult;
+      pushYield(`ana:${b.id}`, 'reagent', px, py, rate, i + 1);
+    } else if (b.type === 'soxhlet_extractor') {
+      const st = getSpecialFacilityStats('soxhlet_extractor', b.level);
+      const dRate = rawBed * (st?.bedDreamShare || 0) * econMult;
+      const rRate = (st?.reagentPerSec || 0) * econMult;
+      pushYield(`sox-d:${b.id}`, 'dream', px - 0.22, py, dRate, i + 1);
+      pushYield(`sox-r:${b.id}`, 'reagent', px + 0.22, py, rRate, i + 3);
+    } else if (b.type === 'dream_loan_terminal') {
+      const st = getSpecialFacilityStats('dream_loan_terminal', b.level);
+      pushYield(`loan:${b.id}`, 'dream', px, py, rawBed * (st?.bedDreamShare || 0) * econMult, i + 2);
+    } else if (b.type === 'expired_litmus_box') {
+      const st = getSpecialFacilityStats('expired_litmus_box', b.level);
+      pushYield(`litmus:${b.id}`, 'reagent', px, py, (st?.reagentPerSec || 0) * econMult, i + 2);
+    } else if (b.type === 'atm') {
+      const accKey = `atm:${b.id}`;
+      const acc = accum.get(accKey);
+      if (acc && acc.amount >= 0.5 && now >= acc.flushAt) {
+        const text = formatYieldAmount(acc.amount);
+        acc.amount = 0;
+        acc.flushAt = now + 0.85;
+        if (text) {
+          pushFx(state, {
+            kind: 'yield',
+            resource: 'dream',
+            space: 'tile',
+            x: px,
+            y: py,
+            text,
+            color: '#ffd86b',
+            ttl: 1.0,
+          });
+        }
+      }
+    }
+  }
+}
+
 export function tickEconomy(state, dt) {
   const income = getIncomeRates(state);
   const dream = income.dreamPerSec * dt;
@@ -207,6 +329,7 @@ export function tickEconomy(state, dt) {
     state.player.reagent += reagent;
     state.stats.reagentEarned += reagent;
   }
+  emitPlayerYieldPopups(state, dt);
 }
 
 // 「臭气锁修」等技能会在一段时间内锁住维修与升级
@@ -219,13 +342,11 @@ export function isRepairLocked(state) {
   );
 }
 
-// 气密门小幅度自动回血（战时 0.25%/s，脱战 4s 后 0.65%/s，受锁修暂停）
+// 气密门自动回血（方案 B：按门级从前期 2%–10%/s 成长至后期 15%–20%/s，受锁修暂停）
 export function tickDoorRegen(state, dt) {
   if (!state || state.phase !== 'night' || isRepairLocked(state)) return;
   const internals = getInternals(state);
-  const combatPct = CONFIG.door.regenCombatPct ?? 0.0025;
-  const idlePct = CONFIG.door.regenIdlePct ?? 0.0065;
-  const idleDelay = CONFIG.door.regenIdleDelay ?? 4;
+  const idleDelay = CONFIG.door.regenIdleDelay ?? 3;
 
   if (
     state.player &&
@@ -234,7 +355,8 @@ export function tickDoorRegen(state, dt) {
     state.player.doorHp < state.player.doorMaxHp
   ) {
     const lastHit = internals.player.lastDoorHitAt ?? -1e9;
-    const pct = state.now - lastHit >= idleDelay ? idlePct : combatPct;
+    const isIdle = state.now - lastHit >= idleDelay;
+    const pct = getDoorRegenPct(state.player.doorLevel, isIdle);
     state.player.doorHp = Math.min(
       state.player.doorMaxHp,
       state.player.doorHp + state.player.doorMaxHp * pct * dt,
@@ -247,7 +369,8 @@ export function tickDoorRegen(state, dt) {
     if (rm.doorHp <= 0 || rm.doorHp >= rm.maxDoorHp) continue;
     const rs = roommateState(state, rm.id);
     const lastHit = rs.lastDoorHitAt ?? -1e9;
-    const pct = state.now - lastHit >= idleDelay ? idlePct : combatPct;
+    const isIdle = state.now - lastHit >= idleDelay;
+    const pct = getDoorRegenPct(rm.doorLevel, isIdle);
     rm.doorHp = Math.min(rm.maxDoorHp, rm.doorHp + rm.maxDoorHp * pct * dt);
     syncRoomDoor(state, rm.roomId, rm.doorHp, rm.maxDoorHp);
   }

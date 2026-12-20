@@ -1,4 +1,4 @@
-// v3.0 2D 网格寻路（确定性 4 邻接 A*）：零 DOM、无状态污染、支持锁门/破门判定。
+// 2D 网格寻路（确定性 4 邻接 A*，二叉最小堆）：零 DOM、无状态污染、支持锁门/破门与四向回血点。
 
 import { FLOORPLAN, TILE_TYPES, getFloorTile } from '../content/index.js';
 
@@ -27,6 +27,7 @@ export function isTileWalkable(state, gx, gy, options = {}) {
   switch (tile.type) {
     case TILE_TYPES.CORRIDOR:
     case TILE_TYPES.STAIRS:
+    case TILE_TYPES.HEAL_NODE:
       return true;
     case TILE_TYPES.DOOR:
       if (!state || options.ignoreRoomLocks) return true;
@@ -60,8 +61,75 @@ function reconstructPath(parent, goalIdx) {
   return path;
 }
 
+function isBetterNode(a, b, fScore, hScore) {
+  const df = fScore[a] - fScore[b];
+  if (df < -1e-9) return true;
+  if (df > 1e-9) return false;
+  const dh = hScore[a] - hScore[b];
+  if (dh < -1e-9) return true;
+  if (dh > 1e-9) return false;
+  return a < b;
+}
+
+function heapPush(heap, posInHeap, idx, fScore, hScore) {
+  let pos = heap.length;
+  heap.push(idx);
+  posInHeap[idx] = pos;
+  while (pos > 0) {
+    const parentPos = (pos - 1) >> 1;
+    const parentIdx = heap[parentPos];
+    if (!isBetterNode(idx, parentIdx, fScore, hScore)) break;
+    heap[pos] = parentIdx;
+    posInHeap[parentIdx] = pos;
+    heap[parentPos] = idx;
+    posInHeap[idx] = parentPos;
+    pos = parentPos;
+  }
+}
+
+function heapSiftUp(heap, posInHeap, idx, fScore, hScore) {
+  let pos = posInHeap[idx];
+  while (pos > 0) {
+    const parentPos = (pos - 1) >> 1;
+    const parentIdx = heap[parentPos];
+    if (!isBetterNode(idx, parentIdx, fScore, hScore)) break;
+    heap[pos] = parentIdx;
+    posInHeap[parentIdx] = pos;
+    heap[parentPos] = idx;
+    posInHeap[idx] = parentPos;
+    pos = parentPos;
+  }
+}
+
+function heapPop(heap, posInHeap, fScore, hScore) {
+  const top = heap[0];
+  const last = heap.pop();
+  posInHeap[top] = -1;
+  if (heap.length > 0) {
+    heap[0] = last;
+    posInHeap[last] = 0;
+    let pos = 0;
+    const len = heap.length;
+    while (true) {
+      const left = (pos << 1) + 1;
+      const right = left + 1;
+      let best = pos;
+      if (left < len && isBetterNode(heap[left], heap[best], fScore, hScore)) best = left;
+      if (right < len && isBetterNode(heap[right], heap[best], fScore, hScore)) best = right;
+      if (best === pos) break;
+      const tmp = heap[pos];
+      heap[pos] = heap[best];
+      posInHeap[heap[pos]] = pos;
+      heap[best] = tmp;
+      posInHeap[tmp] = best;
+      pos = best;
+    }
+  }
+  return top;
+}
+
 /**
- * 在 36×24 大地图上计算从 startPos 到 goalPos 的确定性 4 邻接最短路径。
+ * 在 84×58 大地图上计算从 startPos 到 goalPos 的确定性 4 邻接最短路径。
  * 不可达时返回 null。
  */
 export function findPath(state, startPos, goalPos, options = {}) {
@@ -87,39 +155,23 @@ export function findPath(state, startPos, goalPos, options = {}) {
   const fScore = new Float64Array(TOTAL);
   const hScore = new Float64Array(TOTAL);
   const parent = new Int32Array(TOTAL);
+  const posInHeap = new Int32Array(TOTAL);
   const closed = new Uint8Array(TOTAL);
-  const inOpen = new Uint8Array(TOTAL);
 
   gScore.fill(Infinity);
   fScore.fill(Infinity);
   parent.fill(-1);
+  posInHeap.fill(-1);
 
   gScore[startIdx] = 0;
   hScore[startIdx] = Math.abs(gx - sx) + Math.abs(gy - sy);
   fScore[startIdx] = hScore[startIdx];
-  inOpen[startIdx] = 1;
 
-  const open = [startIdx];
+  const open = [];
+  heapPush(open, posInHeap, startIdx, fScore, hScore);
 
   while (open.length > 0) {
-    let bestPos = 0;
-    let current = open[0];
-    for (let i = 1; i < open.length; i += 1) {
-      const idx = open[i];
-      if (
-        fScore[idx] < fScore[current] - 1e-9 ||
-        (Math.abs(fScore[idx] - fScore[current]) <= 1e-9 &&
-          (hScore[idx] < hScore[current] - 1e-9 ||
-            (Math.abs(hScore[idx] - hScore[current]) <= 1e-9 && idx < current)))
-      ) {
-        bestPos = i;
-        current = idx;
-      }
-    }
-
-    open[bestPos] = open[open.length - 1];
-    open.pop();
-    inOpen[current] = 0;
+    const current = heapPop(open, posInHeap, fScore, hScore);
 
     if (current === goalIdx) {
       return reconstructPath(parent, goalIdx);
@@ -144,9 +196,10 @@ export function findPath(state, startPos, goalPos, options = {}) {
         const h = Math.abs(gx - nx) + Math.abs(gy - ny);
         hScore[nIdx] = h;
         fScore[nIdx] = tentativeG + h;
-        if (!inOpen[nIdx]) {
-          inOpen[nIdx] = 1;
-          open.push(nIdx);
+        if (posInHeap[nIdx] === -1) {
+          heapPush(open, posInHeap, nIdx, fScore, hScore);
+        } else {
+          heapSiftUp(open, posInHeap, nIdx, fScore, hScore);
         }
       }
     }

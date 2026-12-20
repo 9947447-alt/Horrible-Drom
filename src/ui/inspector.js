@@ -4,7 +4,7 @@
 import { CONFIG, getBuildDef, getSpecialFacilityDef, getUpgradeCost, isSeriesTowerType } from '../content/index.js';
 import { icon } from './icons.js';
 import {
-  esc, num, fmtPct, buildingName, buildingLevelLabel, buildingIconName, buildingAccent,
+  esc, num, fmtPct, costText, buildingName, buildingLevelLabel, buildingIconName, buildingAccent,
   buildingStatParts, upgradeSummary, refundEstimate, refundEstimateDetails, disabledReasonForResource,
   pips, roman, activeReactionsForBuilding, reactionsForBuildingType, reactionRequiresText,
 } from './kit.js';
@@ -81,7 +81,7 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, onBui
         else reason = disabledReasonForResource(state, cost);
         refs.upBtn.classList.toggle('is-disabled', Boolean(reason));
         refs.upBtn.setAttribute('aria-disabled', reason ? 'true' : 'false');
-        const tip = reason || `升级到 ${cost ? roman(cost.nextLevel) : ''}：${cost ? `梦能 ${cost.dream}${cost.reagent ? ` · 试剂 ${cost.reagent}` : ''}` : '已满级'}`;
+        const tip = reason || `升级到 ${cost ? roman(cost.nextLevel) : ''}：${cost ? costText(cost) : '已满级'}`;
         refs.upBtn.setAttribute('data-tip', tip);
         refs.upBtn.setAttribute('title', tip);
         if (reason) refs.upBtn.setAttribute('data-reason', reason);
@@ -133,15 +133,19 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, onBui
       const reagent = refundDetails?.reagent || 0;
       const ratioText = fmtPct(CONFIG.sellRefund);
       const ratioSuffix = vm.isSpecialFacility || building.type === 'blind_box' ? '' : `（${ratioText}）`;
-      const tip = reagent > 0
-        ? `拆除返还 ${refund} 梦能 · ${reagent} 试剂${ratioSuffix}`
-        : `拆除返还 ${refund} 梦能${ratioSuffix}`;
+      const tipParts = [];
+      if (refund > 0) tipParts.push(`${refund} 梦能`);
+      if (reagent > 0) tipParts.push(`${reagent} 试剂`);
+      const tip = `拆除返还 ${tipParts.join(' · ') || '0 梦能'}${ratioSuffix}`;
       refs.sellBtn.setAttribute('data-tip', tip);
       refs.sellBtn.setAttribute('title', tip);
       refs.sellBtn.setAttribute('aria-label', tip);
       const refundEl = refs.sellBtn.querySelector('[data-refund]');
       if (refundEl) {
-        const nextRefundText = reagent > 0 ? `返 +${refund}梦 +${reagent}试` : `返 +${refund}梦`;
+        const shortParts = [];
+        if (refund > 0) shortParts.push(`+${refund}梦`);
+        if (reagent > 0) shortParts.push(`+${reagent}试`);
+        const nextRefundText = `返 ${shortParts.join(' ') || '+0梦'}`;
         if (refundEl.textContent !== nextRefundText) refundEl.textContent = nextRefundText;
       }
     }
@@ -206,7 +210,7 @@ export function createInspector({ onUpgrade, onEvolve, onSell, onDeselect, onBui
           ${icon('spark', 'btn__ico', 14)}<span class="btn__label" data-label>研究下一阶段</span><span class="btn__cost" data-cost></span>
         </button>
         <button type="button" class="btn btn--coral btn--sm" data-insp="sell" data-build-demolish="1">
-          ${icon('trash', 'btn__ico', 14)}<span class="btn__label">拆除</span><span class="btn__cost inspector__refund" data-refund>返 +${vm.refund}梦${vm.refundDetails?.reagent ? ` +${vm.refundDetails.reagent}试` : ''}</span>
+          ${icon('trash', 'btn__ico', 14)}<span class="btn__label">拆除</span><span class="btn__cost inspector__refund" data-refund>返 ${vm.refund > 0 ? `+${vm.refund}梦` : ''}${vm.refund > 0 && vm.refundDetails?.reagent ? ' ' : ''}${vm.refundDetails?.reagent ? `+${vm.refundDetails.reagent}试` : (!vm.refund ? '+0梦' : '')}</span>
         </button>
         <button type="button" class="iconbtn iconbtn--xs inspector__close" data-insp="deselect" aria-label="关闭档案卡" data-tip="关闭（Esc）">
           ${icon('close', '', 14)}

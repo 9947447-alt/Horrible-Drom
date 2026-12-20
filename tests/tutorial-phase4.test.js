@@ -217,25 +217,31 @@ test('2) hint.reagent.shortage：试剂不足拦建造触发且缺口走 disable
   state.player.dream = 500;
   state.player.reagent = 0;
 
-  // 2a. 反例：纯缺梦能建造失败不触发
+  // 2a. 反例：纯缺梦能建造失败不触发（层析仪纯梦能建造）
   state.player.dream = 10;
-  const dreamOnlyReason = disabledReasonForResource(state, getDeviceDef('dream_mine').buildCost);
+  const dreamOnlyReason = disabledReasonForResource(state, getDeviceDef('analyzer').buildCost);
   assert.equal(
-    bridge.onAction({ type: 'buildBlocked', buildType: 'dream_mine', cost: getDeviceDef('dream_mine').buildCost, reason: dreamOnlyReason }, state).hintTriggered,
+    bridge.onAction({ type: 'buildBlocked', buildType: 'analyzer', cost: getDeviceDef('analyzer').buildCost, reason: dreamOnlyReason }, state).hintTriggered,
     false,
   );
+  // 2a-1b. 梦晶矿机现为纯试剂建造：缺试剂时返回缺试剂提示且可触发试剂不足引导
+  state.player.dream = 500;
+  const mineCost = getDeviceDef('dream_mine').buildCost;
+  assert.equal(mineCost.dream, 0);
+  assert.equal(disabledReasonForResource(state, mineCost), `缺试剂 ${mineCost.reagent}`);
   // 2a-2. 反例：冷却中不触发
   assert.equal(
     bridge.onAction({ type: 'buildBlocked', buildType: 'blind_box', reason: '冷却 10s' }, state).hintTriggered,
     false,
   );
 
-  // 2b. 正例：催化台（需试剂 4）因试剂不足被拦
+  // 2b. 正例：催化台（纯试剂建造）因试剂不足被拦
   state.player.dream = 500;
   state.player.reagent = 1;
   const catCost = getDeviceDef('catalyst').buildCost;
   const expectedReason = disabledReasonForResource(state, catCost);
-  assert.equal(expectedReason, '缺试剂 3');
+  const expectedMissing = `缺试剂 ${catCost.reagent - 1}`;
+  assert.equal(expectedReason, expectedMissing);
   const blockedRes = bridge.onAction({
     type: 'buildBlocked',
     buildType: 'catalyst',
@@ -245,7 +251,7 @@ test('2) hint.reagent.shortage：试剂不足拦建造触发且缺口走 disable
   assert.equal(blockedRes.hintTriggered, true);
   assert.equal(blockedRes.activeHint.id, 'hint.reagent.shortage');
   assert.equal(blockedRes.activeHint.inject.shortageReason, expectedReason);
-  assert.ok(blockedRes.activeHint.body.includes('缺试剂 3'));
+  assert.ok(blockedRes.activeHint.body.includes(expectedMissing));
   assert.ok(blockedRes.activeHint.body.includes(getDeviceDef('analyzer').name));
 
   // 2c. 关闭后跨局不再重复

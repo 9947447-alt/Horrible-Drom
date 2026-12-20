@@ -205,11 +205,12 @@ test('全部游戏内容数据均使用非空中文文案且禁止 Emoji', () =>
   }
 });
 
-test('平衡目标区间契约定义完整且有效', () => {
-  for (const diff of ['easy', 'normal', 'nightmare', 'abyss', 'afk']) {
-    const band = BALANCE_TARGETS[diff];
-    assert.ok(band && typeof band.min === 'number' && typeof band.max === 'number');
-    assert.ok(band.min >= 0 && band.min <= band.max && band.max <= 1);
+test('平衡模拟器契约：废除通关率上限，保留 AFK 必败与 Lv.14 前 AI 存活守卫', () => {
+  assert.equal(BALANCE_TARGETS.winRateCapped, false);
+  assert.deepEqual(BALANCE_TARGETS.afk, { min: 0, max: 0 });
+  assert.ok(typeof BALANCE_TARGETS.minAiAliveBeforeLv14 === 'number' && BALANCE_TARGETS.minAiAliveBeforeLv14 >= 1);
+  for (const diff of Object.values(contentApi.DIFFICULTIES)) {
+    assert.equal('targetWin' in diff, false, `${diff.id} 难度不得再保留 targetWin 通关率上限字段`);
   }
 });
 

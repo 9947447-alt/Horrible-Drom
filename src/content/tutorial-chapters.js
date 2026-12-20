@@ -353,16 +353,15 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
       }),
       createParagraph({
         heading: '矿机与取款机扩充梦能',
-        template: '除冷凝床外，可花 {mineCost} 梦能建造{mineName}（限 {mineMaxCount} 座，最高 {mineMaxLevel} 级，产率从每秒 {mineRateLv1} 翻倍至 {mineRateMax}）；也可造{atmName}（{atmCostDream} 梦能与 {atmCostReagent} 试剂，限 {atmMaxCount} 座），将邻炮伤害按 {atmConvLv1}%–{atmConvMax}% 转为梦能（上限每秒 {atmCapLv1}–{atmCapMax}）。',
+        template: '除冷凝床外，仅需 {mineCostReagent} 试剂即可建造{mineName}（纯试剂建造升级，限 {mineMaxCount} 座，最高 {mineMaxLevel} 级，产率从每秒 {mineRateLv1} 翻倍至 {mineRateMax}）；也可仅需 {atmCostReagent} 试剂建造{atmName}（限 {atmMaxCount} 座），将邻炮伤害按 {atmConvLv1}%–{atmConvMax}% 转为梦能（上限每秒 {atmCapLv1}–{atmCapMax}）。',
         inject: {
-          mineCost: dreamMineDef.buildCost.dream,
+          mineCostReagent: dreamMineDef.buildCost.reagent,
           mineName: dreamMineDef.name,
           mineMaxCount: dreamMineDef.maxCount,
           mineMaxLevel: dreamMineDef.maxLevel,
           mineRateLv1: dreamMineLv1.dreamPerSec,
           mineRateMax: dreamMineMax.dreamPerSec,
           atmName: atmDef.name,
-          atmCostDream: atmDef.buildCost.dream,
           atmCostReagent: atmDef.buildCost.reagent,
           atmMaxCount: atmDef.maxCount,
           atmConvLv1: fmtPctValue(atmLv1.conversion),
@@ -417,13 +416,15 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
       }),
       createParagraph({
         heading: '维修费公式与自动回血',
-        template: '按 R 或点击维修可瞬满气密门，费用按「损血比例 × 参考升门造价 × {repairRatioPct}%」结算（最低 {repairMinCost} 梦能）。此外气密门自带恢复：交战受击时每秒自愈 {regenCombatPct}%，脱战满 {regenIdleDelay} 秒后提速至每秒 {regenIdlePct}%。',
+        template: '按 R 或点击维修可瞬满气密门，费用按「损血比例 × 参考升门造价 × {repairRatioPct}%」结算（最低 {repairMinCost} 梦能）。此外气密门按等级自带强力自动回血：交战受击时每秒自愈 {regenCombatMinPct}%–{regenCombatMaxPct}%，脱战满 {regenIdleDelay} 秒后提速至每秒 {regenIdleMinPct}%–{regenIdleMaxPct}%。',
         inject: {
           repairRatioPct: fmtPctValue(CONFIG.repair.costRatio),
           repairMinCost: CONFIG.repair.minCost,
-          regenCombatPct: fmtPctValue(CONFIG.door.regenCombatPct, 2),
+          regenCombatMinPct: fmtPctValue(CONFIG.door.regenCombatByLevel[1], 1),
+          regenCombatMaxPct: fmtPctValue(CONFIG.door.regenCombatByLevel[CONFIG.door.maxLevel], 1),
           regenIdleDelay: CONFIG.door.regenIdleDelay,
-          regenIdlePct: fmtPctValue(CONFIG.door.regenIdlePct, 2),
+          regenIdleMinPct: fmtPctValue(CONFIG.door.regenIdleByLevel[1], 1),
+          regenIdleMaxPct: fmtPctValue(CONFIG.door.regenIdleByLevel[CONFIG.door.maxLevel], 1),
         },
       }),
       createParagraph({
@@ -438,16 +439,16 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
     ],
   },
 
-  // 第 5 章：炮台系统（覆盖源码全部 3 条六阶段主炮 + 2 座特化炮台）
+  // 第 5 章：炮台系统（覆盖源码全部 4 条六阶段主炮 + 2 座特化炮台）
   {
     id: 'ch05-towers',
     order: 5,
     title: '炮台系统',
-    summary: '纵览酸系、氧化、络合三大六阶段主炮进化线、两座特化炮台、三阶研究规则与伤害属性克制倍率。',
+    summary: '纵览酸系、氧化、络合与强碱四大六阶段主炮进化线、两座特化炮台、三阶研究规则与伤害属性克制倍率。',
     icon: 'acid',
     paragraphs: [
       createParagraph({
-        heading: '三大主炮体系与特化炮台',
+        heading: '四大主炮体系与特化炮台',
         template: '炮台共分 {seriesCount} 条主炮进化线（{seriesNames}）与 {specialCount} 座特化炮台（{specialNames}）。每条主炮线均含 {maxStage} 阶段，每座塔可升至 {maxTier} 级（伤害倍率 {tierMults}，每级射程 +{rangePerTier} 格、间隔缩短 {intervalPct}%）；满级后按下一阶段造价的 {unlockDiscountPct}% 梦能加对应试剂即可研究进阶，并全局解锁该系列对应阶段直接起建。',
         inject: {
           seriesCount: TOWER_SERIES.length,
@@ -538,7 +539,7 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
     paragraphs: [
       createParagraph({
         heading: '功能设备总览',
-        template: '常规功能设备共 {deviceCount} 种，涵盖资源产出、减速反隐、反应增幅、门体修护、反伤控场与射程拓展。部分高价值设备有单房数量上限，落位时请兼顾相邻反应链。',
+        template: '常规功能设备共 {deviceCount} 种，涵盖资源产出、减速反隐、反应增幅、门体修护、反伤控场与射程拓展。除层析仪为纯梦能建造升级外，其余矿机与增幅、辅助、护门设备一律纯试剂建造与升级；落位时请兼顾相邻反应链。',
         inject: {
           deviceCount: DEVICES.length,
         },
@@ -550,13 +551,12 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
           heading: def.name,
           refType: 'device',
           refId: def.type,
-          template: '{name}（最高 {maxLevel} 级 · {limitText}）：造价 {costDream} 梦能与 {costReagent} 试剂。一级效果为{lv1Metric}，满级可达{maxMetric}。{desc}',
+          template: '{name}（最高 {maxLevel} 级 · {limitText}）：造价 {costText}。一级效果为{lv1Metric}，满级可达{maxMetric}。{desc}',
           inject: {
             name: def.name,
             maxLevel: def.maxLevel,
             limitText: def.maxCount ? `单房限 ${def.maxCount} 座` : '不限数量',
-            costDream: def.buildCost.dream,
-            costReagent: def.buildCost.reagent,
+            costText: formatCost(def.buildCost),
             lv1Metric: formatDeviceMetric(def.type, lv1),
             maxMetric: formatDeviceMetric(def.type, max),
             desc: def.desc,
@@ -682,7 +682,7 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
     paragraphs: [
       createParagraph({
         heading: '压力经验与等级成长',
-        template: '梦魇最高升至 {maxLevel} 级，基础生命 {baseHp}、基础伤害 {baseDamage}、攻击间隔 {baseInterval} 秒，满级时生命达 {hpScaleMax}×、伤害达 {dmgScaleMax}×。压力经验来自时间（每秒 {xpPerSec}）、磨门（每整门 {xpPerDoor}）、淘汰舍友（每次 {xpPerElim}）与召唤物（每个 {xpPerMinion}），并在 {skillLevels} 级依次苏醒技能。',
+        template: '梦魇最高升至 {maxLevel} 级，基础生命 {baseHp}、基础伤害 {baseDamage}、攻击间隔 {baseInterval} 秒，满级时生命达 {hpScaleMax}×、伤害达 {dmgScaleMax}×。压力经验来自时间（每秒 {xpPerSec}）、磨门（每整门 {xpPerDoor}，持续灼烧与毒雾等状态伤害不额外计入）、淘汰舍友（每次 {xpPerElim}）与召唤物（每个 {xpPerMinion}），并在 {skillLevels} 级依次苏醒技能。',
         inject: {
           maxLevel: CONFIG.nightmare.maxLevel,
           baseHp: CONFIG.nightmare.baseHp,
@@ -699,7 +699,7 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
       }),
       createParagraph({
         heading: '低血回巢与灼烧减疗克制',
-        template: '梦魇血量低于 {retreatHpPct}%（后期 {retreatLateHpPct}%）会退回楼梯间治疗，回巢次数无上限，单次回血目标 {retreatHealTargetPct}%、持续 {retreatDuration} 秒（每秒回 {healPerSecPct}%，冷却 {retreatCooldown} 秒）。用{sulfuricName}等灼烧手段可将一切回血效率降低 {burnHealReductionPct}%，是收割梦魇的核心克制。',
+        template: '梦魇血量低于 {retreatHpPct}%（后期 {retreatLateHpPct}%）会退回东西南北四个方向回血点治疗，回血次数无上限，单次回血目标 {retreatHealTargetPct}%、持续 {retreatDuration} 秒（每秒回 {healPerSecPct}%，冷却 {retreatCooldown} 秒）。用{sulfuricName}等灼烧手段可将一切回血效率降低 {burnHealReductionPct}%，是收割梦魇的核心克制。',
         inject: {
           retreatHpPct: fmtPctValue(CONFIG.nightmare.retreatHpPct),
           retreatLateHpPct: fmtPctValue(CONFIG.nightmare.retreatLateHpPct),
@@ -713,12 +713,13 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
       }),
       createParagraph({
         heading: '狂怒叠加与目标切换',
-        template: '压力经验每额外积累 {frenzyXpStep} 点，梦魇便叠加一层狂怒，每层额外提升 {frenzyDmgPct}% 伤害与 {frenzySpeedPct}% 攻速；若持续强攻一扇门未果，梦魇约每 {targetSwitchInterval} 秒重新评估并切换目标房间。',
+        template: '压力经验每额外积累 {frenzyXpStep} 点，梦魇便叠加一层狂怒，每层额外提升 {frenzyDmgPct}% 伤害与 {frenzySpeedPct}% 攻速；强攻一扇门未果时，梦魇会在 {switchMin}–{switchMax} 秒的随机进攻窗口后重新评估并可能切换目标房间。',
         inject: {
           frenzyXpStep: CONFIG.nightmare.frenzyXpStep,
           frenzyDmgPct: fmtPctValue(CONFIG.nightmare.frenzyDamagePerStack),
           frenzySpeedPct: fmtPctValue(CONFIG.nightmare.frenzySpeedPerStack),
-          targetSwitchInterval: CONFIG.nightmare.targetSwitchInterval,
+          switchMin: CONFIG.nightmare.targetSwitchIntervalMin,
+          switchMax: CONFIG.nightmare.targetSwitchIntervalMax,
         },
       }),
       ...NIGHTMARES.map((nm) => createParagraph({
@@ -746,12 +747,12 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
     id: 'ch10-roommates',
     order: 10,
     title: '舍友系统',
-    summary: '认识五名 AI 舍友的五大流派、仇恨分担机制、对讲机求援回报与遗物回收。',
+    summary: '认识七名 AI 舍友的五大流派、纯随机进房机制、仇恨分担、对讲机求援回报与遗物回收。',
     icon: 'users',
     paragraphs: [
       createParagraph({
         heading: '同场舍友与仇恨分担',
-        template: '每局从 {rosterCount} 名舍友名单中派出 {roommateCount} 名 AI 舍友同场抢房发育。梦魇挑门时会按 {aggroWeight} 的舍友仇恨权重分担火力，且开局前 {firstElimMinTime} 秒存在早期淘汰保护（连续淘汰冷却至少 {elimCooldown} 秒），为你争取宝贵发育窗口。',
+        template: '每局从 {rosterCount} 名舍友名单中派出 {roommateCount} 名 AI 舍友纯随机挑选宿舍发育。梦魇挑门时会按 {aggroWeight} 的舍友仇恨权重分担火力，且开局前 {firstElimMinTime} 秒存在早期淘汰保护（连续淘汰冷却至少 {elimCooldown} 秒），为你争取宝贵发育窗口。',
         inject: {
           rosterCount: ROOMMATE_NAMES.length,
           roommateCount: CONFIG.roommates.count,
@@ -804,7 +805,7 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
         heading: def.name,
         refType: 'difficulty',
         refId: def.id,
-        template: '{name}（{sub}）：梦魇生命 {hpMult}×、梦魇伤害 {dmgMult}×、压力经验 {xpMult}×、经济效率 {economyMult}×，{secondaryInfo}，参考通关率 {targetWin}。{desc}',
+        template: '{name}（{sub}）：梦魇生命 {hpMult}×、梦魇伤害 {dmgMult}×、压力经验 {xpMult}×、经济效率 {economyMult}×，{secondaryInfo}。{desc}',
         inject: {
           name: def.name,
           sub: def.sub,
@@ -815,7 +816,6 @@ export const TUTORIAL_CHAPTER_DEFS = deepFreeze([
           secondaryInfo: def.secondary
             ? `双魇围楼，第 ${formatDurationSpan(def.secondaryAt)}（${def.secondaryAt} 秒）刷出第二只梦魇`
             : '单只梦魇',
-          targetWin: def.targetWin,
           desc: def.desc,
         },
       })),

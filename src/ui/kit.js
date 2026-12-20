@@ -10,7 +10,7 @@ import {
   isSeriesTowerType, getSeriesMeta, getSeriesStage, getSeriesStats,
   getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost,
   getSpecialFacilityDef, getSpecialFacilityStats, getSpecialFacilityUpgradeCost,
-  isSpecialFacilityType, getBlindBoxCost, getDoorRepairCost, getBuildingSellRefund,
+  isSpecialFacilityType, getBlindBoxCost, getDoorRepairCost, getDoorRegenPct, getBuildingSellRefund,
   getBuildingStats, getBuildingLabel, getUpgradeCost, getRoom, isBuildableTile, roman,
 } from '../content/index.js';
 import { icon } from './icons.js';
@@ -25,7 +25,7 @@ export {
   isSeriesTowerType, getSeriesMeta, getSeriesStage, getSeriesStats,
   getSpecialStats, getSpecialUpgradeCost, getDeviceStats, getDeviceUpgradeCost,
   getSpecialFacilityDef, getSpecialFacilityStats, getSpecialFacilityUpgradeCost,
-  isSpecialFacilityType, getBlindBoxCost, getDoorRepairCost, getBuildingSellRefund,
+  isSpecialFacilityType, getBlindBoxCost, getDoorRepairCost, getDoorRegenPct, getBuildingSellRefund,
   getBuildingStats, getBuildingLabel, getUpgradeCost, getRoom, isBuildableTile, roman,
 };
 
@@ -531,7 +531,14 @@ export function roomLayoutSummary(room) {
   const blockedCount = Array.isArray(room.blocked) ? room.blocked.length : 0;
   const doorSideMap = { north: '北门', south: '南门', east: '东门', west: '西门' };
   const doorSideLabel = doorSideMap[room.doorSide] || '南门';
+  const nestedLabels = {
+    alcove_outer: '包夹外房',
+    alcove_inner: '夹道内房',
+    door_outer: '门中门外房',
+    door_inner: '门中门内房',
+  };
   const traits = [];
+  if (room.nestedKind && nestedLabels[room.nestedKind]) traits.push(nestedLabels[room.nestedKind]);
   if (cutoutCount > 0) traits.push('异形缺角');
   if (partitionCount > 0) traits.push(`内隔断×${partitionCount}`);
   if (!traits.length) traits.push('方正通透');

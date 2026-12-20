@@ -37,6 +37,8 @@ export function pushFx(state, options = {}) {
     bornAt: state.now,
     ttl: options.ttl ?? 0.9,
   };
+  if (options.resource) fx.resource = options.resource;
+  if (options.radius !== undefined) fx.radius = options.radius;
   state.fx.push(fx);
   const max = CONFIG.fx.maxFx;
   if (state.fx.length > max) state.fx.splice(0, state.fx.length - max);

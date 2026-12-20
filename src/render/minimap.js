@@ -138,7 +138,7 @@ export function drawMinimap(ctx, env) {
   ctx.lineWidth = 0.8;
   ctx.strokeRect(outerCorridor.x, outerCorridor.y, outerCorridor.w, outerCorridor.h);
 
-  // 5. 中央楼梯间轮廓
+  // 5. 中央楼梯间与东西南北 4 处回血点
   const st = FLOORPLAN.stairs;
   const stRect = mapWorldRect(rect, st.x - 0.5, st.y - 0.5, st.x + st.w - 0.5, st.y + st.h - 0.5);
   ctx.fillStyle = 'rgba(14, 17, 23, 0.9)';
@@ -154,12 +154,26 @@ export function drawMinimap(ctx, env) {
   }
   ctx.stroke();
 
-  // 6. 十二间宿舍房间色块与编号（301–312）
+  for (const node of FLOORPLAN.healNodes || []) {
+    const hRect = mapWorldRect(rect, node.x - 0.5, node.y - 0.5, node.x + node.w - 0.5, node.y + node.h - 0.5);
+    ctx.fillStyle = 'rgba(196, 44, 58, 0.48)';
+    ctx.fillRect(hRect.x, hRect.y, hRect.w, hRect.h);
+    ctx.strokeStyle = 'rgba(255, 118, 126, 0.88)';
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(hRect.x, hRect.y, hRect.w, hRect.h);
+  }
+
+  // 6. 二十间宿舍房间色块与编号（301–320，外室先绘、嵌套内室后绘，镂空缺角不遮盖夹道与内室）
   const roomStates = state?.rooms || {};
   const playerRoomId = state?.player?.roomId || null;
+  const orderedRooms = [...ROOMS].sort((a, b) => {
+    const aInner = a.nestedKind === 'alcove_inner' || a.nestedKind === 'door_inner' ? 1 : 0;
+    const bInner = b.nestedKind === 'alcove_inner' || b.nestedKind === 'door_inner' ? 1 : 0;
+    return aInner - bInner;
+  });
 
-  for (let i = 0; i < ROOMS.length; i += 1) {
-    const room = ROOMS[i];
+  for (let i = 0; i < orderedRooms.length; i += 1) {
+    const room = orderedRooms[i];
     const rs = roomStates[room.id];
     const rBox = mapWorldRect(
       rect,
@@ -172,6 +186,7 @@ export function drawMinimap(ctx, env) {
     const isBreached = Boolean(rs?.breached);
     const isPlayerOwned = rs?.ownerType === 'player' || (state?.player?.inBed && playerRoomId === room.id);
     const isRoommateOwned = !isPlayerOwned && rs?.ownerType === 'roommate';
+    const isNestedOuter = room.nestedKind === 'alcove_outer' || room.nestedKind === 'door_outer';
 
     let fill = 'rgba(116, 130, 148, 0.16)';
     let stroke = 'rgba(207, 195, 168, 0.42)';
@@ -192,14 +207,36 @@ export function drawMinimap(ctx, env) {
       textColor = '#e8e2d2';
     }
 
-    ctx.fillStyle = fill;
-    ctx.fillRect(rBox.x, rBox.y, rBox.w, rBox.h);
+    if (isNestedOuter) {
+      // 嵌套外室逐格绘制非镂空区，避免盖住中间公共夹道与内室
+      const cutoutSet = new Set((room.cutouts || []).map((p) => `${p.x},${p.y}`));
+      ctx.fillStyle = fill;
+      for (let ly = 0; ly < room.h; ly += 1) {
+        for (let lx = 0; lx < room.w; lx += 1) {
+          if (cutoutSet.has(`${lx},${ly}`)) continue;
+          const cellBox = mapWorldRect(
+            rect,
+            room.origin.x + lx - 0.5,
+            room.origin.y + ly - 0.5,
+            room.origin.x + lx + 0.5,
+            room.origin.y + ly + 0.5,
+          );
+          ctx.fillRect(cellBox.x, cellBox.y, cellBox.w + 0.3, cellBox.h + 0.3);
+        }
+      }
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = isPlayerOwned || isBreached ? 1.2 : 0.85;
+      strokeSketchRect(ctx, rBox.x, rBox.y, rBox.w, rBox.h, 400 + i * 17, 0.35, reducedMotion, now);
+    } else {
+      ctx.fillStyle = fill;
+      ctx.fillRect(rBox.x, rBox.y, rBox.w, rBox.h);
 
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = isPlayerOwned || isBreached ? 1.25 : 0.9;
-    strokeSketchRect(ctx, rBox.x, rBox.y, rBox.w, rBox.h, 400 + i * 17, 0.4, reducedMotion, now);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = isPlayerOwned || isBreached ? 1.25 : 0.9;
+      strokeSketchRect(ctx, rBox.x, rBox.y, rBox.w, rBox.h, 400 + i * 17, 0.4, reducedMotion, now);
+    }
 
-    if (isBreached) {
+    if (isBreached && !isNestedOuter) {
       ctx.strokeStyle = 'rgba(255, 90, 82, 0.78)';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -216,14 +253,17 @@ export function drawMinimap(ctx, env) {
       ctx.fillRect(dp.x - 1.5, dp.y - 1.5, 3, 3);
     }
 
-    // 房间号 301–312：窄小地图格过窄时隐藏拥挤房号，桌面端自适应字号并限制最大宽度防邻格溢出
-    if (rBox.w >= 16 && rBox.h >= 11) {
-      const numSize = rBox.w < 24 ? 7.5 : (rBox.w < 28 ? 8 : 9);
+    // 房间号 301–320：仅宽屏小地图绘制（避免窄屏拥挤），嵌套外室标注在靠近门口一侧，避免与居中内室房号重叠
+    if (rect.w >= 165 && rBox.w >= 10 && rBox.h >= 8) {
+      const numSize = rBox.w < 20 ? 6.8 : (rBox.w < 26 ? 7.5 : 8.5);
       ctx.font = `600 ${numSize}px ${FONT_MINI}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = textColor;
-      ctx.fillText(room.number, rBox.x + rBox.w * 0.5, rBox.y + rBox.h * 0.5 + 0.5, Math.max(10, rBox.w - 3));
+      const labelPos = isNestedOuter && meta?.doorInsideWorld
+        ? worldToMinimapPoint(rect, meta.doorInsideWorld.x, meta.doorInsideWorld.y)
+        : { x: rBox.x + rBox.w * 0.5, y: rBox.y + rBox.h * 0.5 + 0.5 };
+      ctx.fillText(room.number, labelPos.x, labelPos.y, Math.max(9, rBox.w - 2));
     }
   }
 

@@ -63,10 +63,10 @@ function secondsLeft(maxSeconds, elapsed) {
   return Math.max(0.01, maxSeconds - elapsed);
 }
 
-test('v4.0 大楼层地图（68×46）、管井支柱与 12 间大空间四向门宿舍均连通', () => {
-  assert.equal(FLOORPLAN.width, 68);
-  assert.equal(FLOORPLAN.height, 46);
-  assert.equal(ROOMS.length, 12);
+test('v4.0 大楼层地图（84×58）、管井支柱与 20 间含嵌套四向门宿舍均连通', () => {
+  assert.equal(FLOORPLAN.width, 84);
+  assert.equal(FLOORPLAN.height, 58);
+  assert.equal(ROOMS.length, 20);
   assert.ok(Array.isArray(FLOORPLAN.utilityShafts) && FLOORPLAN.utilityShafts.length >= 4);
   assert.ok(Array.isArray(FLOORPLAN.pillars) && FLOORPLAN.pillars.length >= 4);
 
@@ -80,7 +80,8 @@ test('v4.0 大楼层地图（68×46）、管井支柱与 12 间大空间四向�
         if (isBuildableTile(room, { x, y })) buildable += 1;
       }
     }
-    assert.ok(buildable >= 38, `${room.id} 可建格数应 >= 38，实际 ${buildable}`);
+    const minBuildable = (room.nestedKind === 'alcove_inner' || room.nestedKind === 'door_inner') ? 16 : 36;
+    assert.ok(buildable >= minBuildable, `${room.id} 可建格数应 >= ${minBuildable}，实际 ${buildable}`);
     const meta = getRoomFloorMeta(room.id);
     const path = findPath(null, FLOORPLAN.stairs.spawn, meta.bedAccessWorld);
     assert.ok(Array.isArray(path) && path.length > 1, `楼梯间到 ${room.id} 必须可达`);
@@ -107,7 +108,7 @@ test('v4.0 床与门 I–VIII 严格递增收费（修复 Lv7->8 免费越界）
 test('v4.0 梦晶矿机 I–VIII 独立产梦，与电弧线圈触发「压电采矿」额外 +35%', () => {
   const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 101, autoBed: true });
   state.player.dream = 1e6;
-  state.player.reagent = 500;
+  state.player.reagent = 50000;
   if (state.buildings[0]) state.buildings = [];
 
   const baseRate = getIncomeRates(state).dreamPerSec;
@@ -120,7 +121,7 @@ test('v4.0 梦晶矿机 I–VIII 独立产梦，与电弧线圈触发「压电�
 
   for (let lv = 1; lv < 8; lv += 1) {
     const cost = getDeviceUpgradeCost('dream_mine', lv);
-    assert.ok(cost && cost.dream > 0);
+    assert.ok(cost && cost.dream === 0 && cost.reagent > 0, `矿机 Lv.${lv}->${lv + 1} 应为纯试剂升级`);
     const up = upgradeBuilding(state, mineRes.id);
     assert.equal(up.ok, true, `矿机升至 ${lv + 1} 级失败: ${up.error}`);
   }

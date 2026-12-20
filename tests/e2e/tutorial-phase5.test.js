@@ -253,11 +253,11 @@ async function runPhase5E2E(viewport) {
     assert.equal(await boardPlayerInRoom301(browser), true);
     await waitForStep(browser, 'guide.p3.dreamEconomy');
 
-    // Step 2: 建造产能设施（矿机）
+    // Step 2: 建造产能设施（层析仪）
     await browser.evalJs(`window.__HORRIBLE_DORM.setDream(800); true`);
     await sleepMs(180);
-    await buildFromDockOrSheet(browser, isMobile, 'economy', 'dream_mine');
-    await placeFromSpotOrFallback(browser, 'dream_mine', {});
+    await buildFromDockOrSheet(browser, isMobile, 'economy', 'analyzer');
+    await placeFromSpotOrFallback(browser, 'analyzer', {});
     await waitForStep(browser, 'guide.p3.firstTurret');
     await sleepMs(180);
 
@@ -444,8 +444,8 @@ async function runPhase5E2E(viewport) {
     await waitForStep(browser, 'guide.p3.dreamEconomy');
     await browser.evalJs(`window.__HORRIBLE_DORM.setDream(800); true`);
     await sleepMs(180);
-    await buildFromDockOrSheet(browser, isMobile, 'economy', 'dream_mine');
-    await placeFromSpotOrFallback(browser, 'dream_mine', {});
+    await buildFromDockOrSheet(browser, isMobile, 'economy', 'analyzer');
+    await placeFromSpotOrFallback(browser, 'analyzer', {});
     await waitForStep(browser, 'guide.p3.firstTurret');
 
     // 刷新页面验证「继续引导」与 Phase 3-2 边界

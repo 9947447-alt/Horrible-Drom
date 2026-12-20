@@ -416,6 +416,18 @@ export function line(ctx, x1, y1, x2, y2, color, width = 1) {
 export function roundRectPath(ctx, x, y, w, h, r = 3) {
   const rr = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
   ctx.beginPath();
+  if (typeof ctx.quadraticCurveTo !== 'function' || rr <= 0) {
+    if (typeof ctx.rect === 'function') {
+      ctx.rect(x, y, w, h);
+    } else {
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + w, y);
+      ctx.lineTo(x + w, y + h);
+      ctx.lineTo(x, y + h);
+    }
+    if (typeof ctx.closePath === 'function') ctx.closePath();
+    return;
+  }
   ctx.moveTo(x + rr, y);
   ctx.lineTo(x + w - rr, y);
   ctx.quadraticCurveTo(x + w, y, x + w, y + rr);

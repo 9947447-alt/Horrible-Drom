@@ -66,22 +66,24 @@ const MENU_SKETCH = `
     <path d="M62 106h12M160 106h10M294 106h14" stroke-width="2.2"/>
     <path d="M358 34l8 18h-20l8-18M358 28v6" opacity=".82"/>
     <circle cx="358" cy="46" r="2.2" opacity=".75"/>
+    <!-- 东西南北四向回血节点标记 -->
+    <path d="M197 18h6M200 15v6M197 174h6M200 171v6M14 94h6M17 91v6M380 94h6M383 91v6" stroke-width="1.5" opacity=".82"/>
     <!-- 楼梯间阴影眼 -->
     <circle cx="194" cy="95" r="2.4" opacity=".85"/>
     <circle cx="206" cy="95" r="2.4" opacity=".85"/>
     <path d="M188 103c6 5 18 5 24 0" opacity=".65"/>
   </g>
   <g class="record-anno" fill="currentColor" font-size="9" font-family="ui-monospace, Menlo, monospace" opacity=".82">
-    <text x="26" y="14">3F 四翼测绘 · 12 间大宿舍</text>
+    <text x="26" y="14">3F 立体测绘 · 20 间宿舍（含中岛与嵌套房）</text>
     <text x="252" y="14">样本：苯 / 甲醛 / 酸雾</text>
-    <text x="28" y="79">301–302</text>
-    <text x="136" y="79">303–304</text>
-    <text x="258" y="79">307–308</text>
-    <text x="28" y="122">305–306</text>
-    <text x="136" y="122">309–310</text>
-    <text x="258" y="122">311–312</text>
+    <text x="28" y="79">301–304</text>
+    <text x="136" y="79">309–312 中岛</text>
+    <text x="258" y="79">313–316 夹道</text>
+    <text x="28" y="122">305–308</text>
+    <text x="136" y="122">四向回血点</text>
+    <text x="258" y="122">317–320 套间</text>
     <text x="179" y="138">楼梯间</text>
-    <text x="24" y="196">先抢宿舍上床锁门，再建矿机与反应链</text>
+    <text x="24" y="196">先抢宿舍上床锁门，再建层析仪、矿机与反应链</text>
     <text x="312" y="196">档案 FD-040</text>
   </g>
 </svg>`;
@@ -168,14 +170,14 @@ export function createMenuScreen() {
               <circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="2.2" opacity=".12"/>
             </svg>
             <div class="record-card__head">
-              <span class="record-card__form">FD-040 / 3F 四翼宿舍楼层档案</span>
+              <span class="record-card__form">FD-040 / 3F 立体宿舍楼层档案</span>
               <span class="record-card__stamp">待命</span>
             </div>
             ${MENU_SKETCH}
             <dl class="record-list">
               <div><dt>熄灯</dt><dd>23:00</dd></div>
               <div><dt>目标</dt><dd>清退全魇</dd></div>
-              <div><dt>宿舍</dt><dd>301–312 室</dd></div>
+              <div><dt>宿舍</dt><dd>301–320 室</dd></div>
               <div><dt>警报</dt><dd>30s 后上楼</dd></div>
             </dl>
             <p class="record-note">
@@ -186,7 +188,7 @@ export function createMenuScreen() {
           <div class="menu-log">
             <span class="menu-log__label">走廊观测</span>
             <ul>
-              <li><span>22:59</span> 十二间宿舍钥匙尚未分发，门锁处于开启状态。</li>
+              <li><span>22:59</span> 二十间宿舍钥匙尚未分发，门锁处于开启状态。</li>
               <li><span>23:00</span> 走廊照明切断，楼梯间传来玻璃器皿刮擦声。</li>
               <li><span>深更</span> 噩梦以上高危时段，断电空房内还会钻出第二只梦魇。</li>
             </ul>
@@ -195,7 +197,7 @@ export function createMenuScreen() {
       </main>
 
       <footer class="menu-foot">
-        <span>Horrible Dorm: Reaction · v7.1</span>
+        <span>Horrible Dorm: Reaction · v8.0</span>
         <span class="menu-foot__sep">/</span>
         <span>幻想化学塔防 · 惊悚手绘线稿档案</span>
         <span class="menu-foot__right">熄灯后请勿滞留走廊</span>
@@ -295,11 +297,14 @@ export function roomMiniBlueprint(room) {
       const ry = pad + y * cell;
       const isPart = hasCoord(room.partitions, x, y);
       const isBlocked = hasCoord(room.blocked, x, y);
+      const isNoBuild = hasCoord(room.noBuild, x, y);
       if (isPart) {
         cells.push(`<rect x="${rx + 0.8}" y="${ry + 0.8}" width="${cell - 1.6}" height="${cell - 1.6}" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-opacity="0.7" stroke-width="0.9"/>`);
         cells.push(`<path d="M${rx + 2} ${ry + 2}L${rx + cell - 2} ${ry + cell - 2}M${rx + cell - 2} ${ry + 2}L${rx + 2} ${ry + cell - 2}" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.75"/>`);
       } else if (isBlocked) {
         cells.push(`<rect x="${rx + 1}" y="${ry + 1}" width="${cell - 2}" height="${cell - 2}" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-opacity="0.4" stroke-dasharray="2 1.5" stroke-width="0.8"/>`);
+      } else if (isNoBuild) {
+        cells.push(`<rect x="${rx + 0.8}" y="${ry + 0.8}" width="${cell - 1.6}" height="${cell - 1.6}" fill="#5ef2d6" fill-opacity="0.12" stroke="#5ef2d6" stroke-opacity="0.55" stroke-dasharray="2 1.5" stroke-width="0.75"/>`);
       } else {
         cells.push(`<rect x="${rx + 0.5}" y="${ry + 0.5}" width="${cell - 1}" height="${cell - 1}" fill="currentColor" fill-opacity="0.05" stroke="currentColor" stroke-opacity="0.24" stroke-width="0.7"/>`);
       }

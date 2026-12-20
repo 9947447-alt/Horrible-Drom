@@ -549,8 +549,8 @@ test('取消天亮：推进超过 600 秒若梦魇仍存活不会自动胜利，
   while (elapsed < 620 && (state.phase === 'prep' || state.phase === 'night')) {
     nm.maxHp = 1e9;
     nm.hp = 1e9;
-    advance(state, 1, 0.25);
-    elapsed += 1;
+    advance(state, 0.25, 0.25);
+    elapsed += 0.25;
   }
   assert.equal(state.phase, 'night');
   assert.equal(state.result, null);
@@ -719,18 +719,18 @@ test('特化炮台 I–X、设备按 maxLevel 的升级上限', () => {
 // ------------------------------ 16. 取款机 ------------------------------
 
 test('梦能取款机把相邻炮台伤害转化为梦能，并有每秒上限', () => {
-  const state = createRun({ roomId: 'room-306', difficulty: 'normal', seed: 5, autoBed: true });
+  const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 5, autoBed: true });
   fund(state, 1e7, 1e7);
   state.acidUnlocked = 6;
   if (state.buildings[0]) sellBuilding(state, state.buildings[0].id);
-  assert.equal(build(state, 'atm', {}, { x: 4, y: 2 }).ok, true);
+  assert.equal(build(state, 'atm', {}, { x: 4, y: 4 }).ok, true);
 
-  // room-306 起始取款机在 (4,2)，周围放 4 座满级第 6 阶段酸塔
+  // 取款机周围放 4 座满级第 6 阶段酸塔
   const tiles = [
+    { x: 4, y: 5 },
+    { x: 3, y: 4 },
+    { x: 5, y: 4 },
     { x: 4, y: 3 },
-    { x: 3, y: 3 },
-    { x: 5, y: 3 },
-    { x: 3, y: 2 },
   ];
   for (const tile of tiles) {
     const built = build(state, 'acid', { stage: 6 }, tile);

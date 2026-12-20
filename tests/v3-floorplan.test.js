@@ -59,22 +59,24 @@ function advanceUntil(state, predicate, maxSeconds = 40, dt = 0.05) {
   return predicate(state);
 }
 
-test('大地图结构与连通性：68×46 网格、12 间大房非矩形格局、楼梯间到全部门前和床位均可达', () => {
-  assert.equal(FLOORPLAN.width, 68);
-  assert.equal(FLOORPLAN.height, 46);
-  assert.equal(ROOMS.length, 12);
+test('大地图结构与连通性：84×58 网格、20 间含中岛与双嵌套宿舍、楼梯间与四向回血点全连通', () => {
+  assert.equal(FLOORPLAN.width, 84);
+  assert.equal(FLOORPLAN.height, 58);
+  assert.equal(ROOMS.length, 20);
+  assert.equal(FLOORPLAN.healNodes.length, 4);
 
-  // 校验 6 间宿舍边界互不重叠且都在地图内
+  // 校验 20 间宿舍有效格子（跳过嵌套外房 cutout 镂空区）互不重叠且都在地图内
   const occupiedWorld = new Set();
   for (const room of ROOMS) {
     const meta = getRoomFloorMeta(room.id);
     assert.ok(meta, `${room.id} 应有楼层元数据`);
-    assert.ok(Array.isArray(room.cutouts) && room.cutouts.length >= 1, `${room.id} 应有非矩形缺角`);
     assert.ok(Array.isArray(room.partitions) && room.partitions.length >= 1, `${room.id} 应有室内隔断`);
     assert.ok(Array.isArray(room.blocked) && room.blocked.length >= 1, `${room.id} 应有杂物阻挡`);
+    const cutoutSet = new Set((room.cutouts || []).map((c) => `${c.x},${c.y}`));
 
     for (let ly = 0; ly < room.h; ly += 1) {
       for (let lx = 0; lx < room.w; lx += 1) {
+        if (cutoutSet.has(`${lx},${ly}`)) continue;
         const world = localToWorld(room.id, { x: lx, y: ly });
         assert.ok(
           world.x >= 0 && world.x < FLOORPLAN.width && world.y >= 0 && world.y < FLOORPLAN.height,
@@ -125,19 +127,19 @@ test('开局 30s 走位：WASD 矢量移动防穿墙并上床锁房发育', () =
   assert.deepEqual(getIncomeRates(state), { dreamPerSec: 0, reagentPerSec: 0 });
   assert.equal(build(state, 'acid', {}, { x: 2, y: 2 }).ok, false);
 
-  // 玩家从 (34, 19) 向左走到 x=22 后向上撞北西管井墙体 (22, 17)，验证不穿墙
+  // 玩家从 (42, 25) 向左走到 x=30 后向上撞中庭岛室 room-309 南墙 (y=24)，验证不穿墙
   const meta301 = getRoomFloorMeta('room-301');
   setPlayerMoveInput(state, -1, 0);
-  advanceUntil(state, (s) => s.player.pos.x <= 22.1, 6, 0.02);
+  advanceUntil(state, (s) => s.player.pos.x <= 30.1, 6, 0.02);
   setPlayerMoveInput(state, 0, -1);
   advance(state, 1, 0.02);
-  assert.ok(state.player.pos.y >= 17.4, `玩家不应穿过墙体，当前 y=${state.player.pos.y}`);
+  assert.ok(state.player.pos.y >= 24.4, `玩家不应穿过墙体，当前 y=${state.player.pos.y}`);
 
-  // 从 x=22 走到中西纵脊 (18, 19)，向北到北环廊 y=11，向左进 room-301 门外，进门后绕过隔断下沿走到床边并上床
+  // 从 x=30 走到中西纵脊 (24.5, 25)，向北到北主环廊 y=10.5，向左进 room-301 门外，进门后绕过隔断走到床边并上床
   setPlayerMoveInput(state, -1, 0);
-  advanceUntil(state, (s) => s.player.pos.x <= 18.05, 4, 0.02);
+  advanceUntil(state, (s) => s.player.pos.x <= 24.55, 4, 0.02);
   setPlayerMoveInput(state, 0, -1);
-  advanceUntil(state, (s) => s.player.pos.y <= 11.55, 5, 0.02);
+  advanceUntil(state, (s) => s.player.pos.y <= 10.65, 5, 0.02);
   setPlayerMoveInput(state, -1, 0);
   advanceUntil(state, (s) => s.player.pos.x <= meta301.doorOutsideWorld.x + 0.05, 6, 0.02);
   setPlayerMoveInput(state, 0, -1);
@@ -192,8 +194,8 @@ test('点击地面寻路自动上床，且 AI 室友不会抢占玩家房间', (
 test('延迟上床与碰魇判负：30s 结束未上床不立即死；梦魇走廊追击碰撞即刻 result/defeat；及时逃进房可存活', () => {
   // 场景 A：30s 结束未上床，梦魇在楼梯间刷出并沿走廊追击，碰撞才判负
   const state = createRun({ seed: 202 });
-  // 玩家走到西侧走廊远处等待 30s
-  assert.equal(setPlayerMoveTarget(state, { x: 3, y: 12 }).ok, true);
+  // 玩家走到西外环走廊远处等待 30s
+  assert.equal(setPlayerMoveTarget(state, { x: 4, y: 12 }).ok, true);
   advanceUntil(state, (s) => s.now >= 30.2, 32, 0.05);
 
   assert.equal(state.phase, 'night', '30s 结束未上床不应直接死亡');
@@ -224,15 +226,18 @@ test('延迟上床与碰魇判负：30s 结束未上床不立即死；梦魇走�
   assert.equal(state.result?.outcome, 'defeat');
   assert.match(state.result?.reason || '', /未上床/);
 
-  // 场景 B：30s 结束后仍可在被追上前跑进空宿舍上床存活
+  // 场景 B：30s 结束后仍可在被追上前跑进未被 AI 占用的空宿舍上床存活
   const escapeRun = createRun({ seed: 203 });
-  const meta301 = getRoomFloorMeta('room-301');
-  setPlayerMoveTarget(escapeRun, meta301.doorOutsideWorld);
+  advance(escapeRun, 0.2, 0.05);
+  const aiTargets = new Set(escapeRun.roommates.map((rm) => rm.targetRoomId || rm.roomId).filter(Boolean));
+  const safeRoom = ROOMS.find((r) => !aiTargets.has(r.id) && r.nestedKind !== 'door_inner') || ROOMS[0];
+  const metaSafe = getRoomFloorMeta(safeRoom.id);
+  setPlayerMoveTarget(escapeRun, metaSafe.doorOutsideWorld);
   advanceUntil(escapeRun, (s) => s.now >= 30.2, 32, 0.05);
   assert.equal(escapeRun.phase, 'night');
   assert.equal(escapeRun.player.inBed, false);
 
-  setPlayerMoveTarget(escapeRun, meta301.bedAccessWorld);
+  setPlayerMoveTarget(escapeRun, metaSafe.bedAccessWorld);
   const survivedBoard = advanceUntil(escapeRun, (s) => s.player.inBed, 10, 0.05);
   assert.equal(survivedBoard, true);
   assert.equal(escapeRun.phase, 'night');

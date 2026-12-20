@@ -92,8 +92,9 @@ test('v5.0 梦魇无限次回血：突破 2 次上限、40s 冷却生效、逃�
   assert.equal(nm.state, 'retreat');
   assert.equal(ns.retreatsUsed, 1);
 
-  // 在楼梯间回血至退出撤退后，40 秒冷却期内压血不得再次撤退
-  nm.pos = { ...FLOORPLAN.stairs.spawn };
+  // 在选中的四向回血点回血至退出撤退后，40 秒冷却期内压血不得再次撤退
+  assert.ok(ns.retreatNode && ns.retreatNode.spawn, '应分配东西南北回血点');
+  nm.pos = { ...ns.retreatNode.spawn };
   advance(state, CONFIG.nightmare.retreatDuration + 0.5, 0.1);
   assert.notEqual(nm.state, 'retreat');
   assert.ok(ns.nextRetreatAt > state.now + 30, '回血返场后应写入 40s 撤退冷却');
@@ -103,7 +104,8 @@ test('v5.0 梦魇无限次回血：突破 2 次上限、40s 冷却生效、逃�
   assert.notEqual(nm.state, 'retreat', '冷却期内残血不应立即二连回血');
 
   // 对比无灼烧 vs 灼烧减疗 40%
-  nm.pos = { ...FLOORPLAN.stairs.spawn };
+  const healPos = (ns.retreatNode || FLOORPLAN.healNodes[0]).spawn;
+  nm.pos = { ...healPos };
   nm.state = 'retreat';
   ns.retreatPhase = 'recover';
   ns.retreatRecoverElapsed = 0;
@@ -134,18 +136,20 @@ test('v5.0 梦魇无限次回血：突破 2 次上限、40s 冷却生效、逃�
     advance(state, 0.2, 0.05);
     assert.equal(nm.state, 'retreat');
     assert.equal(ns.retreatsUsed, i);
-    nm.pos = { ...FLOORPLAN.stairs.spawn };
+    nm.pos = { ...(ns.retreatNode || FLOORPLAN.healNodes[0]).spawn };
     advance(state, CONFIG.nightmare.retreatDuration + 0.5, 0.1);
   }
 
-  // 撤退途中直接放置快速攻速炭酸炮台击杀正在逃跑的梦魇
+  // 撤退途中直接放置沿廊炭酸炮台拦截击杀正在逃跑的梦魇
   state.player.dream = 1e6;
   state.player.reagent = 1e4;
   state.acidUnlocked = 2;
   state.buildings = [];
   const meta301 = getRoomFloorMeta('room-301');
-  const fastAcid = build(state, 'acid', { stage: 2 }, { x: 4, y: 5 });
-  assert.equal(fastAcid.ok, true);
+  const fastAcidA = build(state, 'acid', { stage: 2 }, { x: 4, y: 5 });
+  const fastAcidB = build(state, 'acid', { stage: 2 }, { x: 3, y: 5 });
+  assert.equal(fastAcidA.ok, true);
+  assert.equal(fastAcidB.ok, true);
   state.buildings.forEach((b) => { b.disabledUntil = 0; });
   nm.statuses.stealthUntil = 0;
   nm.statuses.shieldUntil = 0;
@@ -156,23 +160,23 @@ test('v5.0 梦魇无限次回血：突破 2 次上限、40s 冷却生效、逃�
   nm.hp = Math.max(1, Math.round(nm.maxHp * 0.08));
   ns.nextRetreatAt = 0;
   advance(state, 0.1, 0.05);
-  assert.equal(nm.state, 'retreat', '进入楼梯逃跑态');
+  assert.equal(nm.state, 'retreat', '进入四向回血点逃跑态');
   nm.hp = 5;
   nm.pos = { ...meta301.doorOutsideWorld };
   advance(state, 0.7, 0.05);
   assert.equal(state.phase, 'victory', '撤退中的残血梦魇可被拦截击杀');
 });
 
-// 2. 5 名全平衡 AI + 6 间空房 + 进房前严格隐藏起始设施
-test('v5.0 5 名全平衡 AI 队友 + 留 6 空房 + 进房前完全看不到设施', () => {
-  assert.equal(CONFIG.roommates.count, 5);
-  assert.equal(CONFIG.roommates.economyMult, 1.0);
-  assert.equal(CONFIG.roommates.damageMult, 1.0);
+// 2. 7 名强化 AI + 12 间空房 + 进房前严格隐藏起始设施
+test('v5.0 7 名 AI 队友 + 留 12 空房 + 进房前完全看不到设施', () => {
+  assert.equal(CONFIG.roommates.count, 7);
+  assert.ok(CONFIG.roommates.economyMult >= 1.0);
+  assert.ok(CONFIG.roommates.damageMult > 0);
 
   const state = createRun({ difficulty: 'normal', seed: 2026, autoBed: false });
-  assert.equal(state.roommates.length, 5);
+  assert.equal(state.roommates.length, 7);
   const traits = new Set(state.roommates.map((rm) => rm.trait));
-  assert.equal(traits.size, 5, '5 名 AI 应覆盖 5 种性格');
+  assert.equal(traits.size, 5, '7 名 AI 应覆盖全部 5 种性格');
 
   // 未上床前所有房间起始设施均为未揭晓态，且选房 UI/小图完全隐藏提示
   for (const room of ROOMS) {
@@ -184,15 +188,15 @@ test('v5.0 5 名全平衡 AI 队友 + 留 6 空房 + 进房前完全看不到设
     assert.equal(/circle\b/.test(bp), false, '选房结构缩略图不得再用绿点剧透起始位置');
   }
 
-  // 让所有 AI 上床，验证 6 间占用 + 6 间空置，且玩家房间在进入前依然不揭晓
+  // 让所有 AI 上床，验证 7 间 AI 占用 + 剩余 13 间空房（玩家上床后余 12 空房）
   const meta301 = getRoomFloorMeta('room-301');
   const pickedWaitRoom = ROOMS.find((r) => r.id === 'room-301');
   advance(state, CONFIG.prepDuration - 1, 0.25);
 
   const occupiedByAi = new Set(state.roommates.map((rm) => rm.roomId).filter(Boolean));
-  assert.equal(occupiedByAi.size, 5, '5 名 AI 应各自占据 5 间宿舍');
+  assert.equal(occupiedByAi.size, 7, '7 名 AI 应各自占据 7 间宿舍');
   const emptyCountBeforePlayer = ROOMS.filter((r) => !occupiedByAi.has(r.id)).length;
-  assert.equal(emptyCountBeforePlayer, 7, 'AI 占 5 间后还剩 7 间空房（玩家上床后余 6 空房）');
+  assert.equal(emptyCountBeforePlayer, 13, 'AI 占 7 间后还剩 13 间空房（玩家上床后余 12 空房）');
 
   // 选一间未被 AI 占用的空房，走近该房床位并在进入瞬间确认揭晓
   const chosen = ROOMS.find((r) => !occupiedByAi.has(r.id)) || pickedWaitRoom;
@@ -206,7 +210,7 @@ test('v5.0 5 名全平衡 AI 队友 + 留 6 空房 + 进房前完全看不到设
   assert.equal(state.buildings[0].type, state.rooms[chosen.id].starter.type);
 
   const finalEmpty = ROOMS.filter((r) => state.rooms[r.id]?.ownerType === 'none' && !state.rooms[r.id]?.locked).length;
-  assert.equal(finalEmpty, 6, '1 玩家 + 5 AI = 6 间入住，严格保留 6 间空宿舍');
+  assert.equal(finalEmpty, 12, '1 玩家 + 7 AI = 8 间入住，严格保留 12 间空宿舍');
   assert.ok(meta301.bedTilesWorld.length > 0);
 });
 
@@ -325,10 +329,10 @@ test('v5.0 房间的起始设施纯随机（覆盖常规与特殊池，同 seed 
 // 5. 盲盒系统：随床倍增价格、12s 冷却、全池随机与防套利卖出
 test('v5.0 盲盒可开出特殊设施/常规装置/即时奖励，含动态倍价、冷却与防套利', () => {
   assert.equal(BLIND_BOX_DEF.type, 'blind_box');
-  assert.equal(getBlindBoxCost(1, false).dream, 80);
-  assert.equal(getBlindBoxCost(2, false).dream, 160);
-  assert.equal(getBlindBoxCost(4, false).dream, 640);
-  assert.equal(getBlindBoxCost(3, true).dream, Math.round(320 * CONFIG.blindBox.vendingDiscount));
+  assert.equal(getBlindBoxCost(1, false).dream, CONFIG.blindBox.baseCost);
+  assert.equal(getBlindBoxCost(2, false).dream, CONFIG.blindBox.baseCost * 2);
+  assert.equal(getBlindBoxCost(4, false).dream, CONFIG.blindBox.baseCost * 8);
+  assert.equal(getBlindBoxCost(3, true).dream, Math.round(CONFIG.blindBox.baseCost * 4 * CONFIG.blindBox.vendingDiscount));
 
   const catalog = getDockCatalog();
   const boxItem = catalog.find((c) => c.type === 'blind_box');
@@ -481,12 +485,12 @@ test('v5.0 倍增数值、气密门 12 级与自动回血、单调递增酸系�
   assert.equal(getBedUpgradeCost(9).dream, 25600);
   assert.equal(getBedUpgradeCost(10), null);
 
-  // 气密门 Lv.1..12: 1..6 约 1.62× 过渡后，6..12 严格 2 倍（4600..147200）
+  // 气密门 Lv.1..12: 1..6 过渡后，6..12 严格 2 倍（2900..185600）
   assert.equal(CONFIG.door.maxLevel, 12);
   for (let lv = 7; lv <= 12; lv += 1) {
     assert.equal(CONFIG.door.hp[lv], CONFIG.door.hp[lv - 1] * 2);
   }
-  assert.equal(CONFIG.door.hp[12], 147200);
+  assert.equal(CONFIG.door.hp[12], 185600);
   assert.ok(getDoorUpgradeCost(11).dream > 0);
   assert.equal(getDoorUpgradeCost(12), null);
   assert.ok(getDoorRepairCost(4, 300, CONFIG.door.hp[4]) > CONFIG.repair.minCost);
@@ -507,35 +511,39 @@ test('v5.0 倍增数值、气密门 12 级与自动回血、单调递增酸系�
   }
   assert.equal(DEVICES.find((d) => d.type === 'analyzer').maxLevel, 7);
 
-  // 门自动缓慢回血（仅夜晚生效：脱战 0.65%/s > 受击 0.25%/s，且臭气锁修期间暂停回血）
+  // 方案 B：门按等级自动高额回血（脱战回血 > 战时回血，且臭气锁修期间暂停回血）
   const state = createRun({ roomId: 'room-301', difficulty: 'normal', seed: 404, autoBed: true });
   advance(state, state.prepRemaining + 0.5, 0.25);
   assert.equal(state.phase, 'night');
   state.player.doorLevel = 6;
   state.player.doorMaxHp = CONFIG.door.hp[6];
-  state.player.doorHp = Math.round(state.player.doorMaxHp * 0.5);
+  state.player.doorHp = Math.round(state.player.doorMaxHp * 0.25);
   state.buildings = [];
   const internals = getInternals(state);
 
-  // 脱战状态：now - lastDoorHitAt >= 4s -> 0.65%/s
+  // 脱战状态：now - lastDoorHitAt >= regenIdleDelay -> regenIdleByLevel[6]
   internals.player.lastDoorHitAt = -10;
   const beforeIdle = state.player.doorHp;
-  advance(state, 2.0, 0.2);
+  advance(state, 1.0, 0.2);
   const idleRegen = state.player.doorHp - beforeIdle;
+  const expectedIdle = state.player.doorMaxHp * CONFIG.door.regenIdleByLevel[6];
   assert.ok(
-    Math.abs(idleRegen - state.player.doorMaxHp * CONFIG.door.regenIdlePct * 2) < 2,
-    `脱战门应按 ${CONFIG.door.regenIdlePct * 100}%/s 回血`,
+    Math.abs(idleRegen - expectedIdle) < 4,
+    `Lv.6 脱战门应按 ${CONFIG.door.regenIdleByLevel[6] * 100}%/s 回血（期望 ${expectedIdle.toFixed(1)}，实际 ${idleRegen.toFixed(1)}）`,
   );
 
-  // 受击状态：now - lastDoorHitAt < 4s -> 0.25%/s
+  // 受击状态：now - lastDoorHitAt < regenIdleDelay -> regenCombatByLevel[6]
+  state.player.doorHp = Math.round(state.player.doorMaxHp * 0.25);
   internals.player.lastDoorHitAt = state.now;
   const beforeCombat = state.player.doorHp;
   advance(state, 1.0, 0.2);
   const combatRegen = state.player.doorHp - beforeCombat;
+  const expectedCombat = state.player.doorMaxHp * CONFIG.door.regenCombatByLevel[6];
   assert.ok(
-    Math.abs(combatRegen - state.player.doorMaxHp * CONFIG.door.regenCombatPct) < 2,
-    `战斗门应按 ${CONFIG.door.regenCombatPct * 100}%/s 回血`,
+    Math.abs(combatRegen - expectedCombat) < 4,
+    `Lv.6 战时门应按 ${CONFIG.door.regenCombatByLevel[6] * 100}%/s 回血（期望 ${expectedCombat.toFixed(1)}，实际 ${combatRegen.toFixed(1)}）`,
   );
+  assert.ok(idleRegen > combatRegen, '脱战回血速率应高于战时回血');
 
   // 臭气锁修期间自动回血暂停
   advance(state, Math.max(0, state.spawnAt + 0.5 - state.now), 0.1);

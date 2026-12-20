@@ -66,7 +66,7 @@ export const GUIDED_TRIGGER_MAP = Object.freeze([
     stepId: 'guide.p3.dreamEconomy',
     advanceType: 'event',
     advanceRef: 'tutorial.economyBuilt',
-    triggerSource: '玩家建造 1 座产能设施（dream_mine 梦晶矿机，或在该步建任意 economy 分类装置）并产出梦能',
+    triggerSource: '玩家建造 1 座产能设施（analyzer 层析仪 / dream_mine 梦晶矿机等 economy 分类装置）并产出资源',
     outOfOrderGuard: '起始随机设施不计入本步增量；仅当前步骤为 guide.p3.dreamEconomy 时响应增量或建造动作。',
   }),
   Object.freeze({

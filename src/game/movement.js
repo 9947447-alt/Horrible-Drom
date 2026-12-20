@@ -12,7 +12,7 @@ import {
   isNearRoomBed,
 } from '../content/index.js';
 import { getBuildingLabel, getSpecialFacilityDef, isSpecialFacilityType } from '../content/index.js';
-import { getInternals } from './internals.js';
+import { getInternals, roommateRandom } from './internals.js';
 import { pushEvent, pushFx } from './fx.js';
 import { doorInfo } from './geometry.js';
 import { buildStarterBuilding } from './build.js';
@@ -226,31 +226,36 @@ export function assignRoommateTargets(state) {
       continue;
     }
 
-    const candidates = ROOMS
-      .filter((room) => !taken.has(room.id))
-      .map((room, rIdx) => {
-        const meta = getRoomFloorMeta(room.id);
-        const dist = Math.hypot(
-          roommate.pos.x - meta.bedAccessWorld.x,
-          roommate.pos.y - meta.bedAccessWorld.y,
-        );
-        // 进房前所有人（包括 AI）都看不到起始设施，仅按距离与性格轻微偏好抢房
-        const tieOffset = ((rIdx + roommate.id.charCodeAt(roommate.id.length - 1)) % 5) * 0.25;
-        const score = dist + tieOffset;
-        return { room, meta, score, dist };
-      })
-      .sort((a, b) => a.score - b.score || a.dist - b.dist || a.room.id.localeCompare(b.room.id));
+    // 人机队友进房完全纯随机：从所有尚未被锁定/预约且当前可达的空房中洗牌抽选
+    const available = ROOMS.filter((room) => !taken.has(room.id));
+    for (let i = available.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(roommateRandom(state) * (i + 1)) % (i + 1);
+      const tmp = available[i];
+      available[i] = available[j];
+      available[j] = tmp;
+    }
 
-    const choice = candidates[0];
-    if (!choice) continue;
-    taken.add(choice.room.id);
-    roommate.targetRoomId = choice.room.id;
-    const path = findPath(state, roommate.pos, choice.meta.bedAccessWorld, {
-      role: 'roommate',
-      actorId: roommate.id,
-      allowUnwalkableStart: true,
-    });
-    roommate.path = path ? path.slice(1) : [];
+    let pickedRoom = null;
+    let pickedPath = null;
+    for (const room of available) {
+      const meta = getRoomFloorMeta(room.id);
+      if (!meta) continue;
+      const path = findPath(state, roommate.pos, meta.bedAccessWorld, {
+        role: 'roommate',
+        actorId: roommate.id,
+        allowUnwalkableStart: true,
+      });
+      if (path) {
+        pickedRoom = room;
+        pickedPath = path;
+        break;
+      }
+    }
+
+    if (!pickedRoom) continue;
+    taken.add(pickedRoom.id);
+    roommate.targetRoomId = pickedRoom.id;
+    roommate.path = pickedPath ? pickedPath.slice(1) : [];
   }
 }
 
@@ -421,12 +426,37 @@ function lockRoommateIntoBed(state, roommate, roomId) {
       starter: existingStarter,
     };
   }
-  // 若玩家正在自动寻路前往刚被室友锁掉的房间，清空路径
-  if (state.player && !state.player.inBed && state.player.targetBedRoomId === room.id) {
-    state.player.path = [];
-    state.player.moveTarget = null;
-    state.player.targetBedRoomId = null;
+  // 若玩家正站在刚被 AI 锁住的房间（含门中门外室）或正在自动寻路前往该房，将其移出门外并清路径防困死
+  if (state.player && !state.player.inBed) {
+    const playerInThisRoom = getRoomAtWorld(state.player.pos) === room.id;
+    const targetBlocked = state.player.targetBedRoomId === room.id
+      || (room.childRoomId && state.player.targetBedRoomId === room.childRoomId && getRoomAtWorld(state.player.pos) !== room.childRoomId);
+    if (playerInThisRoom) {
+      state.player.pos = { x: meta.doorOutsideWorld.x, y: meta.doorOutsideWorld.y };
+      state.player.currentRoomId = getRoomAtWorld(state.player.pos);
+    }
+    if (playerInThisRoom || targetBlocked) {
+      state.player.path = [];
+      state.player.moveTarget = null;
+      state.player.targetBedRoomId = null;
+    }
   }
+  // 其他尚未上床且恰好路过本室（尤其是门中门外室）的 AI 室友也移出门外重选空房
+  let needReassign = false;
+  for (const other of state.roommates || []) {
+    if (!other || other === roommate || !other.alive || other.inBed) continue;
+    if (getRoomAtWorld(other.pos) === room.id) {
+      other.pos = { x: meta.doorOutsideWorld.x, y: meta.doorOutsideWorld.y };
+      other.targetRoomId = null;
+      other.path = [];
+      needReassign = true;
+    } else if (other.targetRoomId === room.id || (room.childRoomId && other.targetRoomId === room.childRoomId && getRoomAtWorld(other.pos) !== room.childRoomId)) {
+      other.targetRoomId = null;
+      other.path = [];
+      needReassign = true;
+    }
+  }
+  if (needReassign) assignRoommateTargets(state);
   pushEvent(state, `舍友 ${roommate.name} 进驻 ${room.number}「${room.name}」并锁上了门。`, 'info');
 }
 

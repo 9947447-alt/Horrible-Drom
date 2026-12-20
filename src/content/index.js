@@ -1,14 +1,14 @@
 export {
   CONFIG, DIFFICULTIES, TUTORIAL_RUN_CONFIG, getRunDifficultyProfile,
-  getBedUpgradeCost, getDoorUpgradeCost, getDoorRepairCost,
+  getBedUpgradeCost, getDoorUpgradeCost, getDoorRepairCost, getDoorRegenPct,
 } from './config.js';
 export {
-  ROOMS, ROOM_LOOKUP, ROOMMATE_NAMES, getRoom, isBuildableTile, isRoomPassableLocal,
+  ROOMS, ROOM_LOOKUP, ROOMMATE_NAMES, getRoom, getParentRoomId, isBuildableTile, isRoomPassableLocal,
 } from './rooms.js';
 export {
   FLOORPLAN, TILE_TYPES, localToWorld, worldToLocal,
   getFloorTile, getRoomFloorMeta, getRoomAtWorld, isNearRoomBed,
-  getTargetWorldPos, isPointInTowerRange,
+  getTargetWorldPos, isPointInTowerRange, getNearestHealNode,
 } from './floorplan.js';
 export {
   DAMAGE_TYPES, ACID_STAGES, ACID_LOOKUP, ACID_DEF,

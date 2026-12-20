@@ -123,7 +123,7 @@ export function getDoorDamageReduction(state) {
   return Math.min(0.55, reduction);
 }
 
-function applyThornsReflect(state, roomId, buildings, rawDamage, attacker, silent) {
+function applyThornsReflect(state, roomId, buildings, rawDamage, attacker, silent, damageScale = 1) {
   if (!attacker || attacker.state === 'dead' || !Array.isArray(buildings) || !buildings.length) return;
   const point = doorInfo(getRoom(roomId)).point;
   let reflectDamage = 0;
@@ -131,7 +131,7 @@ function applyThornsReflect(state, roomId, buildings, rawDamage, attacker, silen
     if (!b || b.type !== 'thorns_grid' || b.disabledUntil > state.now) continue;
     const stats = getDeviceStats('thorns_grid', b.level);
     if (tileDistance(b.tile, point) <= (Number(stats?.range) || 0) + 1e-9) {
-      reflectDamage += rawDamage * (stats.reflectPct || 0) + (stats.flatReflect || 0);
+      reflectDamage += (rawDamage * (stats.reflectPct || 0) + (stats.flatReflect || 0)) * damageScale;
     }
   }
   if (reflectDamage > 0) {
@@ -259,7 +259,7 @@ export function damageDoor(state, amount, opts = {}) {
     }
     syncRoomDoor(state, roomId, roommate.doorHp, targetMaxHp);
     if (!opts.skipThorns && (opts.kind === 'attack' || opts.kind === 'minion') && opts.nightmare) {
-      applyThornsReflect(state, roomId, roommate.buildings, raw, opts.nightmare, true);
+      applyThornsReflect(state, roomId, roommate.buildings, raw, opts.nightmare, true, CONFIG.roommates.damageMult || 1);
     }
   }
 
